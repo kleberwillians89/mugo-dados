@@ -320,6 +320,9 @@ export type MediaNowCampaign = {
   resultado: { label: string; value: number | null; cost_label: string; cost: number | null; roas: number | null };
   sinal: MediaNowSignal; motivo: string;
 };
+/** Canal conectado que não pôde ser lido agora (ex.: limite de chamadas da Meta). */
+export type MediaNowUnavailable = { canal: string; code: string; message: string; retryable: boolean };
+
 export function getMediaNow() {
-  return http<{ campaigns: MediaNowCampaign[]; spend_7d: number; checked_at: string }>(base("/now"), { timeoutMs: 60_000 });
+  return http<{ campaigns: MediaNowCampaign[]; spend_7d: number; checked_at: string; unavailable?: MediaNowUnavailable[] }>(base("/now"), { timeoutMs: 60_000 });
 }

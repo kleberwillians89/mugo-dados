@@ -35,6 +35,7 @@ ERRORS = {
     "AD_PREVIEW_FORMAT_INVALID": (422, "Posicionamento de prévia inválido."),
     "AD_INSTAGRAM_MISSING": (409, "Conecte o Instagram da marca em Integrações para usar este posicionamento ou destino."),
     "AI_INVALID_OUTPUT": (502, "A IA não devolveu a campanha. Tente de novo."),
+    "AD_META_RATE_LIMITED": (429, "A Meta limitou temporariamente as chamadas desta conta de anúncios. Aguarde alguns minutos e tente de novo."),
     "AI_RATE_LIMIT": (429, "Muitas gerações seguidas. Espere um pouco e tente de novo."),
 }
 PASS_MESSAGE = {"AD_META_REJECTED", "AD_NOT_READY", "AD_AUDIENCE_INVALID", "AD_PREVIEW_UNAVAILABLE", "AD_PREVIEW_PROCESSING"}
@@ -44,6 +45,8 @@ def _http(exc: StudioError) -> HTTPException:
     if exc.code in PASS_MESSAGE or (exc.code == "AD_PERMISSION_MISSING" and str(exc) != exc.code):
         prefix = "O Meta recusou: " if exc.code == "AD_META_REJECTED" else ""
         return HTTPException(status_code=422, detail=f"{prefix}{exc}")
+    if exc.code not in ERRORS:
+        print(f"[meta_ads_publish] unmapped_error code={exc.code}")
     status, detail = ERRORS.get(exc.code, (502, "Não foi possível concluir agora."))
     return HTTPException(status_code=status, detail=detail)
 

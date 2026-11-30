@@ -1153,6 +1153,15 @@ class MetaAdError(StudioError):
     pass
 
 
+# Limites de chamada da Graph/Marketing API: app (4), usuário (17), página (32), ação (613) e conta de anúncios (80000-80014).
+_RATE_LIMIT_CODES = {"4", "17", "32", "613"}
+
+
+def _is_rate_limited(status: int, err: Dict[str, Any]) -> bool:
+    code = str(err.get("code") or "")
+    return status == 429 or code in _RATE_LIMIT_CODES or (code.isdigit() and 80000 <= int(code) <= 80014)
+
+
 async def _graph(method: str, path: str, *, token: str, data: Optional[Dict[str, Any]] = None,
                  params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     async with httpx.AsyncClient(timeout=60) as client:
@@ -1165,6 +1174,8 @@ async def _graph(method: str, path: str, *, token: str, data: Optional[Dict[str,
         err = (body or {}).get("error") or {}
         msg = str(err.get("error_user_msg") or err.get("message") or f"HTTP {response.status_code}")[:400]
         print(f"[meta_ads_publish] graph_error path={path.split('?')[0].split('/')[-1]} status={response.status_code} code={err.get('code')} sub={err.get('error_subcode')}")
+        if _is_rate_limited(response.status_code, err):
+            raise MetaAdError("AD_META_RATE_LIMITED", msg)
         if str(err.get("code")) in ("10", "200", "190") or "permission" in msg.lower():
             raise MetaAdError("AD_PERMISSION_MISSING", msg)
         raise MetaAdError("AD_META_REJECTED", msg)

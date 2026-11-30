@@ -47,10 +47,10 @@ class VerdictTests(unittest.TestCase):
 class NowTests(unittest.IsolatedAsyncioTestCase):
     async def test_now_lists_only_what_collect_returns_as_active_with_no_ai(self):
         llm = AsyncMock()
-        with patch.object(m, "collect", AsyncMock(return_value=[camp(), camp(id="google:9", canal="Google", objetivo="Google Ads",
+        with patch.object(m, "collect_detailed", AsyncMock(return_value=([camp(), camp(id="google:9", canal="Google", objetivo="Google Ads",
                                                                        objetivo_id="google", dias_no_ar=None,
                                                                        desde_o_inicio={"investido": 400, "conversoes": 8, "custo_por_conversao": 50},
-                                                                       ultimos_7_dias={"investido": 100, "conversoes": 2, "custo_por_conversao": 50})])), \
+                                                                       ultimos_7_dias={"investido": 100, "conversoes": 2, "custo_por_conversao": 50})], []))), \
                 patch("services.studio_llm.llm_json", llm):
             out = await m.now("roove")
         llm.assert_not_awaited()
