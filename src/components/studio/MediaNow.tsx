@@ -57,7 +57,9 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
       {view === "closed" ? history : <>
       {error ? <p role="alert" className="studioError">{error}</p> : null}
       {items === null && !error ? <p className="libHint" role="status">Lendo as campanhas no ar…</p> : null}
-      {unavailable.map((u) => <p key={u.code + u.canal} role="alert" className="studioError">{u.message}</p>)}
+      {unavailable.map((u) => u.fallback
+        ? <div key={u.code + u.canal} className="ds-notice mediaNowFallback" role="status"><p>{u.message}</p></div>
+        : <p key={u.code + u.canal} role="alert" className="studioError">{u.message}</p>)}
       {items && !items.length && !unavailable.length ? <p className="mediaNowEmpty">Nenhuma campanha no ar agora.</p> : null}
       {items && items.length ? <>
         <div className="mediaNowFilters" role="group" aria-label="Filtrar campanhas">
