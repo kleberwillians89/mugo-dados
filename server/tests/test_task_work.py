@@ -71,6 +71,10 @@ class Fake:
             return {**row, "id": "link-1", "link_status": "linked"}
         if name == "fail_task_work_link":
             return None
+        if name == "set_task_work_completion":
+            return {"id": args["p_link_id"], "task_id": args["p_task_id"],
+                    "completed_at": "2026-11-27T12:00:00Z" if args["p_completed"] else None,
+                    "completion_note": args["p_note"]}
         raise AssertionError(name)
 
 
@@ -133,6 +137,15 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tc.percents_over("Até 50% off, e 70% no segundo", 50), [70])
         self.assertEqual(tc.percents_over("Até 50% off", 50), [])
         self.assertIsNone(tc.max_percent_allowed(["sem jargão"]))
+
+    async def test_each_deliverable_has_explicit_completion_without_finishing_task(self):
+        fake = Fake()
+        with patch.object(tc, "sb_rpc", fake.rpc):
+            row = await tc.set_work_completion("curavino", TASK, "link-1", completed=True,
+                                               user_id=ME, note="Texto revisado")
+        self.assertEqual(row["completed_at"], "2026-11-27T12:00:00Z")
+        self.assertEqual(row["completion_note"], "Texto revisado")
+        self.assertEqual(fake.task["status"], "pending")
 
 
 class EmailFromTaskTests(unittest.IsolatedAsyncioTestCase):

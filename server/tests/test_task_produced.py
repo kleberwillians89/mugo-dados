@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 from services import task_produced as tp
 
 LINKS = [
-    {"module": "email_marketing", "record_id": "e1", "deliverable": "E-mail Black", "created_at": "2026-11-20"},
+    {"id": "l1", "module": "email_marketing", "record_id": "e1", "deliverable": "E-mail Black", "created_at": "2026-11-20", "completed_at": "2026-11-25"},
     {"module": "redacao", "record_id": "d1", "deliverable": "Legenda", "created_at": "2026-11-21"},
     {"module": "social_media", "record_id": "m1", "deliverable": "", "created_at": "2026-11-22"},
     {"module": "redacao", "record_id": "d2", "deliverable": "Roteiro", "created_at": "2026-11-23"},
@@ -33,6 +33,26 @@ class ProducedTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((items["d1"]["route"], items["d1"]["query"]), ("redacao", "doc=d1"))
         self.assertEqual(items["m1"]["name"], "Matriz de conteúdo (a partir de 23/11)")
         self.assertEqual((items["d2"]["name"], items["d2"]["removed"], items["d2"]["route"]), ("Removido", True, None))
+        self.assertEqual(out["completion"], {"total": 4, "completed": 1})
+
+    async def test_whatsapp_resolves_and_old_calendar_post_is_preserved_as_removed(self):
+        links = [
+            {"id": "lw", "module": "whatsapp", "record_id": "w1", "deliverable": "Disparo VIP"},
+            {"id": "lc", "module": "calendar", "record_id": "c1", "deliverable": "Post antigo"},
+        ]
+        async def select(table, **_):
+            if table == "whatsapp_campaign_drafts":
+                return [{"id": "w1", "name": "Convite VIP", "status": "draft"}]
+            if table == "studio_calendar_items":
+                return [{"id": "c1", "title": "Post", "status": "publicado", "deleted_at": "2026-11-20"}]
+            return []
+        with patch.object(tp, "authorized_task", AsyncMock(return_value={"id": "t1"})), \
+             patch.object(tp, "links_for", AsyncMock(return_value=links)), patch.object(tp, "sb_select", select):
+            out = await tp.produced("ruah", "t1", {})
+        by_module = {item["module"]: item for item in out["items"]}
+        self.assertEqual((by_module["whatsapp"]["name"], by_module["whatsapp"]["route"]), ("Convite VIP", "whatsapp"))
+        self.assertEqual((by_module["calendar"]["name"], by_module["calendar"]["removed"], by_module["calendar"]["route"]),
+                         ("Removido", True, None))
 
     async def test_task_the_person_cannot_see_is_refused(self):
         from services.studio_calendar import StudioError

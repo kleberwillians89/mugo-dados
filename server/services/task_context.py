@@ -31,6 +31,8 @@ MODULE_WORDS: Dict[str, tuple] = {
     "social_media": ("legenda", "post", "reels", "reel", "stories", "story", "carrossel", "feed", "instagram", "tiktok", "roteiro"),
     "midia_on": ("anúncio", "anuncio", "ads", "google", "meta ads", "shopping", "tráfego", "trafego", "campanha paga", "mídia", "midia"),
     "redacao": ("landing", "texto", "artigo", "blog", "roteiro", "release", "copy", "página", "pagina"),
+    "calendar": ("calendário", "calendario", "agendamento", "publicação", "publicacao"),
+    "whatsapp": ("whatsapp", "mensagem", "disparo", "relacionamento"),
 }
 _LABELS = {"objetivo": "objective", "mensagem": "key_message", "público": "audience", "publico": "audience",
            "prazo": "deadline", "meta": "goal", "oferta": "offer", "entregáveis": "deliverables",
@@ -133,7 +135,7 @@ async def links_for(client_id: str, task_id: str, module: Optional[str] = None) 
     if module:
         filters["module"] = f"eq.{module}"
     try:
-        return await sb_select(LINKS, select="id,module,deliverable,record_id,operation_key,link_status,created_at",
+        return await sb_select(LINKS, select="id,module,deliverable,record_id,operation_key,link_status,completed_at,completed_by,completion_note,created_at",
                                filters={**filters, "link_status": "eq.linked"},
                                order="created_at.desc", limit=50)
     except Exception:  # noqa: BLE001 — compatibilidade somente durante rollout da 000166
@@ -202,6 +204,31 @@ async def record_link(client_id: str, task_id: str, *, module: str, record_id: s
     if not claim.get("acquired"):
         raise StudioError("WORK_IN_PROGRESS", "Este conteúdo já está sendo criado. Aguarde e atualize a tela.")
     return await complete_work(claim, record_id)
+
+
+async def link_created_work(client_id: str, task_id: str, scope: Dict[str, Any], *, module: str,
+                            record_id: str, deliverable: str = "", user_id: Optional[str] = None) -> Dict[str, Any]:
+    """Valida a tarefa no tenant ativo antes de ligar um registro criado por outro módulo."""
+    task = await authorized_task(client_id, task_id, scope)
+    return await record_link(client_id, str(task["id"]), module=module, record_id=record_id,
+                             deliverable=deliverable, user_id=user_id)
+
+
+async def set_work_completion(client_id: str, task_id: str, link_id: str, *, completed: bool,
+                              user_id: str, note: str = "") -> Dict[str, Any]:
+    try:
+        rows = await sb_rpc("set_task_work_completion", {
+            "p_client_id": client_id, "p_task_id": task_id, "p_link_id": link_id,
+            "p_completed": completed, "p_user_id": user_id, "p_note": _text(note, 500) or None,
+        })
+    except Exception as exc:
+        if "WORK_LINK_NOT_FOUND" in str(exc):
+            raise StudioError("TASK_NOT_FOUND", "Entregável não encontrado nesta tarefa.") from None
+        raise
+    row = rows[0] if isinstance(rows, list) and rows else rows if isinstance(rows, dict) else None
+    if not row:
+        raise StudioError("WORK_LINK_FAILED", "Não foi possível atualizar o entregável.")
+    return row
 
 
 async def task_context(client_id: str, task_id: str, scope: Dict[str, Any], *, module: Optional[str] = None) -> Dict[str, Any]:

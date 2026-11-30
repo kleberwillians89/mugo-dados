@@ -54,6 +54,8 @@ class GenerateInput(BaseModel):
     objective: str = Field(default="trafego", max_length=20)
     days_left: int = Field(default=14, ge=1, le=62)
     campaign: Dict[str, Any] = Field(default_factory=dict)
+    task_id: Optional[UUID] = None
+    deliverable: str = Field(default="Campanha Meta Ads", max_length=160)
 
 
 class DraftInput(BaseModel):
@@ -282,11 +284,32 @@ async def change_ad_pixel(client_id: str, draft_id: UUID, body: PixelInput, auth
 async def create_draft(client_id: str, body: GenerateInput, authorization: Optional[str] = Header(default=None)):
     cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY)
     uid = await require_user_id(authorization)
+    claim = None
     try:
-        return {"draft": await pub.generate_draft(cid, user_id=uid, month=body.month, campaign=body.campaign,
-                                                  objective=body.objective, days_left=body.days_left)}
+        if body.task_id:
+            from services import task_context
+            ctx = await task_context.task_context(cid, str(body.task_id), {"client_view": False, "only_user": None}, module="midia_on")
+            claim = await task_context.claim_work(cid, ctx["task"]["id"], module="midia_on",
+                operation_key=task_context.work_operation_key("midia_on", body.deliverable), deliverable=body.deliverable,
+                brief_id=ctx.get("brief_id"), user_id=uid)
+            if claim.get("link_status") == "linked":
+                return {"draft": await pub._draft(cid, str(claim["record_id"]))}
+        draft = await pub.generate_draft(cid, user_id=uid, month=body.month, campaign=body.campaign,
+                                         objective=body.objective, days_left=body.days_left)
+        if claim:
+            from services.task_context import complete_work
+            await complete_work(claim, str(draft["id"]))
+        return {"draft": draft}
     except StudioError as exc:
+        if claim and claim.get("acquired"):
+            from services.task_context import fail_work
+            await fail_work(claim)
         raise _http(exc) from None
+    except Exception:
+        if claim and claim.get("acquired"):
+            from services.task_context import fail_work
+            await fail_work(claim)
+        raise
 
 
 @router.put("/{draft_id}")

@@ -97,6 +97,12 @@ class LinkInput(BaseModel):
     deliverable: str = Field(default="", max_length=160)
 
 
+class CompletionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    completed: bool = True
+    note: str = Field(default="", max_length=500)
+
+
 @router.post("/tasks/{task_id}/links", status_code=201)
 async def work_task_link(client_id: str, task_id: str, body: LinkInput, authorization: Optional[str] = Header(None)):
     """Grava na tarefa o que foi criado em outro módulo a partir dela (matriz do Social Media, post do Calendário…)."""
@@ -106,5 +112,22 @@ async def work_task_link(client_id: str, task_id: str, body: LinkInput, authoriz
     try:
         return await redacao_from_task.link_to_task(cid, task_id, scope, module=body.module, record_id=body.record_id,
                                                     deliverable=body.deliverable, user_id=uid)
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/tasks/{task_id}/links/{link_id}/completion")
+async def work_link_completion(client_id: str, task_id: str, link_id: str, body: CompletionInput,
+                               authorization: Optional[str] = Header(None)):
+    """Conclui somente um entregável; a tarefa e os demais vínculos não mudam automaticamente."""
+    cid, scope = await _scope(client_id, authorization)
+    if not scope.get("team") and not scope.get("only_user"):
+        raise HTTPException(status_code=403, detail="Você não pode concluir entregáveis desta tarefa.")
+    uid = await require_user_id(authorization)
+    try:
+        await task_context.authorized_task(cid, task_id, scope)
+        link = await task_context.set_work_completion(cid, task_id, link_id, completed=body.completed,
+                                                      user_id=uid, note=body.note)
+        return {"link": link}
     except StudioError as exc:
         raise _http(exc) from None
