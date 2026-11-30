@@ -108,6 +108,9 @@ async def work_task_link(client_id: str, task_id: str, body: LinkInput, authoriz
     """Grava na tarefa o que foi criado em outro módulo a partir dela (matriz do Social Media, post do Calendário…)."""
     from services import redacao_from_task
     cid, scope = await _scope(client_id, authorization)
+    if body.module == "redacao":
+        from routes.content_ops import SOCIAL_MEDIA
+        await require_client_role(cid, authorization, allowed_roles=SOCIAL_MEDIA)
     uid = await require_user_id(authorization)
     try:
         return await redacao_from_task.link_to_task(cid, task_id, scope, module=body.module, record_id=body.record_id,

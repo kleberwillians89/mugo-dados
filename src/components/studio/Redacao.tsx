@@ -13,7 +13,7 @@ import {
   documentToEmail, getDocument, listDocuments, listMatrices, matrixWeeks, saveDocument, type DocAIAction, type DocAIResult, type DocKind,
   type DocSummary, type MatrixSummary, type OpportunityCreate, type Platform, type StudioDocument,
 } from "../../app/contentOps";
-import { createDocumentFromTask, type TaskContext } from "../../app/taskWork";
+import { createDocumentFromTask, linkTaskWork, type TaskContext } from "../../app/taskWork";
 import KanbanTaskStart from "../work/KanbanTaskStart";
 
 const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
@@ -49,7 +49,9 @@ export default function Redacao({ canManage, onOpenCalendar, onOpenEmail, onOpen
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [fromTask, setFromTask] = useState(false);
+  const [linkExisting, setLinkExisting] = useState(false);
   const [noticeLink, setNoticeLink] = useState<"calendar" | "email" | "social" | null>("calendar");
+  useEffect(() => { setLinkExisting(false); }, [clientId]);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -95,6 +97,8 @@ export default function Redacao({ canManage, onOpenCalendar, onOpenEmail, onOpen
         {busy === "create" ? "Criando…" : "+ Novo documento"}</button> : null}
       {canManage ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => { setFromTask((v) => !v); setNotice(null); }}>
         Selecionar tarefa do Kanban</button> : null}
+      {canManage && doc ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => { setLinkExisting((v) => !v); setNotice(null); }}>
+        Vincular documento à tarefa</button> : null}
       <input type="search" placeholder="Buscar nos textos" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Buscar documentos" />
       {loading ? <p className="libHint">Carregando…</p> : null}
       {!loading && !list.length ? <p className="libHint">Nenhum documento ainda.{canManage ? " Clique em + Novo documento." : ""}</p> : null}
@@ -116,6 +120,9 @@ export default function Redacao({ canManage, onOpenCalendar, onOpenEmail, onOpen
           onOpen={(created, existed) => { setFromTask(false); void load();
             void open(created).then(() => { setNoticeLink(null);
               setNotice(existed ? "Esta tarefa já tem um documento na Redação: abrimos o que já existe." : "Documento criado a partir da tarefa e ligado a ela."); }); }} />} /> : null}
+      {linkExisting && doc ? <KanbanTaskStart module="redacao" onCancel={() => setLinkExisting(false)}
+        actions={(ctx, deliverable) => <LinkExistingDocument ctx={ctx} deliverable={deliverable} documentId={doc.id} clientId={clientId}
+          onLinked={() => { setLinkExisting(false); setNoticeLink(null); setNotice("Documento vinculado à tarefa."); }} />} /> : null}
       {doc ? <DocumentEditor key={doc.id} doc={doc} canManage={canManage} onSaved={onSaved}
         onNotice={(text, link = "calendar") => { setNoticeLink(link); setNotice(text); }}
         onArchived={(id) => { setDoc(null); setList((l) => l.filter((x) => x.id !== id)); }} />
@@ -126,6 +133,23 @@ export default function Redacao({ canManage, onOpenCalendar, onOpenEmail, onOpen
 }
 
 type SaveState = "salvo" | "pendente" | "salvando" | "erro";
+
+function LinkExistingDocument({ ctx, deliverable, documentId, clientId, onLinked }: { ctx: TaskContext; deliverable: string; documentId: string; clientId: string | null; onLinked: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function link() {
+    setBusy(true); setError(null);
+    try {
+      if (getActiveClientId() !== clientId) throw new Error("A empresa ativa mudou. Selecione a tarefa novamente.");
+      await linkTaskWork(ctx.task.id, { module: "redacao", record_id: documentId, deliverable });
+      if (getActiveClientId() === clientId) onLinked();
+    }
+    catch (cause) { setError(message(cause, "Não foi possível vincular o documento.")); }
+    finally { setBusy(false); }
+  }
+  return <div className="kwActions"><button type="button" className="ds-button is-primary" disabled={busy} onClick={() => void link()}>
+    {busy ? "Vinculando…" : "Vincular este documento"}</button>{error ? <p role="alert" className="studioError">{error}</p> : null}</div>;
+}
 
 /** Kanban → Redação: escrever com a IA a partir do briefing, ou começar em branco com o briefing anotado. */
 function RedacaoFromTask({ ctx, deliverable, onOpen }: { ctx: TaskContext; deliverable: string; onOpen: (id: string, existed: boolean) => void }) {
