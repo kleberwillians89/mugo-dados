@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { http, publicLandingUrl } from "../../app/api";
 import "./landingPages.css";
-import LandingBlockEditor, { landingBlock, renderLandingBlocks, type LandingBlock } from "./LandingBlockEditor";
+import LandingBlockEditor from "./LandingBlockEditor";
+import { landingBlock, renderLandingBlocks, type LandingBlock } from "./landingBlocks";
 
 type Content = { blocks?: LandingBlock[] | null; campaign: string; html: string; whatsapp: string; whatsapp_message: string; pix: string };
 type PageSummary = { id: string; name: string; active: boolean };
