@@ -3,6 +3,8 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { PeriodProvider } from "./app/PeriodContext";
 import AppErrorBoundary from "./components/AppErrorBoundary";
+import VersionUpdateNotice from "./components/VersionUpdateNotice";
+import { installChunkRecovery } from "./app/chunkRecovery";
 
 import "./index.css"; // reset + base
 import "./styles/fonts.css";
@@ -13,6 +15,8 @@ import "./styles/App.css";
 import { installScrollIndicator } from "./app/scrollIndicator";
 import "./styles/shell.css";
 import "./styles/identity.css"; // identidade de botões e campos (por último)
+
+installChunkRecovery();
 
 function renderBootstrapFallback(message: string) {
   const container = document.createElement("div");
@@ -53,11 +57,8 @@ if (!rootElement) {
 } else {
   ReactDOM.createRoot(rootElement).render(
     <React.StrictMode>
-      <AppErrorBoundary>
-        <PeriodProvider>
-          <App />
-        </PeriodProvider>
-      </AppErrorBoundary>
+      <VersionUpdateNotice />
+      <AppErrorBoundary><PeriodProvider><App /></PeriodProvider></AppErrorBoundary>
     </React.StrictMode>
   );
 }
