@@ -246,7 +246,7 @@ async def collect_tiktok(token: Dict[str, Any], metadata: Dict[str, Any], days: 
                          params={"fields": "open_id,follower_count,following_count,likes_count,video_count"})).get("data") or {}).get("user") or {}
     out = [_row("account", today, account_id=user.get("open_id") or "", metrics={
         "followers": _int(user.get("follower_count")), "likes": _int(user.get("likes_count")), "videos": _int(user.get("video_count"))})]
-    fields = "id,title,create_time,view_count,like_count,comment_count,share_count,share_url"
+    fields = "id,title,create_time,view_count,like_count,comment_count,share_count,share_url,cover_image_url"
     cursor, pages = None, 0
     while pages < 5:
         payload: Dict[str, Any] = {"max_count": 20}
@@ -258,7 +258,7 @@ async def collect_tiktok(token: Dict[str, Any], metadata: Dict[str, Any], days: 
             out.append(_row("content", today, account_id=user.get("open_id") or "", entity_id=v.get("id"), entity_name=v.get("title") or "Vídeo",
                             impressions=v.get("view_count"), metrics={"views": _int(v.get("view_count")), "likes": _int(v.get("like_count")),
                                                                       "comments": _int(v.get("comment_count")), "shares": _int(v.get("share_count")),
-                                                                      "url": v.get("share_url"), "created_at": v.get("create_time")}))
+                                                                      "url": v.get("share_url"), "cover_url": v.get("cover_image_url"), "created_at": v.get("create_time")}))
         if not data.get("has_more"):
             break
         cursor, pages = data.get("cursor"), pages + 1
