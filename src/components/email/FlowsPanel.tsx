@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Gift, HeartHandshake, Repeat, Sparkles } from "lucide-react";
 import {
   FLOW_HELP, getFlows, getWaTemplates, previewFlow, saveFlow, VARIABLE_HINT,
-  type CommercialFlow, type FlowKind, type FlowsOverview, type HtmlReport, type WaTemplate,
+  type CommercialFlow, type FlowKind, type FlowsOverview, type HtmlReport, type SenderStatus, type WaNumber, type WaTemplate,
 } from "../../app/emailMarketing";
 import BlockEditor from "./BlockEditor";
 import EmailPreview from "./EmailPreview";
@@ -12,8 +12,8 @@ const ICON: Record<FlowKind, typeof Gift> = { boas_vindas: Gift, pos_venda: Hear
 const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const WA_VARS = [{ id: "nome", label: "Nome" }, { id: "marca", label: "Marca" }, { id: "link", label: "Link da loja" }] as const;
 
-function FlowEditor({ flow, canEdit, templates, waSendSupported, onSaved }: {
-  flow: CommercialFlow; canEdit: boolean; templates: WaTemplate[]; waSendSupported: boolean; onSaved: (flow: CommercialFlow) => void;
+function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onSaved }: {
+  flow: CommercialFlow; canEdit: boolean; templates: WaTemplate[]; waSendSupported: boolean; emailReady: boolean; onSaved: (flow: CommercialFlow) => void;
 }) {
   const [draft, setDraft] = useState(flow);
   const [html, setHtml] = useState(!!flow.custom_html);
@@ -25,9 +25,11 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, onSaved }: {
   const approved = templates.filter((t) => t.status === "APPROVED");
   const chosen = approved.find((t) => t.name === draft.whatsapp_template);
 
+  const channelReady = draft.channel === "email" ? emailReady : waSendSupported && Boolean(chosen);
+
   async function save(patch: Partial<CommercialFlow> = {}) {
-    if (!waSendSupported && draft.channel === "whatsapp" && (patch.enabled ?? draft.enabled)) {
-      setError("O envio WhatsApp pelo CRM da marca ainda não está disponível neste fluxo. Mantenha o fluxo desligado.");
+    if (!channelReady && (patch.enabled ?? draft.enabled)) {
+      setError("Configure o canal e valide a mensagem antes de ligar o fluxo.");
       return;
     }
     setBusy(true); setError(""); setMessage("");
@@ -81,7 +83,7 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, onSaved }: {
             </>
           ) : (
             <>
-              {!waSendSupported ? <p className="emNotice">Os modelos do CRM desta marca já estão visíveis, mas o envio automático por esta integração ainda não está disponível. Não ative este fluxo WhatsApp antes de integrar o transmissor.</p> : null}
+              {!waSendSupported ? <p className="emNotice">O envio real por WhatsApp depende de uma conexão compatível e da liberação dos envios.</p> : null}
               <label className="emField"><span>Template aprovado pela Meta</span>
                 <select value={draft.whatsapp_template || ""} disabled={!canEdit || !waSendSupported}
                   onChange={(e) => change({ whatsapp_template: e.target.value || null, whatsapp_language: approved.find((t) => t.name === e.target.value)?.language || "pt_BR" })}>
@@ -107,7 +109,7 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, onSaved }: {
             <div className="emActions">
               {message ? <span className="emOk">{message}</span> : null}
               <button type="button" className="ds-button" disabled={busy} onClick={() => void save()}>Salvar</button>
-              <button type="button" className={`ds-button${draft.enabled ? "" : " is-primary"}`} disabled={busy}
+              <button type="button" className={`ds-button${draft.enabled ? "" : " is-primary"}`} disabled={busy || (!draft.enabled && !channelReady)}
                 onClick={() => void save({ enabled: !draft.enabled })}>{draft.enabled ? "Desligar fluxo" : "Salvar e ligar"}</button>
             </div>
           ) : null}
@@ -121,19 +123,29 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, onSaved }: {
   );
 }
 
-export default function FlowsPanel({ canEdit }: { canEdit: boolean }) {
+export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegrations }: {
+  canEdit: boolean; sender: SenderStatus | null; onOpenSender: () => void; onOpenIntegrations?: () => void;
+}) {
   const [data, setData] = useState<FlowsOverview | null>(null);
   const [open, setOpen] = useState<FlowKind | null>(null);
-  const [templates, setTemplates] = useState<WaTemplate[]>([]);
-  const [waSendSupported, setWaSendSupported] = useState(true);
+  const [whatsapp, setWhatsapp] = useState<{ numbers: WaNumber[]; templates: WaTemplate[]; provider?: string; send_supported?: boolean } | null>(null);
+  const [whatsappError, setWhatsappError] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     getFlows(30).then(setData).catch((cause) => setError(cause instanceof Error ? cause.message : "Não foi possível ler os fluxos."));
-    getWaTemplates().then((out) => { setTemplates(out.templates); setWaSendSupported(out.send_supported !== false); }).catch(() => setTemplates([]));
+    getWaTemplates().then(setWhatsapp).catch(() => setWhatsappError(true));
   }, []);
 
   if (!data) return error ? <p className="emError" role="alert">{error}</p> : <p className="emMuted">Carregando fluxos…</p>;
+  const emailReady = sender?.ready === true && !data.simulated.email;
+  const waConnected = whatsapp?.numbers.some((number) => number.status === "active") === true;
+  const waSendSupported = waConnected && whatsapp?.send_supported === true && !data.simulated.whatsapp;
+  const waApproved = whatsapp?.templates.some((template) => template.status === "APPROVED") === true;
+  const waLabel = whatsappError ? "Falha ao consultar" : !whatsapp ? "Consultando…" :
+    waSendSupported ? (waApproved ? "Pronto para enviar" : "Aguardando modelo aprovado") :
+    waConnected ? "Conectado · envios desabilitados" :
+    whatsapp.provider && whatsapp.provider !== "none" ? "Modelos do CRM disponíveis · envio automático indisponível" : "Conexão pendente";
   const replace = (flow: CommercialFlow) => setData({ ...data, flows: data.flows.map((f) => (f.kind === flow.kind ? flow : f)) });
 
   return (
@@ -145,6 +157,12 @@ export default function FlowsPanel({ canEdit }: { canEdit: boolean }) {
             <p className="emMuted">Mensagens que saem sozinhas quando o cliente cruza um marco. Só quem está cruzando agora recebe: ligar não dispara para a base inteira.</p>
           </div>
         </header>
+        <div className="emFlowRow" aria-label="Canais de envio">
+          <div><strong>E-mail</strong><p className="emMuted">{emailReady ? "Pronto para enviar" : sender ? "Remetente ou envio pendente" : "Consultando…"}</p>
+            {!emailReady && canEdit ? <button type="button" className="emLink" onClick={onOpenSender}>Configurar remetente</button> : null}</div>
+          <div><strong>WhatsApp</strong><p className="emMuted">{waLabel}</p>
+            {!waSendSupported && onOpenIntegrations ? <button type="button" className="emLink" onClick={onOpenIntegrations}>Abrir integrações</button> : null}</div>
+        </div>
         {!data.journey_built_at ? <p className="emNotice">A medição de quem comprou depois da mensagem começa assim que a jornada do cliente for montada (automático, toda madrugada).</p> : null}
         <div className="emFlows">
           {data.flows.map((flow) => {
@@ -169,7 +187,7 @@ export default function FlowsPanel({ canEdit }: { canEdit: boolean }) {
                 <button type="button" className="emLink" onClick={() => setOpen(open === flow.kind ? null : flow.kind)}>
                   {open === flow.kind ? "Fechar" : canEdit ? "Configurar mensagem" : "Ver mensagem"}
                 </button>
-                {open === flow.kind ? <FlowEditor flow={flow} canEdit={canEdit} templates={templates} waSendSupported={waSendSupported} onSaved={replace} /> : null}
+                {open === flow.kind ? <FlowEditor flow={flow} canEdit={canEdit} templates={whatsapp?.templates ?? []} waSendSupported={waSendSupported} emailReady={emailReady} onSaved={replace} /> : null}
               </article>
             );
           })}
