@@ -337,10 +337,7 @@ async def send_to(client_id: str, brief_id: str, destination: str, *, user_id: s
             await save_settings(client_id, {**settings, "keywords": keywords}, user_id=user_id)
             result = {"status": "feito", "detail": f"Monitorando também: {', '.join(terms)}.", "ref": {"terms": terms}}
         elif destination == "redacao":
-            from .studio_documents import create_document
-            doc = await create_document(client_id, {"title": f"Briefing: {b.get('title') or 'pedido'}", "kind": "livre",
-                                                    "content_html": _doc_html(row)}, user_id=user_id)
-            result = {"status": "feito", "detail": "Documento criado na Redação com o briefing.", "ref": {"document_id": doc.get("id")}}
+            raise StudioError("BRIEF_TASK_REQUIRED", "Escolha uma função em Encaminhamento para vincular a tarefa à Redação.")
         else:
             from . import creators
             kind = b.get("creators_type") or "influencer"

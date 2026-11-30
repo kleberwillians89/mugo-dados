@@ -81,10 +81,11 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_redacao_and_media(self):
         with patch.object(sb, "get_brief", AsyncMock(return_value=ROW)), patch.object(sb, "sb_update", AsyncMock()), \
-             patch("services.studio_documents.create_document", AsyncMock(return_value={"id": "d1"})) as doc:
+             patch("services.studio_documents.create_document", AsyncMock()) as doc:
             out = await sb.send_to("ruah", "b1", "redacao", user_id="u")
-        self.assertIn("Vender decants", doc.await_args.args[1]["content_html"])
-        self.assertEqual(out["destinations"]["redacao"]["ref"], {"document_id": "d1"})
+        doc.assert_not_awaited()
+        self.assertEqual(out["destinations"]["redacao"]["status"], "falhou")
+        self.assertIn("Escolha uma função", out["destinations"]["redacao"]["detail"])
         with patch.object(sb, "get_brief", AsyncMock(return_value=ROW)), patch.object(sb, "sb_update", AsyncMock()), \
              patch("services.media_strategy.build_strategy", AsyncMock(return_value={"month": "2026-11"})) as build, \
              patch("services.media_plan.record_strategy", AsyncMock(return_value={"id": "s1", "saved": True})):
