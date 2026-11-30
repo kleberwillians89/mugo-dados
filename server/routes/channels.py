@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Body, Header, HTTPException, Query
 from fastapi.responses import RedirectResponse
@@ -95,5 +96,33 @@ async def disconnect(provider: str, client_id: str = Query(...), authorization: 
     user_id = await require_user_id(authorization)
     try:
         return await channels.disconnect(cid, provider, user_id=user_id)
+    except IntegrationError as exc:
+        raise _http(exc) from None
+
+
+class TikTokPostRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    privacy: Optional[str] = Field(default=None, max_length=40)
+    consent: bool = False
+    username: Optional[str] = Field(default=None, max_length=100)
+
+
+@router.get("/tiktok/creator")
+async def tiktok_creator(client_id: str = Query(...), authorization: Optional[str] = Header(default=None)):
+    from services import tiktok_publish
+    cid = await require_client_role(client_id, authorization, allowed_roles=("agency_admin",))
+    try:
+        return await tiktok_publish.creator(cid)
+    except IntegrationError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/tiktok/publish/{item_id}")
+async def tiktok_post(item_id: UUID, payload: TikTokPostRequest, client_id: str = Query(...),
+                      authorization: Optional[str] = Header(default=None)):
+    from services import tiktok_publish
+    cid = await require_client_role(client_id, authorization, allowed_roles=("agency_admin",))
+    try:
+        return await tiktok_publish.post(cid, str(item_id), payload.privacy, payload.consent, payload.username)
     except IntegrationError as exc:
         raise _http(exc) from None

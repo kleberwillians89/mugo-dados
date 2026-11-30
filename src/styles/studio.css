@@ -136,6 +136,24 @@
 .postPanel label{display:grid;gap:5px;font-size:13px;font-weight:500}
 .postPanel input,.postPanel select,.postPanel textarea{padding:9px 10px;border:1px solid #d5d2cb;border-radius:6px;font:inherit;font-size:14px;font-weight:400;min-width:0}
 .postPanel input:disabled,.postPanel textarea:disabled,.postPanel select:disabled{background:#f7f6f3;color:#333}
+.postPlatformPicker{border:0;margin:0;padding:0;min-inline-size:0}
+.postPlatformPicker legend{padding:0;margin-bottom:8px;font-size:13px;font-weight:600}
+.postPlatformGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px}
+.postPanel .postPlatformOption{display:flex;align-items:center;gap:7px;min-height:42px;padding:8px;border:1px solid var(--border,#e3dfd7);border-radius:9px;cursor:pointer}
+.postPlatformOption input{margin:0;accent-color:#1e3f5a}
+.postPlatformOption:has(:checked){border-color:#1e3f5a;background:#eaf1f6;color:#17384e;font-weight:650}
+.postPlatformOption:has(:focus-visible){outline:2px solid #1e3f5a;outline-offset:2px}
+.postDestinations{min-inline-size:0;margin:0;padding:6px 10px 10px;border:1px solid var(--border,#e3dfd7);border-radius:10px}
+.postDestinations legend{padding:0 5px;font-size:13px;font-weight:600}
+.postDestination+.postDestination{border-top:1px solid var(--border-subtle,#ececec)}
+.postPanel .postDestinationChoice{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;min-height:40px;cursor:pointer}
+.postDestinationChoice input{margin:0;inline-size:16px;block-size:16px;accent-color:var(--primary,#1e3f5a)}
+.postDestinationChoice small{color:var(--text-secondary,#5f5b53)}
+.postDestination details{padding:0 0 10px 25px}
+.postManualNotice{padding:9px 11px;background:#f3f6f9;border-radius:8px;color:#34485a}
+.postPreviewTikTok{background:#f5f6f8}
+.postPreviewTikTok .igAvatar{background:#1e3f5a;box-shadow:none}
+.postPreviewTikTok .igMedia.is-vertical{width:min(100%,calc(62vh * 9 / 16));border-radius:14px;flex-shrink:0}
 .postPanelHead{display:flex;gap:8px;align-items:center;padding-right:28px}
 .postWhy{background:#f7f6f3;border-radius:8px;padding:10px 12px;font-size:13px}
 .postWhy summary{cursor:pointer;font-weight:600}

@@ -87,7 +87,7 @@ def authorize_url(provider: str, *, redirect_uri: str, state: str) -> str:
     if provider == "tiktok_ads":
         return "https://business-api.tiktok.com/portal/auth?" + urlencode({"app_id": env("TIKTOK_ADS_APP_ID"), "state": state, "redirect_uri": redirect_uri})
     if provider == "tiktok":
-        return "https://www.tiktok.com/v2/auth/authorize/?" + urlencode({"client_key": env("TIKTOK_CLIENT_KEY"), "scope": ",".join(TIKTOK_SCOPES),
+        return "https://www.tiktok.com/v2/auth/authorize/?" + urlencode({"client_key": env("TIKTOK_CLIENT_KEY"), "scope": ",".join([*TIKTOK_SCOPES, "video.publish"] if env("TIKTOK_DIRECT_POST") == "true" else TIKTOK_SCOPES),
                                                                          "response_type": "code", "redirect_uri": redirect_uri, "state": state})
     if provider == "pinterest":
         return "https://www.pinterest.com/oauth/?" + urlencode({"client_id": env("PINTEREST_CLIENT_ID"), "redirect_uri": redirect_uri,

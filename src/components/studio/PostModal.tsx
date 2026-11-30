@@ -1,5 +1,6 @@
 import { CalendarDays, ShoppingBag, TrendingUp, TriangleAlert, Zap } from "lucide-react";
 import { importArt, uploadArt } from "../../app/artUpload";
+import TikTokDirectPost from "./TikTokDirectPost";
 import PostReferences from "./PostReferences";
 import PostReview from "./PostReview";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
@@ -190,7 +191,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
     <div className="postModal" role="dialog" aria-modal="true" aria-label={item ? item.title : "Nova pauta"} tabIndex={-1} ref={dialogRef}>
       <button type="button" className="postModalClose" aria-label="Fechar" onClick={onClose} disabled={busy}>×</button>
 
-      <section className="igPreview" aria-label="Prévia do post">
+      <section className={channel === "tiktok" ? "igPreview postPreviewTikTok" : "igPreview"} aria-label="Prévia do post">
         <header className="igHeader"><span className="igAvatar">{handle.slice(1, 3).toUpperCase()}</span>
           <div><strong>{handle.slice(1)}{draft.collaborators?.length && draft.format !== "stories" ? <> e {draft.collaborators.length === 1 ? draft.collaborators[0] : `${draft.collaborators.length} outros`}</> : null}</strong>{reelsOpts.music && channel === "instagram" ? <small>♫ {[reelsOpts.music.title, reelsOpts.music.artist].filter(Boolean).join(" · ") || "Música escolhida"}</small> : draft.format === "reels" ? <small>Áudio original</small> : null}</div><span className="igDots">•••</span></header>
         {isReels && reelsView === "grade" ? <div className="reelsGrid" aria-label="Prévia na grade do perfil">
@@ -369,22 +370,33 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
           <label>Data<input type="date" required value={draft.date} disabled={!canManage} onChange={(e) => set({ date: e.target.value })} /></label>
           <label>Horário<input type="time" required value={draft.time} disabled={!canManage} onChange={(e) => set({ time: e.target.value })} /></label>
         </div>
-        {canManage && !clientMode ? <label>Plataforma<select value={channel} onChange={(e) => {
-          const next = e.target.value as StudioChannel; const allowed = PLATFORM_FORMATS[next];
-          set({ channel: next, destinations: destinations.filter((entry) => entry.channel !== next),
-            format: allowed.includes(draft.format) ? draft.format : allowed[0] });
-        }}>{Object.entries(STUDIO_CHANNELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label> : null}
-        {canManage && !clientMode && !item ? <fieldset>
-          <legend>Outras plataformas</legend>
+        {canManage && !clientMode ? <fieldset className="postPlatformPicker">
+          <legend>Plataforma principal</legend>
+          <div className="postPlatformGrid" role="radiogroup" aria-label="Plataforma principal">
+            {(Object.entries(STUDIO_CHANNELS) as [StudioChannel, string][]).map(([key, label]) => (
+              <label key={key} className="postPlatformOption">
+                <input type="radio" name="post-primary-platform" value={key} checked={channel === key} disabled={busy}
+                  onChange={() => {
+                    const allowed = PLATFORM_FORMATS[key];
+                    set({ channel: key, destinations: destinations.filter((entry) => entry.channel !== key),
+                      format: allowed.includes(draft.format) ? draft.format : allowed[0] });
+                  }} />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset> : null}
+        {canManage && !clientMode && !item ? <fieldset className="postDestinations">
+          <legend>Publicar também em</legend>
           {(Object.entries(STUDIO_CHANNELS) as [StudioChannel, string][]).filter(([key]) => key !== channel).map(([key, label]) => {
             const target = destinations.find((entry) => entry.channel === key);
             const update = (patch: Partial<NonNullable<PostDraft["destinations"]>[number]>) =>
               set({ destinations: destinations.map((entry) => entry.channel === key ? { ...entry, ...patch } : entry) });
-            return <div key={key}>
-              <label><input type="checkbox" checked={Boolean(target)} disabled={busy} onChange={(event) => set({
+            return <div key={key} className="postDestination">
+              <label className="postDestinationChoice"><input type="checkbox" checked={Boolean(target)} disabled={busy} onChange={(event) => set({
                 publication_group_id: draft.publication_group_id || crypto.randomUUID(),
                 destinations: event.target.checked ? [...destinations, { channel: key }] : destinations.filter((entry) => entry.channel !== key),
-              })} /> {label} {key !== "instagram" ? "· Publicação manual" : ""}</label>
+              })} /><span>{label}</span>{key !== "instagram" ? <small>Manual</small> : null}</label>
               {target ? <details><summary>Adaptar para {label}</summary>
                 <label>Formato<select value={target.format || ""} onChange={(event) => update({ format: (event.target.value || undefined) as StudioFormat | undefined })}>
                   <option value="">Usar formato principal</option>
@@ -399,7 +411,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
           })}
           {incompatible.length ? <p role="alert">Escolha um formato compatível em {incompatible.map(({ channel: key }) => STUDIO_CHANNELS[key]).join(", ")}.</p> : null}
         </fieldset> : null}
-        {channel !== "instagram" && canManage && !clientMode ? <small className="postArtHint">{channelLabel} não publica sozinho pelo Mugoverso: depois da aprovação, agende para a equipe ser lembrada na hora e publique à mão.</small> : null}
+        {channel !== "instagram" && canManage && !clientMode ? <small className="postManualNotice">{channel === "tiktok" ? "Para publicar pelo Verso, abra uma pauta aprovada e configure o envio ao TikTok." : `Publicação manual no ${channelLabel}. Após a aprovação, o agendamento envia um lembrete à equipe.`}</small> : null}
         {canManage && !clientMode && channel === "instagram" ? <ReelsMusicPicker value={reelsOpts.music} format={draft.format} disabled={busy}
           onChange={(music) => set({ reels_options: { ...reelsOpts, music } })} /> : null}
         <label>Legenda<textarea rows={7} maxLength={4000} value={draft.caption_draft} disabled={!canManage} onChange={(e) => set({ caption_draft: e.target.value })} /></label>
@@ -461,13 +473,15 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
         {canManage && !clientMode ? <div className="postActions">
           {dirty || !item ? <button className="ds-button is-primary" disabled={busy}>{busy ? "Salvando…" : item ? "Salvar alterações" : "Criar pauta"}</button> : null}
           {item && !dirty ? <>
+            {channel === "tiktok" && item.status === "aprovado" && (!item.publish_status || item.publish_status === "publicando")
+              ? <TikTokDirectPost key={item.id} itemId={item.id} processing={item.publish_status === "publicando"} /> : null}
             {onSendForApproval && ["rascunho", "em_revisao", "rejeitado"].includes(item.status) ? <button type="button" className="ds-button is-primary" disabled={busy} onClick={onSendForApproval}>Enviar para o cliente aprovar</button> : null}
             {onConfirmSchedule && item.status === "aprovado" && !item.schedule_confirmed_at && new Date(item.scheduled_at).getTime() > Date.now() ? <button type="button" className="ds-button is-primary" disabled={busy} onClick={() => void onConfirmSchedule(false)}>
               Agendar para {new Date(item.scheduled_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</button> : null}
             {onConfirmSchedule && autoPublish && item.status === "aprovado" && !item.schedule_confirmed_at ? <button type="button" className={`ds-button${new Date(item.scheduled_at).getTime() > Date.now() ? "" : " is-primary"}`} disabled={busy}
               onClick={() => { if (window.confirm("Publicar agora no Instagram? O post sai em até 5 minutos.")) void onConfirmSchedule(true); }}>Publicar agora</button> : null}
             {item.status === "aprovado" && item.schedule_confirmed_at && !item.publish_status ? <span className="studioOk">✓ Agendado para {new Date(item.scheduled_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}: {autoPublish ? "publica sozinho no Instagram" : `na hora fica marcado para publicar à mão no ${channelLabel}`}</span> : null}
-            {item.publish_status === "publicado" ? <a className="studioOk" href={item.published_permalink || undefined} target="_blank" rel="noreferrer noopener">✓ Publicado no Instagram{item.published_at ? ` em ${new Date(item.published_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}{item.published_permalink ? " ↗" : ""}</a> : null}
+            {item.publish_status === "publicado" ? <a className="studioOk" href={item.published_permalink || undefined} target="_blank" rel="noreferrer noopener">✓ Publicado no {channelLabel}{item.published_at ? ` em ${new Date(item.published_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}{item.published_permalink ? " ↗" : ""}</a> : null}
             {item.publish_status === "simulado" ? <span className="libHint">Publicação simulada (IG_PUBLISH_ENABLED desligado).</span> : null}
             {item.publish_status === "falhou" || item.publish_status === "manual" ? <span className="studioError">{item.publish_status === "manual" ? "Publicação manual: " : "Falhou: "}{item.publish_error}</span> : null}
             {onRetryPublish && autoPublish && (item.publish_status === "falhou" || item.publish_status === "manual") ? <button type="button" className="ds-button" disabled={busy} onClick={() => void onRetryPublish()}>Tentar de novo</button> : null}
