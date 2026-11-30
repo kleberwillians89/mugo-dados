@@ -117,7 +117,25 @@ export default function ChannelsPage({ network }: { network?: Network } = {}) {
                 <KpiFigure label="Curtidas" value={num(tiktok.latest?.likes)} />
                 <KpiFigure label="Vídeos" value={num(tiktok.latest?.videos)} />
               </div>
-              {tiktok.top.length ? <ol className="chTop">{tiktok.top.map((t) => <li key={String(t.name)}><span>{t.name || "Vídeo"}</span><b>{num(t.value)} visualizações</b></li>)}</ol> : null}
+              {tiktok.top.length ? <ul className="chVideoGrid" aria-label="Publicações do TikTok">{tiktok.top.map((post) => (
+                <li key={post.id ?? post.url ?? post.name}>
+                  <div className="chVideoCover">
+                    <span>Capa indisponível</span>
+                    {post.cover_url?.startsWith("https://") ? (
+                      <img key={post.cover_url} src={post.cover_url} alt="" loading="lazy" referrerPolicy="no-referrer"
+                        onError={(event) => { event.currentTarget.hidden = true; }} />
+                    ) : null}
+                  </div>
+                  <p>{post.name || "Vídeo"}</p>
+                  <dl>
+                    <div><dt>Visualizações</dt><dd>{num(post.value)}</dd></div>
+                    <div><dt>Curtidas</dt><dd>{num(post.likes)}</dd></div>
+                    <div><dt>Comentários</dt><dd>{num(post.comments)}</dd></div>
+                    <div><dt>Compartilhamentos</dt><dd>{num(post.shares)}</dd></div>
+                  </dl>
+                  {post.url?.startsWith("https://") ? <a href={post.url} target="_blank" rel="noreferrer">Ver no TikTok</a> : null}
+                </li>
+              ))}</ul> : null}
             </>}
           </section>
         </div>
