@@ -43,7 +43,7 @@ def _fail(provider: str, message: str, status: int = 502, code: str = "CHANNEL_A
     return IntegrationError(message, status_code=status, code=code, provider=provider, retryable=retryable)
 
 
-async def _json(provider: str, method: str, url: str, **kw: Any) -> Dict[str, Any]:
+async def _json(provider: str, method: str, url: str, *, preserve_client_error: bool = False, **kw: Any) -> Dict[str, Any]:
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as http:
             res = await http.request(method, url, **kw)
@@ -59,7 +59,8 @@ async def _json(provider: str, method: str, url: str, **kw: Any) -> Dict[str, An
         raise _fail(provider, f"Resposta inválida da plataforma (HTTP {res.status_code}).") from exc
     if res.status_code >= 400:
         detail = body.get("message") or (body.get("error") or {}).get("message") if isinstance(body, dict) else None
-        raise _fail(provider, f"A plataforma respondeu HTTP {res.status_code}: {str(detail or '')[:160]}", 502)
+        status = res.status_code if preserve_client_error and 400 <= res.status_code < 500 else 502
+        raise _fail(provider, f"A plataforma respondeu HTTP {res.status_code}: {str(detail or '')[:160]}", status)
     return body if isinstance(body, dict) else {"data": body}
 
 
