@@ -3,6 +3,7 @@ import os
 import sys
 import unittest
 from unittest.mock import AsyncMock, patch
+from uuid import UUID
 
 from fastapi import HTTPException
 
@@ -11,6 +12,31 @@ from routes import task_work  # noqa: E402
 
 
 class WorkLinkSecurityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_requirement_requires_authorized_manager(self):
+        body = task_work.DeliverableAssignment(requirement_id=UUID("11111111-1111-4111-8111-111111111111"),
+            link_id=UUID("22222222-2222-4222-8222-222222222222"), title="Post", content_role="final")
+        with patch.object(task_work, "_scope", AsyncMock(return_value=("tenant-a", {}))), \
+             patch.object(task_work, "require_client_role", AsyncMock(side_effect=HTTPException(status_code=403))), \
+             patch("services.ig_supabase.sb_rpc", new_callable=AsyncMock) as rpc:
+            with self.assertRaises(HTTPException) as raised:
+                await task_work.assign_deliverable("tenant-a", UUID("33333333-3333-4333-8333-333333333333"), body, "Bearer fake")
+        self.assertEqual(raised.exception.status_code, 403)
+        rpc.assert_not_awaited()
+
+    async def test_requirement_rpc_uses_resolved_tenant_and_authorized_task(self):
+        body = task_work.DeliverableAssignment(requirement_id=UUID("11111111-1111-4111-8111-111111111111"),
+            link_id=UUID("22222222-2222-4222-8222-222222222222"), title="Post", content_role="final")
+        task = UUID("33333333-3333-4333-8333-333333333333")
+        scope = {"team": True}
+        with patch.object(task_work, "_scope", AsyncMock(return_value=("tenant-a", scope))), \
+             patch.object(task_work, "require_client_role", AsyncMock(return_value="tenant-a")), \
+             patch.object(task_work, "require_user_id", AsyncMock(return_value="user-a")), \
+             patch.object(task_work.task_context, "authorized_task", AsyncMock()) as owned, \
+             patch("services.ig_supabase.sb_rpc", AsyncMock(return_value={"id": str(body.requirement_id)})) as rpc:
+            await task_work.assign_deliverable("tenant-a", task, body, "Bearer fake")
+        owned.assert_awaited_once_with("tenant-a", str(task), scope)
+        self.assertEqual(rpc.await_args.args[1]["p_client_id"], "tenant-a")
+
     async def test_redacao_denied_before_link_when_role_not_authorized(self):
         body = task_work.LinkInput(module="redacao", record_id="123", deliverable="Texto")
         with patch.object(task_work, "_scope", AsyncMock(return_value=("tenant-a", {"team": False}))), \

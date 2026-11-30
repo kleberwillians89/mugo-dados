@@ -7,7 +7,8 @@
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,7 +21,8 @@ router = APIRouter(prefix="/api/clients/{client_id}/crm/work", tags=["kanban-wor
 EMAIL_WRITERS = ("agency_admin", "client_admin")
 ERRORS = {"TASK_NOT_FOUND": 404, "MODULE_INVALID": 400, "MODE_INVALID": 400, "EMAIL_OFFER_OVER_LIMIT": 422,
           "AI_TENANT_LEAK": 422, "WORK_IN_PROGRESS": 409, "WORK_ALREADY_LINKED": 409,
-          "WORK_LINK_FAILED": 503}
+          "WORK_LINK_FAILED": 503, "WORK_LINK_NOT_FOUND": 404, "DELIVERABLE_NOT_FOUND": 404,
+          "DELIVERABLE_INVALID": 422, "DELIVERABLE_CONFLICT": 409}
 
 
 def _http(exc: StudioError) -> HTTPException:
@@ -101,6 +103,42 @@ class CompletionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     completed: bool = True
     note: str = Field(default="", max_length=500)
+
+
+class DeliverableAssignment(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    requirement_id: UUID
+    link_id: UUID
+    title: str = Field(min_length=1, max_length=200)
+    approval_required: bool = False
+    content_role: Literal["final", "intermediate"]
+
+
+@router.post("/tasks/{task_id}/deliverables")
+async def assign_deliverable(client_id: str, task_id: UUID, body: DeliverableAssignment,
+                             authorization: Optional[str] = Header(None)):
+    from routes.crm import TASK_MANAGERS
+    from services.ig_supabase import sb_rpc
+    cid, scope = await _scope(client_id, authorization)
+    await require_client_role(cid, authorization, allowed_roles=TASK_MANAGERS)
+    uid = await require_user_id(authorization)
+    try:
+        await task_context.authorized_task(cid, str(task_id), scope)
+        row = await sb_rpc("assign_task_deliverable_content", {
+            "p_client_id": cid, "p_task_id": str(task_id), "p_requirement_id": str(body.requirement_id),
+            "p_link_id": str(body.link_id), "p_title": body.title, "p_approval_required": body.approval_required,
+            "p_content_role": body.content_role, "p_actor_id": uid,
+        })
+        if not isinstance(row, dict) or not row.get("id"):
+            raise StudioError("WORK_LINK_FAILED")
+        return {"requirement": row}
+    except StudioError as exc:
+        raise _http(exc) from None
+    except Exception as exc:
+        for code in ("TASK_NOT_FOUND", "WORK_LINK_NOT_FOUND", "DELIVERABLE_NOT_FOUND", "DELIVERABLE_INVALID", "DELIVERABLE_CONFLICT"):
+            if code in str(exc):
+                raise _http(StudioError(code)) from None
+        raise
 
 
 @router.post("/tasks/{task_id}/links", status_code=201)
