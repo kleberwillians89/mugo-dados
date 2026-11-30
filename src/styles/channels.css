@@ -32,3 +32,11 @@
 .chTop span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chChannel{display:flex;flex-direction:column;gap:10px;padding-top:6px;border-top:1px solid var(--border-subtle,rgba(21,24,27,.09))}
 .chChannel:first-of-type{border-top:0}
+.chVideoGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:12px;list-style:none;margin:0;padding:0}
+.chVideoGrid li{border:1px solid var(--border-subtle,rgba(21,24,27,.09));border-radius:12px;padding:10px;min-width:0;font-size:13px}
+.chVideoCover{position:relative;display:grid;place-items:center;aspect-ratio:3/4;border-radius:8px;overflow:hidden;background:#eef1f4;color:var(--text-secondary,#5f5b53)}
+.chVideoCover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.chVideoGrid p{margin:10px 0;overflow-wrap:anywhere}
+.chVideoGrid dl{margin:0 0 10px}
+.chVideoGrid dl div{display:flex;justify-content:space-between;gap:4px}
+.chVideoGrid dd{margin:0;font-weight:650}

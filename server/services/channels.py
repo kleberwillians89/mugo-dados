@@ -227,7 +227,13 @@ def summarize(rows: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
         if r["provider"] == "tiktok" and r["level"] == "content":
             cur = p["top"].get(r["entity_id"])
             if not cur or r["metric_date"] > cur["metric_date"]:
-                p["top"][r["entity_id"]] = {"metric_date": r["metric_date"], "name": r.get("entity_name"), "value": r.get("impressions") or 0}
+                metrics = r.get("metrics") or {}
+                p["top"][r["entity_id"]] = {
+                    "metric_date": r["metric_date"], "id": r["entity_id"], "name": r.get("entity_name"),
+                    "value": r.get("impressions") or 0, "likes": metrics.get("likes"),
+                    "comments": metrics.get("comments"), "shares": metrics.get("shares"),
+                    "cover_url": metrics.get("cover_url"), "url": metrics.get("url"),
+                }
             continue
         if r["level"] == "page":
             cur = p["top"].setdefault(r["entity_id"], {"name": r.get("entity_name"), "value": 0, "metric_date": r["metric_date"]})
