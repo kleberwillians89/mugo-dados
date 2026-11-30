@@ -21,7 +21,7 @@ async def _call(client_id, endpoint, payload):
         raise HTTPException(503, "Publicação direta do TikTok desativada neste ambiente.")
     connection = await channels._connection(client_id, "tiktok")
     token = channels._token(connection or {})
-    if not token.get("access_token") or "video.publish" not in str(token.get("scope") or "").replace(",", " ").split():
+    if not token.get("access_token") or "video.publish" not in ((connection or {}).get("scopes") or []):
         raise HTTPException(409, "Reconecte o TikTok e autorize a publicação de vídeos.")
     result = await api._json("tiktok", "POST", f"{api.TIKTOK_API}/post/publish/{endpoint}/",
                              headers={"Authorization": f"Bearer {token['access_token']}"}, json=payload)

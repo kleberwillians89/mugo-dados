@@ -170,6 +170,8 @@ async def sync(client_id: str, provider: str, *, force: bool = False) -> Dict[st
             fresh = await api.refresh_token(provider, token)
             if fresh and fresh.get("access_token"):
                 token = {**token, **fresh, "expires_at": _expires_at(fresh.get("expires_in")) or expires}
+                if provider == "tiktok" and "scope" not in fresh:
+                    token["scope"] = ",".join(row.get("scopes") or [])
                 await _save(provider, client_id=client_id, user_id=str(row.get("connected_by") or ""), token=token,
                             account_id=str(row.get("account_id") or ""), account_name=str(row.get("account_name") or ""), metadata=metadata)
         days = meta["days"] if last else meta["first_days"]
