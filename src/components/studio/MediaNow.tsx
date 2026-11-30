@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { getActiveClientId } from "../../app/activeClient";
-import { getLiveRead, getMediaNow, type LiveReadNote, type MediaNowCampaign, type MediaNowSignal } from "../../app/metaAds";
+import { getLiveRead, getMediaNow, type LiveReadNote, type MediaNowCampaign, type MediaNowSignal, type MediaNowUnavailable } from "../../app/metaAds";
 
 const SIGNAL: Record<MediaNowSignal, { label: string; tone: string }> = {
   bem: { label: "Indo bem", tone: "is-good" },
@@ -21,12 +21,13 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
   const [spend7, setSpend7] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [tips, setTips] = useState<LiveReadNote[] | null>(null);
+  const [unavailable, setUnavailable] = useState<MediaNowUnavailable[]>([]);
 
   useEffect(() => {
     let alive = true;
     getMediaNow().then((out) => {
       if (!alive || getActiveClientId() !== clientId) return;
-      setItems(out.campaigns); setSpend7(out.spend_7d);
+      setItems(out.campaigns); setSpend7(out.spend_7d); setUnavailable(out.unavailable || []);
       const judgeable = new Set(out.campaigns.filter((c) => c.recomendavel).map((c) => c.id));
       if (showRecommendations && judgeable.size) {
         // Recomendação da IA só sobre campanha ativa com dado suficiente; no máximo 3.
@@ -56,7 +57,8 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
       {view === "closed" ? history : <>
       {error ? <p role="alert" className="studioError">{error}</p> : null}
       {items === null && !error ? <p className="libHint" role="status">Lendo as campanhas no ar…</p> : null}
-      {items && !items.length ? <p className="mediaNowEmpty">Nenhuma campanha no ar agora.</p> : null}
+      {unavailable.map((u) => <p key={u.code + u.canal} role="alert" className="studioError">{u.message}</p>)}
+      {items && !items.length && !unavailable.length ? <p className="mediaNowEmpty">Nenhuma campanha no ar agora.</p> : null}
       {items && items.length ? <>
         <div className="mediaNowFilters" role="group" aria-label="Filtrar campanhas">
           <label>Campanha<input type="search" placeholder="Buscar por nome" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
