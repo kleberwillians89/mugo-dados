@@ -4,7 +4,11 @@ import { getActiveClientId } from "./activeClient";
 export type ChannelProvider = "tiktok_ads" | "tiktok" | "pinterest" | "linkedin" | "clarity";
 export type ChannelTotals = {
   spend: number; impressions: number; clicks: number; conversions: number; days: number;
-  latest: Record<string, number | string | null> | null; top: { name: string | null; value: number }[];
+  latest: Record<string, number | string | null> | null; top: {
+    name: string | null; value: number; id?: string;
+    likes?: number | null; comments?: number | null; shares?: number | null;
+    cover_url?: string | null; url?: string | null;
+  }[];
   sums?: Record<string, number>;
 };
 export type Channel = {
