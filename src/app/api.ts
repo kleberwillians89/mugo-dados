@@ -492,7 +492,7 @@ async function executeHttp<T>(path: string, init: HttpRequestInit = {}): Promise
           : res.status === 404
             ? detail || "O recurso solicitado não foi encontrado."
             : res.status === 429
-              ? "Muitas solicitações. Aguarde um momento e tente novamente."
+              ? detail || "Muitas solicitações. Aguarde um momento e tente novamente."
               : detail || "Não foi possível carregar os dados agora.",
       { status: res.status, code: code || `HTTP_${res.status}`, retryable, requestId }
     );
