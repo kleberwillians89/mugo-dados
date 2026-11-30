@@ -1017,7 +1017,7 @@ function PrivateApp() {
       <DashboardDataProvider resources={route === "meta" || route === "google" ? "campaigns" : route === "ecommerce" ? "products" : "none"} clientId={activeClientId} tenantReady={tenantReady || localMode} enabled={!!activeClientId && (!!session || localMode)}>
       <div className="appFrame">
       <AppNavigation
-        route={route === "calendar" || route === "approval" || route === "internal_approval" || route === "final_approval" ? "campaigns" : route}
+        route={route === "approval" ? "calendar" : route}
         platformAdmin={platformAdmin}
         agencyAdmin={agencyAdmin}
         teamHere={teamHere}
