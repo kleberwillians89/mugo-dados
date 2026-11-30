@@ -33,11 +33,12 @@ const statusLabel = (status: string) => ({
 }[status] || status);
 const purpose = (category: string) => category === "MARKETING" ? "Marketing" : "Utilidade";
 
-export default function WhatsAppTemplates() {
+export default function WhatsAppTemplates({ draft }: { draft?: WaTemplateInput | null }) {
   const clientId = getActiveClientId();
   const [templates, setTemplates] = useState<WaTemplate[]>([]);
-  const [form, setForm] = useState<WaTemplateInput>(initial);
-  const [expanded, setExpanded] = useState(false);
+  const [form, setForm] = useState<WaTemplateInput>(() => draft || initial());
+  const [expanded, setExpanded] = useState(Boolean(draft));
+  useEffect(() => { if (draft) { setForm(draft); setExpanded(true); } }, [draft]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");

@@ -4,6 +4,7 @@ import {
   FLOW_HELP, getFlows, getWaTemplates, previewFlow, saveFlow, VARIABLE_HINT,
   type CommercialFlow, type FlowKind, type FlowsOverview, type HtmlReport, type SenderStatus, type WaNumber, type WaTemplate,
 } from "../../app/emailMarketing";
+import type { WaTemplateInput } from "../../app/whatsapp";
 import BlockEditor from "./BlockEditor";
 import EmailPreview from "./EmailPreview";
 import HtmlInput from "./HtmlInput";
@@ -19,8 +20,8 @@ const WA_COPY: Record<FlowKind, string> = {
   reativacao: "Oi, {{1}}! Faz um tempo desde sua última compra na [marca]. Veja o que chegou na loja: {{2}}",
 };
 
-function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onSaved, whatsappOnly, brandName }: {
-  flow: CommercialFlow; canEdit: boolean; templates: WaTemplate[]; waSendSupported: boolean; emailReady: boolean; whatsappOnly?: boolean; brandName?: string; onSaved: (flow: CommercialFlow) => void;
+function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onSaved, whatsappOnly, brandName, onCreateModel }: {
+  flow: CommercialFlow; canEdit: boolean; templates: WaTemplate[]; waSendSupported: boolean; emailReady: boolean; whatsappOnly?: boolean; brandName?: string; onCreateModel?: (draft: WaTemplateInput) => void; onSaved: (flow: CommercialFlow) => void;
 }) {
   const [draft, setDraft] = useState(() => whatsappOnly && !flow.enabled ? { ...flow, channel: "whatsapp" as const, consent: "consentimento" as const } : flow);
   const [html, setHtml] = useState(!!flow.custom_html);
@@ -93,6 +94,11 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
               {!waSendSupported ? <p className="emNotice">O envio real por WhatsApp depende de uma conexão compatível e da liberação dos envios.</p> : null}
               {whatsappOnly ? <details><summary>Sugestão de mensagem para a loja</summary>
                 <p>{WA_COPY[flow.kind].replace("[marca]", brandName || "nossa loja")}</p>
+                {canEdit && onCreateModel ? <button type="button" className="emLink" onClick={() => {
+                  const body = WA_COPY[flow.kind].replace("[marca]", brandName || "nossa loja");
+                  onCreateModel({ name: flow.kind, category: "MARKETING", language: "pt_BR", body,
+                    footer: "", examples: body.includes("{{2}}") ? ["Ana", "https://exemplo.com/colecao"] : ["Ana"] });
+                }}>Criar modelo com este texto</button> : null}
                 <p className="emHint">Use uma versão aprovada pela Meta no modelo abaixo. Nas sugestões com link, {"{{2}}"} representa o link da loja.</p>
               </details> : null}
               <label className="emField"><span>Template aprovado pela Meta</span>
@@ -139,8 +145,8 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
   );
 }
 
-export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegrations, onOpenCampaigns, whatsappOnly, brandName }: {
-  canEdit: boolean; sender: SenderStatus | null; onOpenSender: () => void; onOpenIntegrations?: () => void; onOpenCampaigns?: () => void; whatsappOnly?: boolean; brandName?: string;
+export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegrations, onOpenCampaigns, whatsappOnly, brandName, onCreateModel }: {
+  canEdit: boolean; sender: SenderStatus | null; onOpenSender: () => void; onOpenIntegrations?: () => void; onOpenCampaigns?: () => void; whatsappOnly?: boolean; brandName?: string; onCreateModel?: (draft: WaTemplateInput) => void;
 }) {
   const [data, setData] = useState<FlowsOverview | null>(null);
   const [open, setOpen] = useState<FlowKind | null>(null);
@@ -206,7 +212,7 @@ export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegr
                   {open === flow.kind ? "Fechar" : canEdit && !activeEmail ? "Configurar mensagem" : "Ver mensagem"}
                 </button>
                 {activeEmail ? <p className="emHint">Este gatilho está ativo por e-mail. Cada gatilho usa um canal.</p> : null}
-                {open === flow.kind ? <FlowEditor flow={flow} canEdit={canEdit && !activeEmail} whatsappOnly={whatsappOnly} brandName={brandName} templates={whatsapp?.templates ?? []} waSendSupported={waSendSupported} emailReady={emailReady} onSaved={replace} /> : null}
+                {open === flow.kind ? <FlowEditor flow={flow} canEdit={canEdit && !activeEmail} whatsappOnly={whatsappOnly} brandName={brandName} onCreateModel={onCreateModel} templates={whatsapp?.templates ?? []} waSendSupported={waSendSupported} emailReady={emailReady} onSaved={replace} /> : null}
               </article>
             );
           })}

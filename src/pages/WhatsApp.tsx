@@ -7,7 +7,7 @@ import { CRM_UNAVAILABLE_TEXT, windowOpen } from "../app/crm";
 import {
   ORIGIN_COLORS, OBJECTION_LABELS, STAGE_LABELS, discardWhatsAppAiSuggestion, getWhatsAppInbox, getWhatsAppInsights, getWhatsAppMessages,
   isOutbound, replyWhatsApp, resumeWhatsAppAi, sendWhatsAppAiSuggestion,
-  type WaConversation, type WaMessage, type WhatsAppInbox, type WhatsAppInsights,
+  type WaTemplateInput, type WaConversation, type WaMessage, type WhatsAppInbox, type WhatsAppInsights,
 } from "../app/whatsapp";
 import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
@@ -63,6 +63,7 @@ export default function WhatsApp() {
   const [filter, setFilter] = useState<Filter>("all");
   // Atalho de Lançar campanha: /whatsapp?area=bulk (Disparos em massa) ou ?area=models (Modelos).
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>(() => takeWhatsAppArea() || "conversations");
+  const [templateDraft, setTemplateDraft] = useState<WaTemplateInput | null>(null);
   const [query, setQuery] = useState("");
   const [channel, setChannel] = useState<"whatsapp" | "instagram">("whatsapp");
   const [draft, setDraft] = useState("");
@@ -239,6 +240,7 @@ export default function WhatsApp() {
         </div>
         {workspaceView === "flows" ? <FlowsPanel key={clientId} canEdit={canEditFlows}
           sender={null} onOpenSender={() => {}} whatsappOnly brandName={getActiveClientName()}
+          onCreateModel={(draft) => { setTemplateDraft(draft); setWorkspaceView("models"); }}
           onOpenIntegrations={() => setWorkspaceView("connection")} /> : null}
         <div className="waWorkspacePanel" hidden={workspaceView !== "analytics"}>
         {current.error ? (
@@ -527,7 +529,7 @@ export default function WhatsApp() {
         </div>
         <div className="waWorkspacePanel" hidden={workspaceView !== "models"}>
           <div className="waInboxIntro"><div><h2>Modelos de mensagens</h2><p>Consulte os modelos aprovados e envie novos textos para aprovação da Meta.</p></div></div>
-          <WhatsAppTemplates key={`templates-${clientId || "none"}`} />
+          <WhatsAppTemplates key={`templates-${clientId || "none"}`} draft={templateDraft} />
         </div>
         <div className="waWorkspacePanel" hidden={workspaceView !== "connection"}>
           <div className="waInboxIntro"><div><h2>Conexão da empresa</h2><p>Consulte o provedor e os números já vinculados, sem expor credenciais.</p></div></div>
@@ -535,6 +537,7 @@ export default function WhatsApp() {
         </div>
         {workspaceView === "flows" ? <FlowsPanel key={clientId} canEdit={canEditFlows}
           sender={null} onOpenSender={() => {}} whatsappOnly brandName={getActiveClientName()}
+          onCreateModel={(draft) => { setTemplateDraft(draft); setWorkspaceView("models"); }}
           onOpenIntegrations={() => setWorkspaceView("connection")} /> : null}
         <div className="waWorkspacePanel" hidden={workspaceView !== "analytics"}>
           {data?.notes?.length ? <ul className="waNotes">{data.notes.slice(1).map((note) => <li key={note}>{note}</li>)}</ul> : null}
