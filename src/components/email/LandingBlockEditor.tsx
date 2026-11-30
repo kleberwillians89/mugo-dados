@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 
 import { LABELS, landingBlock, type Kind, type LandingBlock } from "./landingBlocks";
+import LandingImagePicker from "./LandingImagePicker";
 
 export default function LandingBlockEditor({ blocks, onChange, disabled }: {
   blocks: LandingBlock[];
@@ -37,6 +38,7 @@ export default function LandingBlockEditor({ blocks, onChange, disabled }: {
         {block.type === "text" && <label>Texto<textarea rows={3} maxLength={3000} value={block.text || ""} onChange={event => update(block.id, { text: event.target.value })} /></label>}
         {["title", "button", "image"].includes(block.type) && <label>{block.type === "image" ? "Descrição da imagem" : block.type === "button" ? "Texto do botão" : "Título"}
           <input maxLength={200} value={block.text || ""} onChange={event => update(block.id, { text: event.target.value })} /></label>}
+        {block.type === "image" && <LandingImagePicker onSelect={item => update(block.id, { url: item.url, text: block.text || item.title.slice(0, 200) })} />}
         {(block.type === "image" || block.type === "button") && <label>{block.type === "image" ? "Link da imagem" : "Link do botão"}
           <input type="url" pattern="https://.+" maxLength={2000} placeholder="https://" value={block.url || ""} onChange={event => update(block.id, { url: event.target.value })} /></label>}
         {["title", "text", "image", "button", "whatsapp"].includes(block.type) && <label>Alinhamento

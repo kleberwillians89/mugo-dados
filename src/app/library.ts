@@ -48,6 +48,7 @@ export async function uploadLibraryFile(file: File, category: LibraryCategory, o
   const type = (file.type || "").toLowerCase();
   if (!LIBRARY_ACCEPT.includes(type)) throw new Error("Tipo de arquivo não aceito. Envie imagem, vídeo, PDF ou documento do Office.");
   if (file.size > LIBRARY_MAX_BYTES) throw new Error("Arquivo acima de 500 MB.");
+  const registrationPath = base();
   const target = await http<{ upload_url: string; public_url: string }>(base("/upload-url"), { method: "POST", body: JSON.stringify({ content_type: type }) });
   await new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -59,7 +60,7 @@ export async function uploadLibraryFile(file: File, category: LibraryCategory, o
     xhr.onerror = () => reject(new Error("O envio do arquivo falhou. Confira a conexão."));
     xhr.send(file);
   });
-  return http<{ item: LibraryItem }>(base(), { method: "POST", body: JSON.stringify({
+  return http<{ item: LibraryItem }>(registrationPath, { method: "POST", body: JSON.stringify({
     kind: "arquivo", category, url: target.public_url, title: title || file.name, mime_type: type, size_bytes: file.size,
     ...(note ? { note } : {}),
   }) });

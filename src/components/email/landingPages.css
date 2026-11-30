@@ -21,3 +21,7 @@
   .mugoLandingLayout { grid-template-columns: minmax(0, 1fr); }
   .mugoLandingPreview { position: static; }
 }
+.mugoLandingImagePicker { display: grid; gap: 8px; }
+.mugoLandingImageGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; max-height: 300px; overflow: auto; padding: 4px; margin: 0; list-style: none; }
+.mugoLandingImageGrid button { display: grid; gap: 4px; width: 100%; padding: 4px; text-align: left; overflow-wrap: anywhere; }
+.mugoLandingImageGrid img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; }
