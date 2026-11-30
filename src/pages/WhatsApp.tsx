@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { takeWhatsAppArea } from "../app/newProjectRequest";
-import { getActiveClientId, getActiveClientName } from "../app/activeClient";
+import { getActiveClient, getActiveClientId, getActiveClientName } from "../app/activeClient";
 import { usePeriod } from "../app/PeriodContext";
 import { formatCurrency, formatInteger, formatPercentNumber } from "../app/dataFormat";
 import { CRM_UNAVAILABLE_TEXT, windowOpen } from "../app/crm";
@@ -19,10 +19,12 @@ import WhatsAppTemplates from "../components/whatsapp/WhatsAppTemplates";
 import WhatsAppBulkCampaigns from "../components/whatsapp/WhatsAppBulkCampaigns";
 import InstagramInbox from "../components/whatsapp/InstagramInbox";
 import WhatsAppAiAttendant, { AiExtras } from "../components/whatsapp/WhatsAppAiAttendant";
+import FlowsPanel from "../components/email/FlowsPanel";
 import "../styles/whatsapp.css";
+import "../styles/emailMarketing.css";
 
 type Filter = "all" | "campaign" | "ad" | "bought" | "waiting";
-type WorkspaceView = "conversations" | "ai" | "models" | "analytics" | "connection" | "bulk";
+type WorkspaceView = "conversations" | "ai" | "models" | "analytics" | "connection" | "bulk" | "flows";
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "Recentes" }, { key: "campaign", label: "Campanhas" }, { key: "ad", label: "De anúncio" },
   { key: "bought", label: "Compraram" }, { key: "waiting", label: "Sem resposta" },
@@ -54,6 +56,7 @@ function isWaiting(conv: WaConversation) {
 export default function WhatsApp() {
   const { period } = usePeriod();
   const clientId = getActiveClientId();
+  const canEditFlows = ["agency_admin", "platform_admin", "client_admin", "owner", "admin", "account_manager"].includes(String(getActiveClient()?.role || "").toLowerCase());
   const scope = `${clientId}:${period.start}:${period.end}`;
   const [insights, setInsights] = useState<{ scope: string; data: WhatsAppInsights | null; error: boolean }>({ scope: "", data: null, error: false });
   const [inbox, setInbox] = useState<{ data: WhatsAppInbox | null; error: boolean }>({ data: null, error: false });
@@ -216,7 +219,7 @@ export default function WhatsApp() {
         />
 
         <nav className="waWorkspaceTabs" aria-label="Áreas do WhatsApp">
-          {([["conversations", "Conversas"], ["ai", "Atendimento IA"], ["models", "Modelos"], ["bulk", "Disparos em massa"], ["analytics", "Resultados"], ["connection", "Conexão"]] as const).map(([key, label]) => (
+          {([["conversations", "Conversas"], ["ai", "Atendimento IA"], ["models", "Modelos"], ["bulk", "Disparos em massa"], ["flows", "Fluxos automáticos"], ["analytics", "Resultados"], ["connection", "Conexão"]] as const).map(([key, label]) => (
             <button type="button" key={key} className={workspaceView === key ? "is-active" : ""}
               aria-current={workspaceView === key ? "page" : undefined}
               onClick={() => setWorkspaceView(key)}>{label}
@@ -234,6 +237,9 @@ export default function WhatsApp() {
         <div className="waWorkspacePanel" hidden={workspaceView !== "bulk"}>
           {workspaceView === "bulk" ? <WhatsAppBulkCampaigns key={`bulk-${clientId || "none"}`} /> : null}
         </div>
+        {workspaceView === "flows" ? <FlowsPanel key={clientId} canEdit={canEditFlows}
+          sender={null} onOpenSender={() => {}} whatsappOnly brandName={getActiveClientName()}
+          onOpenIntegrations={() => setWorkspaceView("connection")} /> : null}
         <div className="waWorkspacePanel" hidden={workspaceView !== "analytics"}>
         {current.error ? (
           <DataNotice tone="negative" role="alert" title="WhatsApp indisponível no momento.">Tente de novo em instantes.</DataNotice>
@@ -527,6 +533,9 @@ export default function WhatsApp() {
           <div className="waInboxIntro"><div><h2>Conexão da empresa</h2><p>Consulte o provedor e os números já vinculados, sem expor credenciais.</p></div></div>
           <WhatsAppNumbers key={clientId || "none"} onChange={() => window.location.reload()} />
         </div>
+        {workspaceView === "flows" ? <FlowsPanel key={clientId} canEdit={canEditFlows}
+          sender={null} onOpenSender={() => {}} whatsappOnly brandName={getActiveClientName()}
+          onOpenIntegrations={() => setWorkspaceView("connection")} /> : null}
         <div className="waWorkspacePanel" hidden={workspaceView !== "analytics"}>
           {data?.notes?.length ? <ul className="waNotes">{data.notes.slice(1).map((note) => <li key={note}>{note}</li>)}</ul> : null}
         </div>
