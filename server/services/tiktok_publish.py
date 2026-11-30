@@ -35,7 +35,7 @@ async def creator(client_id):
     return await _call(client_id, "creator_info/query", {})
 
 
-async def post(client_id, item_id, privacy, consent, username):
+async def post(client_id, item_id, privacy, consent, username, *, schedule=False, run_scheduled=False, user_id=None):
     filters = {"client_id": f"eq.{client_id}", "id": f"eq.{item_id}", "channel": "eq.tiktok",
                "status": "eq.aprovado", "deleted_at": "is.null"}
     rows = await sb_select(ITEMS_TABLE, filters=filters, limit=1)
@@ -57,6 +57,13 @@ async def post(client_id, item_id, privacy, consent, username):
                 "publish_status": "falhou", "publish_error": str(data.get("fail_reason") or "Publicação recusada.")[:300],
             })
         return {"status": status}
+    saved = item.get("tiktok_schedule")
+    if run_scheduled:
+        if not saved:
+            return {"status": "MANUAL"}
+        if saved["snapshot"] != _snapshot(item):
+            raise HTTPException(409, "A pauta mudou. Confirme o agendamento novamente.")
+        privacy, username, consent = saved["privacy"], saved["username"], True
     if not consent or not privacy or item.get("publish_status"):
         raise HTTPException(409, "Confirme a publicação de uma pauta ainda não enviada.")
     media = str(item.get("art_url") or "").strip().splitlines()
@@ -68,7 +75,18 @@ async def post(client_id, item_id, privacy, consent, username):
         raise HTTPException(409, "A conta de destino mudou. Reabra a configuração de publicação.")
     if privacy not in (info.get("privacy_level_options") or []):
         raise HTTPException(422, "Escolha uma visibilidade disponível para essa conta.")
-    claimed = await sb_update(ITEMS_TABLE, filters={**filters, "publish_status": "is.null"}, patch={"publish_status": "publicando"})
+    pending = {**filters, "publish_status": "is.null", "scheduled_at": f"eq.{item['scheduled_at']}"}
+    if schedule:
+        if datetime.fromisoformat(item["scheduled_at"].replace("Z", "+00:00")) <= datetime.now(timezone.utc):
+            raise HTTPException(422, "Escolha um horário futuro no Calendário.")
+        updated = await sb_update(ITEMS_TABLE, filters=pending, patch={
+            "tiktok_schedule": {"snapshot": _snapshot(item), "privacy": privacy, "username": username},
+            "schedule_confirmed_at": datetime.now(timezone.utc).isoformat(), "schedule_confirmed_by": user_id,
+        })
+        if not updated:
+            raise HTTPException(409, "A pauta mudou. Atualize e tente novamente.")
+        return {"status": "SCHEDULED"}
+    claimed = await sb_update(ITEMS_TABLE, filters=pending, patch={"publish_status": "publicando"})
     if not claimed:
         raise HTTPException(409, "A pauta já está sendo processada.")
     try:
@@ -88,3 +106,7 @@ async def post(client_id, item_id, privacy, consent, username):
         raise HTTPException(502, "O TikTok não retornou o identificador da publicação.")
     await sb_update(ITEMS_TABLE, filters={**filters, "publish_status": "eq.publicando"}, patch={"published_media_id": data["publish_id"]})
     return {"status": "PROCESSING"}
+
+
+def _snapshot(item):
+    return {key: item.get(key) for key in ("art_url", "caption_draft", "format", "scheduled_at")}
