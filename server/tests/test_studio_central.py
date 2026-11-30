@@ -5,7 +5,7 @@ import io
 import sys
 import unittest
 from contextlib import redirect_stdout
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -80,6 +80,18 @@ class CentralTests(unittest.IsolatedAsyncioTestCase):
             out = await sc._tasks("tenant-a", agency=False)
         self.assertEqual(out["open"], 1)
         self.assertNotIn("workload", out)
+
+    async def test_upcoming_tasks_exclude_overdue_closed_and_undated(self):
+        today = datetime.now(sc.SAO_PAULO).date()
+        def row(title, delta, status="pending"):
+            return {"title": title, "status": status, "due_date": (today + timedelta(days=delta)).isoformat() if delta is not None else None}
+        tasks = [row(f"late {i}", -i-1) for i in range(7)] + [row("tomorrow", 1), row("today", 0), row("undated", None), row("closed", 0, "completed"), row("cancelled", 1, "cancelled")]
+        for agency, method in ((True, "list_tasks"), (False, "list_client_tasks")):
+            with patch(f"services.studio_tasks.{method}", AsyncMock(return_value={"available": True, "tasks": tasks})):
+                out = await sc._tasks("tenant-a", agency=agency)
+            self.assertEqual(out["late"], 7)
+            self.assertEqual(out["open"], 10)
+            self.assertEqual([t["title"] for t in out["next"]], ["today", "tomorrow"])
 
 
 if __name__ == "__main__":

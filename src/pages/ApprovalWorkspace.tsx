@@ -176,7 +176,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
             ? "Job aprovado internamente e enviado para a aprovação do cliente."
             : "Job aprovado internamente e concluído.");
       } else if (mode === "internal") {
-        const response = await sendForApproval({ month: selected.item.month || month, item_ids: [selected.item.id] });
+        const response = await sendForApproval({ month: (selected.item.month || month).slice(0, 7), item_ids: [selected.item.id] });
         setApprovalLink(response.link || null);
         setNotice("Peça aprovada internamente e enviada para a aprovação final.");
       } else {
