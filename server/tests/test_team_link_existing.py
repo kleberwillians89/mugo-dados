@@ -66,7 +66,7 @@ class Harness(unittest.IsolatedAsyncioTestCase):
             stack.enter_context(patch.object(team_admin, "sb_insert", insert))
             stack.enter_context(patch.object(team_admin, "sb_delete", delete))
             stack.enter_context(patch.object(team_admin, "sb_upsert", AsyncMock()))
-            stack.enter_context(patch.object(team_admin, "sb_update", AsyncMock()))
+            stack.enter_context(patch.object(team_admin, "sb_update", AsyncMock(return_value=[{"status": "active"}])))
             stack.enter_context(patch.object(team_admin, "is_shared_account", shared))
             stack.enter_context(patch.object(team_admin, "find_auth_user_by_email",
                                              AsyncMock(side_effect=lambda e: next((u for u in self.auth.values() if u["email"] == e), None))))

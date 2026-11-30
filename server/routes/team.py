@@ -6,17 +6,38 @@ Leitura da lista: ``team.view``; mudanças: ``team.edit`` — os dois checados p
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from services import team_access as ta
 from services import team_admin
 from services.client_access import AccessError
 from services.tenant import is_agency_user, require_client_read, require_client_role, require_user_id
 
-router = APIRouter(prefix="/api/team", tags=["team"])
+class TeamRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def handle(request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                if request.method != "POST" or not (
+                    self.path.endswith("/members") or self.path.endswith("/password")
+                ):
+                    raise
+                # Validation errors can include the input, including credentials.
+                raise HTTPException(422, "Confira os dados de acesso e o tamanho da senha.") from None
+
+        return handle
+
+
+router = APIRouter(prefix="/api/team", tags=["team"], route_class=TeamRoute)
+Password = Annotated[str, StringConstraints(strip_whitespace=False)]
 MANAGERS = ("agency_admin", "client_admin")
 
 
@@ -35,7 +56,7 @@ class NewMember(Permissions):
     name: str = Field(default="", max_length=120)
     login: str = Field(min_length=3, max_length=200)
     # Só usada se a conta for NOVA; conta que já existe é vinculada sem tocar na senha.
-    password: Optional[str] = Field(default=None, max_length=200)
+    password: Optional[Password] = Field(default=None, max_length=200)
 
 
 class LinkMember(Strict):
@@ -51,7 +72,7 @@ class StatusInput(Strict):
 
 
 class PasswordInput(Strict):
-    password: str = Field(min_length=8, max_length=200)
+    password: Password = Field(min_length=8, max_length=200)
 
 
 def _fail(exc: AccessError) -> HTTPException:

@@ -233,9 +233,9 @@ export default function Login({
 
     // Login por usuário (Usuários): "ana.roove" vira o e-mail interno; e-mail real passa direto.
     const cleanEmail = normalizeLoginIdentifier(email);
-    const cleanPassword = password.trim();
+    const submittedPassword = password;
 
-    if (!cleanEmail || !cleanPassword) {
+    if (!cleanEmail || !submittedPassword) {
       setErr("Informe e-mail (ou usuário) e senha para continuar.");
       return;
     }
@@ -276,7 +276,7 @@ export default function Login({
       markReadStage("auth_start");
       const { data, error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
-        password: cleanPassword,
+        password: submittedPassword,
       });
 
       if (!error && data.session) markReadStage("auth_ready");
