@@ -23,9 +23,9 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
   const [error, setError] = useState("");
   const change = (patch: Partial<CommercialFlow>) => setDraft((d) => ({ ...d, ...patch }));
   const approved = templates.filter((t) => t.status === "APPROVED");
-  const chosen = approved.find((t) => t.name === draft.whatsapp_template);
+  const chosen = approved.find((t) => t.name === draft.whatsapp_template && t.language === draft.whatsapp_language);
 
-  const channelReady = draft.channel === "email" ? emailReady : waSendSupported && Boolean(chosen);
+  const channelReady = draft.channel === "email" ? emailReady : waSendSupported && Boolean(chosen && chosen.variables === draft.whatsapp_variables.length);
 
   async function save(patch: Partial<CommercialFlow> = {}) {
     if (!channelReady && (patch.enabled ?? draft.enabled)) {
@@ -85,12 +85,17 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
             <>
               {!waSendSupported ? <p className="emNotice">O envio real por WhatsApp depende de uma conexão compatível e da liberação dos envios.</p> : null}
               <label className="emField"><span>Template aprovado pela Meta</span>
-                <select value={draft.whatsapp_template || ""} disabled={!canEdit || !waSendSupported}
-                  onChange={(e) => change({ whatsapp_template: e.target.value || null, whatsapp_language: approved.find((t) => t.name === e.target.value)?.language || "pt_BR" })}>
+                <select value={chosen ? JSON.stringify([chosen.name, chosen.language]) : ""} disabled={!canEdit}
+                  onChange={(e) => {
+                    const model = approved.find((t) => JSON.stringify([t.name, t.language]) === e.target.value);
+                    change({ whatsapp_template: model?.name ?? null, whatsapp_language: model?.language ?? "pt_BR",
+                      whatsapp_variables: model?.variables === 0 ? [] : draft.whatsapp_variables });
+                  }}>
                   <option value="">Escolha…</option>
-                  {approved.map((t) => <option key={`${t.name}:${t.language}`} value={t.name}>{t.name}</option>)}
+                  {approved.map((t) => <option key={`${t.name}:${t.language}`} value={JSON.stringify([t.name, t.language])}>{t.name} ({t.language})</option>)}
                 </select></label>
               {chosen ? <blockquote className="emTemplateBody">{chosen.body}</blockquote> : null}
+              {chosen && chosen.variables !== draft.whatsapp_variables.length ? <p className="emNotice">Este modelo precisa de {chosen.variables} variável(is). Ajuste abaixo antes de ativar.</p> : null}
               {!approved.length ? <p className="emNotice">Nenhum template aprovado nesta marca. Crie no WhatsApp Manager da conta Meta dela.</p> : null}
               <div className="emVarRow">
                 {draft.whatsapp_variables.map((v, i) => (
@@ -123,8 +128,8 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
   );
 }
 
-export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegrations }: {
-  canEdit: boolean; sender: SenderStatus | null; onOpenSender: () => void; onOpenIntegrations?: () => void;
+export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegrations, onOpenCampaigns }: {
+  canEdit: boolean; sender: SenderStatus | null; onOpenSender: () => void; onOpenIntegrations?: () => void; onOpenCampaigns?: () => void;
 }) {
   const [data, setData] = useState<FlowsOverview | null>(null);
   const [open, setOpen] = useState<FlowKind | null>(null);
@@ -144,7 +149,7 @@ export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegr
   const waApproved = whatsapp?.templates.some((template) => template.status === "APPROVED") === true;
   const waLabel = whatsappError ? "Falha ao consultar" : !whatsapp ? "Consultando…" :
     waSendSupported ? (waApproved ? "Pronto para enviar" : "Aguardando modelo aprovado") :
-    waConnected ? "Conectado · envios desabilitados" :
+    waConnected ? "Conectado · automações em modo simulado" :
     whatsapp.provider && whatsapp.provider !== "none" ? "Modelos do CRM disponíveis · envio automático indisponível" : "Conexão pendente";
   const replace = (flow: CommercialFlow) => setData({ ...data, flows: data.flows.map((f) => (f.kind === flow.kind ? flow : f)) });
 
@@ -161,7 +166,8 @@ export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegr
           <div><strong>E-mail</strong><p className="emMuted">{emailReady ? "Pronto para enviar" : sender ? "Remetente ou envio pendente" : "Consultando…"}</p>
             {!emailReady && canEdit ? <button type="button" className="emLink" onClick={onOpenSender}>Configurar remetente</button> : null}</div>
           <div><strong>WhatsApp</strong><p className="emMuted">{waLabel}</p>
-            {!waSendSupported && onOpenIntegrations ? <button type="button" className="emLink" onClick={onOpenIntegrations}>Abrir integrações</button> : null}</div>
+            {!waConnected && onOpenIntegrations ? <button type="button" className="emLink" onClick={onOpenIntegrations}>Abrir integrações</button> : null}
+            {waConnected && onOpenCampaigns ? <button type="button" className="emLink" onClick={onOpenCampaigns}>Testar e criar campanha no WhatsApp</button> : null}</div>
         </div>
         {!data.journey_built_at ? <p className="emNotice">A medição de quem comprou depois da mensagem começa assim que a jornada do cliente for montada (automático, toda madrugada).</p> : null}
         <div className="emFlows">
