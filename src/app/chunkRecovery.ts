@@ -47,8 +47,7 @@ export function installChunkRecovery() {
   document.addEventListener("input", markEdited, true);
   document.addEventListener("change", markEdited, true);
   window.addEventListener("vite:preloadError", ((event: Event & { payload?: unknown }) => {
-    event.preventDefault();
-    handlePreloadFailure(event.payload);
+    if (handlePreloadFailure(event.payload) === "reloaded") event.preventDefault();
   }) as EventListener);
 }
 

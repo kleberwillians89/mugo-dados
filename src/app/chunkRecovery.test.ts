@@ -40,7 +40,7 @@ describe("chunk recovery", () => {
     installChunkRecovery();
     const event = new Event("vite:preloadError", { cancelable: true });
     window.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(true);
+    expect(event.defaultPrevented).toBe(false);
     expect(notice).toHaveBeenCalledOnce();
   });
 });
