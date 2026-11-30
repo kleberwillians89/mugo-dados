@@ -50,8 +50,8 @@ const ROUTE_ICONS: Partial<Record<AppRoute, LucideIcon>> = {
 // processos vivem na Home; aqui ficam somente os pontos transversais aprovados.
 const PRIMARY_ITEMS: NavItem[] = [
   { route: "home", label: "Início" },
-  { route: "calendar", label: "Calendário" },
   { route: "central", label: "Dashboard" },
+  { route: "calendar", label: "Calendário" },
   { route: "mugo_ia", label: "Mugô IA", highlight: "gold" },
   { route: "internal_approval", label: "Aprovação Interna" },
   { route: "final_approval", label: "Aprovação Final" },
