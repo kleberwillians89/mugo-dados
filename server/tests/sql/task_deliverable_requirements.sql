@@ -17,6 +17,11 @@ insert into public.studio_task_deliverable_versions(id,client_id,task_id,require
  ('77777777-7777-4777-8777-777777777777','tenant-a','11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555555','33333333-3333-4333-8333-333333333333',1,'{"text":"versão 1"}','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 do $$ begin
   begin
+    update public.studio_task_deliverable_content set content_role='intermediate'
+      where link_id='33333333-3333-4333-8333-333333333333';
+    raise exception 'alteração de conteúdo revisado aceita';
+  exception when raise_exception then if sqlerrm <> 'DELIVERABLE_REVIEWED_CONTENT_IMMUTABLE' then raise; end if; end;
+  begin
     update public.studio_tasks set status='completed' where id='11111111-1111-4111-8111-111111111111';
     raise exception 'conclusão prematura aceita';
   exception when raise_exception then if sqlerrm <> 'TASK_DELIVERABLES_INCOMPLETE' then raise; end if; end;
@@ -44,5 +49,12 @@ update public.studio_task_deliverable_versions set status='approved', decided_by
  where id='88888888-8888-4888-8888-888888888888';
 update public.studio_task_deliverable_requirements set completed_version_id='88888888-8888-4888-8888-888888888888'
  where id='55555555-5555-4555-8555-555555555555';
+do $$ declare v_total bigint; v_completed bigint; begin
+  select total, completed into v_total, v_completed from public.studio_task_requirement_progress('tenant-a', array['11111111-1111-4111-8111-111111111111'::uuid]);
+  if v_total <> 2 or v_completed <> 2 then raise exception 'progresso incorreto'; end if;
+  if exists(select 1 from public.studio_task_requirement_progress('tenant-b', array['11111111-1111-4111-8111-111111111111'::uuid])) then
+    raise exception 'progresso entre tenants';
+  end if;
+end $$;
 update public.studio_tasks set status='completed' where id='11111111-1111-4111-8111-111111111111';
 rollback;

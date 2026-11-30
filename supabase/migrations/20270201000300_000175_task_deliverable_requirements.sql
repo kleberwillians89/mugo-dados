@@ -71,6 +71,12 @@ begin
   if tg_op = 'UPDATE' and (new.client_id, new.task_id) is distinct from (old.client_id, old.task_id) then
     raise exception 'DELIVERABLE_TASK_IMMUTABLE';
   end if;
+  if tg_table_name = 'studio_task_deliverable_content' and tg_op = 'UPDATE' then
+    if new.content_role is distinct from old.content_role and exists (
+      select 1 from public.studio_task_deliverable_versions v
+      where v.requirement_id = old.requirement_id and v.link_id = old.link_id
+    ) then raise exception 'DELIVERABLE_REVIEWED_CONTENT_IMMUTABLE'; end if;
+  end if;
   if tg_table_name = 'studio_task_deliverable_versions' then
     if tg_op = 'DELETE' then raise exception 'DELIVERABLE_HISTORY_IMMUTABLE'; end if;
     if tg_op = 'INSERT' and (new.status <> 'pending' or new.decided_by is not null or new.decided_at is not null) then
@@ -123,5 +129,20 @@ create trigger studio_task_requirements_before_completion before update of statu
   for each row execute function public.guard_studio_task_requirements();
 revoke all on function public.lock_studio_deliverable_task() from public, anon, authenticated;
 revoke all on function public.guard_studio_task_requirements() from public, anon, authenticated;
+
+create function public.studio_task_requirement_progress(p_client_id text, p_task_ids uuid[])
+returns table(task_id uuid, total bigint, completed bigint)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select r.task_id, count(*), count(*) filter (where r.completed_at is not null and (
+    not r.approval_required or coalesce((select v.status = 'approved' and v.id = r.completed_version_id
+      from public.studio_task_deliverable_versions v
+      where v.client_id = r.client_id and v.task_id = r.task_id and v.requirement_id = r.id
+      order by v.version desc limit 1), false)))
+  from public.studio_task_deliverable_requirements r
+  where r.client_id = p_client_id and r.task_id = any(p_task_ids)
+  group by r.task_id;
+$$;
+revoke all on function public.studio_task_requirement_progress(text,uuid[]) from public, anon, authenticated;
+grant execute on function public.studio_task_requirement_progress(text,uuid[]) to service_role;
 
 notify pgrst, 'reload schema';

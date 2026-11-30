@@ -46,6 +46,12 @@ const open = async (title: string) => {
 const drawerButtons = () => [...host.querySelectorAll("[data-drawer] button")].map((b) => b.textContent);
 
 describe("Tarefas com aprovação", () => {
+  it("mostra o progresso explícito dos entregáveis obrigatórios", async () => {
+    crm.listCrmTasks.mockImplementation(async (status?: string) => ({ available: true,
+      tasks: status === "completed" ? [] : [task("in_progress", { deliverable_progress: { total: 2, completed: 1 } })] }));
+    await show(<TaskBoard canManage isAgency />);
+    expect(host.textContent).toContain("1 de 2 entregáveis concluídos");
+  });
   it("equipe vê aprovação interna; o card só informa e as ações ficam dentro da tarefa", async () => {
     await show(<TaskBoard canManage isAgency />);
     const columns = [...host.querySelectorAll(".kanbanCol header b")].map((b) => b.textContent);

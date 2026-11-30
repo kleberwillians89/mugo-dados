@@ -439,6 +439,7 @@ function TaskCard({ task: t, onOpen }: { task: CrmTask; onOpen: () => void }) {
   // Cartão só informativo: o que é, de quem, até quando. Para agir, abre a tarefa (clique em qualquer parte).
   return <article className={`kanbanCard taskCard${late ? " is-late" : ""}`} onClick={onOpen}>
     <button type="button" className="kanbanTitle" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{t.title}</button>
+    {t.deliverable_progress ? <small>{t.deliverable_progress.completed} de {t.deliverable_progress.total} entregáveis concluídos</small> : null}
     {t.status === "changes" && t.change_note ? <p className="taskChangeNote" title={t.change_note}>Ajustar: {t.change_note}</p> : null}
     {t.due_date || urgent ? <div className="taskMeta">
       {t.due_date ? <span className={late ? "taskDue is-late" : "taskDue"}>{t.status === "completed" ? "✓ " : ""}{due.label}{t.due_time ? ` ${t.due_time.slice(0, 5)}` : ""}</span> : null}

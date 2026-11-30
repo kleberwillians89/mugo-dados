@@ -29,6 +29,18 @@ class ViewTests(unittest.TestCase):
 
 
 class ScopeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_progress_only_for_tasks_visible_to_active_tenant(self):
+        rpc = AsyncMock(return_value=[{"task_id": "t1", "total": 2, "completed": 1}, {"task_id": "other", "total": 8, "completed": 8}])
+        with patch.object(st, "_rows", AsyncMock(return_value=[ROW])), patch.object(st, "sb_rpc", rpc):
+            out = await st.list_tasks("roove", status="pending", only_user="user-a")
+        self.assertEqual(rpc.await_args.args[1], {"p_client_id": "roove", "p_task_ids": ["t1"]})
+        self.assertEqual(out["tasks"][0]["deliverable_progress"], {"total": 2, "completed": 1})
+
+    async def test_progress_unavailable_is_not_fabricated(self):
+        with patch.object(st, "_rows", AsyncMock(return_value=[ROW])), patch.object(st, "sb_rpc", AsyncMock(side_effect=RuntimeError("unavailable"))):
+            out = await st.list_tasks("roove", status="pending")
+        self.assertNotIn("deliverable_progress", out["tasks"][0])
+
     async def test_internal_review_list_is_scoped_by_tenant_and_status(self):
         select = AsyncMock(return_value=[{**ROW, "status": "internal_review"}])
         with patch.object(st, "sb_select", select):

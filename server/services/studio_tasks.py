@@ -136,7 +136,19 @@ async def list_tasks(client_id: str, *, status: Optional[str] = None, limit: int
         return {"available": False, "reason": "migration_pending"}
     if not status:  # só a lista de abertas: tarefa de post já aprovado sai de Ajustes na hora
         rows = await reconcile_calendar_tasks(client_id, rows)
-    return {"available": True, "tasks": [task_view(r, client_view=client_view) for r in rows]}
+    tasks = [task_view(r, client_view=client_view) for r in rows]
+    if tasks:
+        try:
+            progress = await sb_rpc("studio_task_requirement_progress", {
+                "p_client_id": client_id, "p_task_ids": [t["id"] for t in tasks],
+            })
+            by_task = {str(p["task_id"]): {"total": int(p["total"]), "completed": int(p["completed"])} for p in progress or []}
+            for task in tasks:
+                if task["id"] in by_task:
+                    task["deliverable_progress"] = by_task[task["id"]]
+        except Exception as exc:  # rollout anterior à migration: nunca inventar contagem
+            print(f"[studio_tasks] deliverable_progress_unavailable error_type={type(exc).__name__}")
+    return {"available": True, "tasks": tasks}
 
 
 async def change_notes(client_id: str, task_ids: List[str], *, client_view: bool) -> Dict[str, str]:
