@@ -19,7 +19,7 @@ describe("mobile product experience contracts", () => {
     expect(nav.match(/label: "Mugô IA"/g)?.length).toBe(1);
     expect(nav.match(/label: "Biblioteca"/g)?.length).toBe(1);
     expect(nav).not.toContain('label: "Fornecedores"');
-    expect(nav).not.toContain('{ route: "calendar", label: "Calendário" }');
+    expect(nav.match(/label: "Calendário"/g)?.length).toBe(1);
     expect(css).toContain("env(safe-area-inset-top)");
     expect(css).toMatch(/@media \(max-width: 1023px\)[\s\S]*?\.appSidebar\{[\s\S]*?transform: translateX\(-100%\)/);
   });
