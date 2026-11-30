@@ -334,7 +334,7 @@ async def _send_email(client_id: str, cart: Dict[str, Any], contact: Dict[str, s
     subject = email_builder.fill(_text(settings["email_subject"], 200), variables)
     msg = email_marketing._message(sender_settings, email, subject, html, text, variables["descadastro"],
                                    [{"name": "kind", "value": "carrinho"}])
-    idem = f"carrinho/{cart['checkout_id']}/{step}"
+    idem = f"carrinho/{client_id}/{cart['checkout_id']}/{step}"
     ids = await email_resend.send_batch([msg], idem=idem)
     await email_marketing._insert_ignore([{"client_id": client_id, "kind": "carrinho", "checkout_id": cart["checkout_id"],
                                            "email_hash": ehash, "idem_key": idem, "resend_id": ids[0],
@@ -400,7 +400,7 @@ async def _advance(client_id: str, cart: Dict[str, Any], settings: Dict[str, Any
     await sb_upsert(TOUCHES, [{"client_id": client_id, "checkout_id": cart["checkout_id"], "step": done, "channel": step["channel"],
                                "status": status, "reason": reason or None, "provider_id": provider_id, "at": _now().isoformat()}],
                     on_conflict="client_id,checkout_id,step")
-    touched = status in ("enviado", "simulado")
+    touched = status == "enviado"
     next_at = first_due(created, steps, done + 1)
     if next_at is None:
         last = _now() if touched else (_dt(cart.get("last_touch_at")) or _now())
