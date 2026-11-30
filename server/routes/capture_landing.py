@@ -32,6 +32,14 @@ FIELDS = "id,name,active,landing_page"
 logger = logging.getLogger(__name__)
 
 
+class VisualBlock(BaseModel):
+    id: UUID
+    type: Literal["title", "text", "image", "button", "form", "whatsapp", "pix"]
+    text: str | None = Field(default=None, max_length=3000)
+    url: str | None = Field(default=None, max_length=2000)
+    align: Literal["left", "center", "right"] | None = None
+
+
 class Landing(BaseModel):
     name: str = Field(min_length=1, max_length=100, pattern=r"\S")
     campaign: str = Field(pattern=r"^[a-z0-9_-]{2,80}$")
@@ -40,6 +48,7 @@ class Landing(BaseModel):
     whatsapp_message: str = Field(default="", max_length=500)
     pix: str = Field(default="", max_length=1000)
     active: bool = False
+    blocks: list[VisualBlock] | None = Field(default=None, max_length=40)
 
 
 def _page_filter(page_id: UUID) -> dict[str, str]:
@@ -88,7 +97,7 @@ def _patch(page: Landing) -> dict:
         raise HTTPException(422, "Preencha o WhatsApp e o Pix para os blocos presentes na página.")
     return {
         "name": page.name.strip(), "active": page.active,
-        "landing_page": page.model_dump(exclude={"name", "active"}),
+        "landing_page": page.model_dump(mode="json", exclude={"name", "active"}),
     }
 
 
