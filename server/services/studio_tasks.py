@@ -342,24 +342,19 @@ async def transition_task(client_id: str, task_id: str, target: str, *, user_id:
     source = str(task.get("status") or "")
     if target not in MANUAL_TRANSITIONS.get(source, ()):
         raise StudioError("STAGE_INVALID", "Esta movimentação não é permitida para a etapa atual.")
-    now = datetime.now(timezone.utc).isoformat()
-    patch: Dict[str, Any] = {"status": target, "updated_at": now, "completed_at": None}
-    if target == "completed":
-        patch["completed_at"] = now
-        patch["approved_at"] = None  # conclusão operacional não é uma aprovação
-    kind = "cancelado" if target == "cancelled" else "reaberto" if source in ("completed", "cancelled") else "movido_manual"
-    rows = await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{task_id}",
-                                           "status": f"eq.{source}"}, patch=patch)
-    if not rows:
-        raise StudioError("STAGE_INVALID", "Alguém mexeu nesta tarefa agora (atualize a tela).")
-    await sb_insert(EVENTS, {
-        "client_id": client_id, "task_id": task_id, "kind": kind,
-        "internal": not client_view,
-        "comment": f"{source} → {target}", "actor_id": user_id,
-        "actor_name": actor_name[:120], "actor_side": "mugo" if is_agency or only_user else "cliente",
-        "created_at": now,
-    })
-    return task_view(rows[0], client_view=client_view)
+    try:
+        row = await sb_rpc("transition_studio_task", {
+            "p_client_id": client_id, "p_task_id": task_id, "p_expected_status": source,
+            "p_target": target, "p_actor_id": user_id or None, "p_actor_name": actor_name[:120],
+            "p_actor_side": "mugo" if is_agency or only_user else "cliente", "p_internal": not client_view,
+        })
+    except Exception as exc:
+        if "STAGE_INVALID" in str(exc):
+            raise StudioError("STAGE_INVALID", "Alguém mexeu nesta tarefa agora (atualize a tela).") from None
+        raise
+    if not isinstance(row, dict) or not row.get("id"):
+        raise StudioError("TASK_SAVE_FAILED")
+    return task_view(row, client_view=client_view)
 
 
 async def delete_task(client_id: str, task_id: str, *, user_id: str, actor_name: str,
