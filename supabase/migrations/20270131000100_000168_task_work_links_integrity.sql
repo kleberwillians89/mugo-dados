@@ -1,4 +1,4 @@
--- LOCAL: NAO APLICADA. Versao Supabase 20270131000100; validar primeiro com o preflight 000167.
+-- LOCAL: NAO APLICADA. Versao Supabase 20270131000100; validar primeiro com o preflight 000168.
 -- task_work_links deve apontar para tarefa/briefing do mesmo tenant sem apagar
 -- rastreabilidade quando o registro de origem ainda estiver referenciado.
 

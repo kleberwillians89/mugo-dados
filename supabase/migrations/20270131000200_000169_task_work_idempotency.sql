@@ -1,4 +1,4 @@
--- LOCAL: NAO APLICADA. Versao Supabase 20270131000200; depende de 000167.
+-- LOCAL: NAO APLICADA. Versao Supabase 20270131000200; depende de 000168.
 -- Reserva e conclui operacoes de producao usando task_work_links como vinculo
 -- canonico. A reserva evita artefatos duplicados em retries concorrentes.
 

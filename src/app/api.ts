@@ -79,6 +79,9 @@ function resolveApiBase(): string {
 }
 
 const API_BASE = resolveApiBase();
+export function publicLandingUrl(id: string): string {
+  return new URL(`${API_BASE}/api/public/landing/${encodeURIComponent(id)}`, window.location.origin).href;
+}
 const inFlightRouteReads = new Map<string, Promise<unknown>>();
 
 function dedupeInFlight<T>(key: string, load: () => Promise<T>): Promise<T> {

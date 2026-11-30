@@ -19,26 +19,30 @@ reservados como lacunas historicas e nao devem ser reutilizados.
 
 ## Cadeia inedita do Kanban
 
+A migration `20270130_000167_capture_landing_pages.sql` entrou na main;
+os cinco numeros logicos do Kanban foram deslocados para 000168–000172,
+sem mudar suas versoes Supabase nem o SQL funcional.
+
 Antes da renumeracao, a consulta somente leitura ao ledger remoto confirmou
 que nenhuma migration `20270131_*` havia sido aplicada. A cadeia do Kanban foi
 entao deslocada, preservando dependencias e conteudo funcional:
 
-- `000165` para `000167`: integridade de `task_work_links`;
-- `000166` para `000168`: reserva e idempotencia;
-- `000167` para `000169`: historico de transicoes;
-- `000168` para `000170`: decisoes e outbox;
-- `000169` para `000171`: conclusao individual de entregaveis.
+- `000165` para `000168`: integridade de `task_work_links`;
+- `000166` para `000169`: reserva e idempotencia;
+- `000167` para `000170`: historico de transicoes;
+- `000168` para `000171`: decisoes e outbox;
+- `000169` para `000172`: conclusao individual de entregaveis.
 
 Cada migration possui uma versao Supabase propria para registro individual no
 ledger, sem alterar o numero logico acima:
 
-- `20270131000100` — `000167`;
-- `20270131000200` — `000168`;
-- `20270131000300` — `000169`;
-- `20270131000400` — `000170`;
-- `20270131000500` — `000171`.
+- `20270131000100` — `000168`;
+- `20270131000200` — `000169`;
+- `20270131000300` — `000170`;
+- `20270131000400` — `000171`;
+- `20270131000500` — `000172`.
 
-Durante um rollout schema-first, `000168` fornece uma `operation_key` unica
+Durante um rollout schema-first, `000169` fornece uma `operation_key` unica
 para inserts do backend anterior. Ja a exclusao fisica legada de tarefas com
 eventos ou entregaveis e bloqueada pelas FKs de preservacao; por isso, exclusoes
 manuais devem ficar suspensas ate o backend novo, que cancela em vez de apagar,

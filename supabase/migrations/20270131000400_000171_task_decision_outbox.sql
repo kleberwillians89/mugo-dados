@@ -1,4 +1,4 @@
--- LOCAL: NAO APLICADA. Versao Supabase 20270131000400; depende de 000169.
+-- LOCAL: NAO APLICADA. Versao Supabase 20270131000400; depende de 000170.
 -- Decisoes de tarefa passam a gravar estado + historico na mesma transacao.
 -- Sincronizacoes com Calendario/CRM sao identificadas por uma chave idempotente
 -- e permanecem observaveis/reexecutaveis sem transformar o CRM em fonte de trabalho.

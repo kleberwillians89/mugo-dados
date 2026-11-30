@@ -1,4 +1,4 @@
--- LOCAL: NAO APLICADA. Versao Supabase 20270131000300; depende de 000168.
+-- LOCAL: NAO APLICADA. Versao Supabase 20270131000300; depende de 000169.
 -- Movimentacoes operacionais, reaberturas e cancelamentos passam a integrar o
 -- mesmo historico das aprovacoes. A tarefa nao pode mais ser apagada enquanto
 -- possuir eventos auditaveis.
