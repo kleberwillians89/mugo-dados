@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ listBriefs: vi.fn(), createBrief: vi.fn(), sendBrief: vi.fn(), briefTask: vi.fn(), approveBrief: vi.fn(),
+const api = vi.hoisted(() => ({ listBriefs: vi.fn(), createBrief: vi.fn(), sendBrief: vi.fn(), briefTask: vi.fn(), forwardBriefToRedacao: vi.fn(), approveBrief: vi.fn(),
   updateBrief: vi.fn(), regenerateBrief: vi.fn() }));
 vi.mock("../app/briefs", () => api);
 vi.mock("../app/crm", async (original) => ({ ...(await original<typeof import("../app/crm")>()),
@@ -82,6 +82,21 @@ describe("Briefing", () => {
     expect(btn("Tentar de novo")).toBeTruthy();
     expect(host.textContent).toContain("Não foi possível levar para Mídia On");
     expect(host.textContent).not.toContain("✓ Encaminhado");
+  });
+
+  it("encaminha Redação e tarefa pela operação vinculada", async () => {
+    api.listBriefs.mockResolvedValue({ briefs: [BRIEF], team: true, destinations: {}, roles: {} });
+    api.forwardBriefToRedacao.mockResolvedValue({ brief: BRIEF, task_id: "t1", document_id: "d1" });
+    await show();
+    const form = host.querySelector("[aria-label='Encaminhamento']") as HTMLElement;
+    const dest = form.querySelector("select") as HTMLSelectElement;
+    await act(async () => { dest.value = "redacao"; dest.dispatchEvent(new Event("change", { bubbles: true })); });
+    const person = form.querySelector("select[aria-label='Responsável']") as HTMLSelectElement;
+    await act(async () => { person.value = "u-liliu"; person.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { btn("Confirmar encaminhamento").click(); });
+    expect(api.forwardBriefToRedacao).toHaveBeenCalledWith("b1", expect.objectContaining({ role: "designer", assignee_user_id: "u-liliu" }));
+    expect(api.sendBrief).not.toHaveBeenCalled();
+    expect(api.briefTask).not.toHaveBeenCalled();
   });
 
   it("cliente vê só a versão curta e o andamento", async () => {

@@ -598,6 +598,22 @@ async def brief_task(client_id: str, brief_id: UUID, body: BriefTaskInput, autho
         raise _brief_http(exc) from None
 
 
+@router.post("/briefs/{brief_id}/forward/redacao")
+async def brief_forward_redacao(client_id: str, brief_id: UUID, body: BriefTaskInput,
+                                authorization: str | None = Header(default=None)):
+    from services.studio_briefs import forward_redacao
+    cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
+    await _brief_team_only(authorization, cid)
+    await require_client_role(cid, authorization, allowed_roles=("agency_admin", "client_admin"))
+    try:
+        return await forward_redacao(cid, str(brief_id), role=body.role, user_id=await require_user_id(authorization),
+                                     assignee_user_id=str(body.assignee_user_id) if body.assignee_user_id else None,
+                                     assignee_name=body.assignee_name, due_date=body.due_date.isoformat() if body.due_date else None,
+                                     note=body.note)
+    except StudioError as exc:
+        raise _brief_http(exc) from None
+
+
 class BriefingSendInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     role: Literal["designer", "trafego", "estrategista", "desenvolvedor", "social_media", "redator", "produtor", "cliente", "dono"]
