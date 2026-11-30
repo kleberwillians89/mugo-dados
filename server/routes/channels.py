@@ -104,6 +104,7 @@ class TikTokPostRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     privacy: Optional[str] = Field(default=None, max_length=40)
     consent: bool = False
+    schedule: bool = False
     username: Optional[str] = Field(default=None, max_length=100)
 
 
@@ -123,6 +124,7 @@ async def tiktok_post(item_id: UUID, payload: TikTokPostRequest, client_id: str 
     from services import tiktok_publish
     cid = await require_client_role(client_id, authorization, allowed_roles=("agency_admin",))
     try:
-        return await tiktok_publish.post(cid, str(item_id), payload.privacy, payload.consent, payload.username)
+        return await tiktok_publish.post(cid, str(item_id), payload.privacy, payload.consent, payload.username,
+                                        schedule=payload.schedule, user_id=await require_user_id(authorization) if payload.schedule else None)
     except IntegrationError as exc:
         raise _http(exc) from None
