@@ -31,11 +31,15 @@ export const createEmailFromTask = (taskId: string, input: { deliverable: string
 
 /** "Ir para o job": o que foi produzido a partir da tarefa (e-mail, texto, matriz, post, anúncio) e onde abrir. */
 export type ProducedItem = {
-  module: WorkModule; module_label: string; record_id: string; deliverable: string; created_at: string | null;
+  link_id: string; module: WorkModule; module_label: string; record_id: string; deliverable: string; created_at: string | null;
   name: string; removed: boolean; status: string; route: string | null; query: string | null;
+  completed_at: string | null; completion_note: string | null;
 };
 export const listProduced = (taskId: string) =>
-  http<{ task_id: string; items: ProducedItem[] }>(base(`/tasks/${encodeURIComponent(taskId)}/produced`));
+  http<{ task_id: string; items: ProducedItem[]; completion: { total: number; completed: number } }>(base(`/tasks/${encodeURIComponent(taskId)}/produced`));
+export const setProducedCompletion = (taskId: string, linkId: string, completed: boolean) =>
+  http<{ link: TaskWorkLink }>(base(`/tasks/${encodeURIComponent(taskId)}/links/${encodeURIComponent(linkId)}/completion`),
+    json("POST", { completed }));
 
 /** Kanban → Redação: documento a partir do briefing (IA da marca) ou em branco, ligado à tarefa. */
 export const createDocumentFromTask = (taskId: string, input: { mode: "ia" | "branco"; deliverable: string; new_version?: boolean }) =>

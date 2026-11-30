@@ -384,6 +384,8 @@ class BulkCampaignDraftIn(BaseModel):
     header_media_url: Optional[str] = Field(default=None, max_length=1000)
     # Só para a planilha: os contatos escolhidos à mão (ex.: testar com poucos antes de mandar para todos).
     selected_contacts: Optional[List[str]] = Field(default=None, max_length=5000)
+    task_id: Optional[UUID] = None
+    deliverable: str = Field(default="Campanha de WhatsApp", max_length=160)
 
 
 class BulkSendIn(BaseModel):
@@ -436,11 +438,42 @@ async def whatsapp_campaign_create_draft(client_id: str, payload: BulkCampaignDr
         client_id, WhatsAppTemplatePreflight(template_name=payload.template_name, language=payload.language),
         authorization=authorization,
     )
-    from services.whatsapp_campaign_drafts import save_draft
+    from services.whatsapp_campaign_drafts import list_drafts, save_draft
+    claim = None
     try:
-        result = await save_draft(cid, payload.model_dump(), approved=bool(validated["template_approved"]))
+        if payload.task_id:
+            from routes.crm import _task_scope
+            from services import task_context
+            from services.tenant import require_user_id
+            uid = await require_user_id(authorization)
+            ctx = await task_context.task_context(cid, str(payload.task_id), await _task_scope(authorization, cid), module="whatsapp")
+            claim = await task_context.claim_work(cid, ctx["task"]["id"], module="whatsapp",
+                operation_key=task_context.work_operation_key("whatsapp", payload.deliverable), deliverable=payload.deliverable,
+                brief_id=ctx.get("brief_id"), user_id=uid)
+            if claim.get("link_status") == "linked":
+                rows = await list_drafts(cid)
+                existing = next((row for row in rows if str(row.get("id")) == str(claim.get("record_id"))), None)
+                if existing:
+                    return {"ok": True, "draft": existing, "audience": None, "messages_sent": 0, "sending_enabled": True}
+        result = await save_draft(cid, payload.model_dump(exclude={"task_id", "deliverable"}), approved=bool(validated["template_approved"]))
+        if claim:
+            from services.task_context import complete_work
+            await complete_work(claim, str(result["draft"]["id"]))
     except ValueError as exc:
+        if claim and claim.get("acquired"):
+            from services.task_context import fail_work
+            await fail_work(claim)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except StudioError as exc:
+        if claim and claim.get("acquired"):
+            from services.task_context import fail_work
+            await fail_work(claim)
+        raise HTTPException(status_code=404 if exc.code == "TASK_NOT_FOUND" else 409, detail=str(exc)) from None
+    except Exception:
+        if claim and claim.get("acquired"):
+            from services.task_context import fail_work
+            await fail_work(claim)
+        raise
     return {"ok": True, **result, "sending_enabled": True}
 
 
