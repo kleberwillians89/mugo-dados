@@ -22,7 +22,7 @@ const TABS = [
 ];
 
 /** E-mail marketing (Resend) e recuperação de carrinho (e-mail + WhatsApp) da marca ativa. */
-export default function EmailMarketing({ initialTab = "campanhas", canOpenIntegrations = false }: { initialTab?: Tab; canOpenIntegrations?: boolean } = {}) {
+export default function EmailMarketing({ initialTab = "campanhas", canOpenIntegrations = false, canOpenWhatsApp = false }: { initialTab?: Tab; canOpenIntegrations?: boolean; canOpenWhatsApp?: boolean } = {}) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [status, setStatus] = useState<SenderStatus | null>(null);
   const role = String(getActiveClient()?.role || "").toLowerCase();
@@ -43,7 +43,8 @@ export default function EmailMarketing({ initialTab = "campanhas", canOpenIntegr
         {tab === "campanhas" ? <CampaignsPanel canEdit={canEdit} /> : null}
         {tab === "listas" ? <RelationshipLists canEdit={canEdit} /> : null}
         {tab === "fluxos" ? <FlowsPanel canEdit={canEdit} sender={status} onOpenSender={() => setTab("remetente")}
-          onOpenIntegrations={canOpenIntegrations ? () => openAppRoute("integrations") : undefined} /> : null}
+          onOpenIntegrations={canOpenIntegrations ? () => openAppRoute("integrations") : undefined}
+          onOpenCampaigns={canOpenWhatsApp ? () => openAppRoute("whatsapp", "area=bulk") : undefined} /> : null}
         {tab === "carrinho" ? <CartRecoveryPanel canEdit={canEdit} /> : null}
       </div>
     </Shell>

@@ -161,6 +161,20 @@ describe("E-mail marketing", () => {
     expect(host.textContent).toContain("{{produtos}} insere os itens do carrinho");
   });
 
+  it("fluxos: abre campanhas quando o número está conectado e a automação está simulada", async () => {
+    api.getFlows.mockResolvedValue(FLOWS_FIXTURE);
+    api.getWaTemplates.mockResolvedValue({ ...WA_FIXTURE, send_supported: true });
+    const openCampaigns = vi.fn();
+    await act(async () => {
+      root.render(<FlowsPanel canEdit sender={null} onOpenSender={() => {}} onOpenIntegrations={() => {}} onOpenCampaigns={openCampaigns} />);
+    });
+    await flush();
+    expect(host.textContent).toContain("Conectado · automações em modo simulado");
+    expect(button("Abrir integrações")).toBeUndefined();
+    await act(async () => { button("Testar e criar campanha no WhatsApp").click(); });
+    expect(openCampaigns).toHaveBeenCalledOnce();
+  });
+
   it("fluxos: mostra resultado por fluxo e liga um fluxo", async () => {
     api.getFlows.mockResolvedValue(FLOWS_FIXTURE);
     api.previewFlow.mockResolvedValue({ subject: "x", html: "<p>x</p>" });
