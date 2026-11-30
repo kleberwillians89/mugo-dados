@@ -107,6 +107,13 @@ class ScopeTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "storage unavailable"):
                 await st.transition_task("roove", "t1", "in_progress", user_id="u1", actor_name="A", is_agency=True, client_view=False)
 
+    async def test_completion_guard_returns_actionable_conflict(self):
+        with patch.object(st, "_owned", AsyncMock(return_value={**ROW, "status": "in_progress"})), \
+             patch.object(st, "sb_rpc", AsyncMock(side_effect=RuntimeError("TASK_DELIVERABLES_INCOMPLETE"))):
+            with self.assertRaises(StudioError) as raised:
+                await st.transition_task("roove", "t1", "completed", user_id="u1", actor_name="A", is_agency=True, client_view=False)
+        self.assertEqual(raised.exception.code, "TASK_DELIVERABLES_INCOMPLETE")
+
     async def test_manual_transition_cannot_enter_approval_stage(self):
         with patch.object(st, "_owned", AsyncMock(return_value=ROW)):
             with self.assertRaises(StudioError) as raised:
