@@ -60,8 +60,8 @@ describe("ApprovalWorkspace", () => {
     expect(host.textContent).toContain("Solicitar ajuste"); expect(host.textContent).toContain("Aprovar agora");
   });
 
-  it("aprova internamente pelo fluxo existente e atualiza a fila", async () => {
-    studio.getPipeline.mockResolvedValueOnce({ items: [item("i1", "revisao_interna", "Interna")] }).mockResolvedValueOnce({ items: [] });
+  it.each(["2026-11", "2026-11-01"])("aprova internamente e normaliza o mês %s", async (itemMonth) => {
+    studio.getPipeline.mockResolvedValueOnce({ items: [{ ...item("i1", "revisao_interna", "Interna"), month: itemMonth }] }).mockResolvedValueOnce({ items: [] });
     await render("internal");
     const button = [...host.querySelectorAll("button")].find((node) => node.textContent?.includes("Aprovar agora"))!;
     await act(async () => { button.click(); await Promise.resolve(); });

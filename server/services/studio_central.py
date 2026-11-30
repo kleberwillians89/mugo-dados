@@ -166,9 +166,11 @@ async def _tasks(client_id: str, *, agency: bool) -> Optional[Dict[str, Any]]:
     stalled_before = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
     stalled = sum(1 for t in open_tasks if t.get("updated_at") and str(t["updated_at"]) < stalled_before)
     rework = sum(1 for t in open_tasks if int(t.get("approval_round") or 0) > 1)
+    upcoming = sorted((t for t in open_tasks if t.get("due_date") and t["due_date"] >= today),
+                      key=lambda t: t["due_date"])[:10]
     out: Dict[str, Any] = {"available": True, "open": len(open_tasks), "late": late, "stalled": stalled, "rework": rework,
             "next": [{"title": t.get("title"), "due_date": t.get("due_date"), "status": t.get("status")}
-                     for t in sorted(open_tasks, key=lambda t: t.get("due_date") or "9999")[:4]]}
+                     for t in upcoming]}
     if agency:
         departments: Dict[str, int] = {}
         people: Dict[str, Dict[str, Any]] = {}

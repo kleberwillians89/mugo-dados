@@ -80,6 +80,7 @@ describe("Dashboard gerencial", () => {
     expect(container.textContent).toContain("Detalhes operacionais");
     expect(container.textContent).toContain("Revisão interna");
     expect(container.textContent).toContain("Editorial de verão");
+    expect([...container.querySelectorAll(".dashboardDeliveries strong")].map(node => node.textContent)).toEqual(["Revisar campanha", "Editorial de verão"]);
     const ecommerce = [...container.querySelectorAll("button")].find(button => button.textContent?.includes("Faturamento da loja"))!;
     await act(async () => { ecommerce.click(); });
     expect(navigate).toHaveBeenCalledWith("ecommerce");
