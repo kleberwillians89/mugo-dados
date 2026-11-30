@@ -296,7 +296,7 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
       <button type="button" className="ds-button" onClick={() => void openProfile()} disabled={Boolean(busy)}>Perfil da marca</button>
       <button type="button" className="ds-button" onClick={() => setImportOpen(true)} disabled={Boolean(busy)}>Importar calendário</button>
       <button type="button" className="ds-button" onClick={() => { setError(null); setChat((c) => ({ ...c, open: true })); }} disabled={Boolean(busy)}>Estratégia (IA)</button>
-      <button type="button" className="ds-button" onClick={() => openNew(view === "dia" ? cursor : `${month}-01`)} disabled={Boolean(busy)}>+ Pauta</button>
+      <button type="button" className="ds-button is-primary" onClick={() => openNew(view === "mes" || view === "fluxo" ? (monthOf(todayKey()) === month ? todayKey() : cursor) : cursor)} disabled={Boolean(busy)}>+ Novo conteúdo</button>
       <button type="button" className="ds-button" onClick={() => openSend()} disabled={Boolean(busy) || !monthItems.some((i) => i.status !== "rejeitado")}>Enviar ao cliente</button>
     </div> : undefined} />
     {team && showBrandContext ? <BrandContextPanel clientId={clientId} /> : null}
