@@ -4,7 +4,7 @@ import { http } from "../../app/api";
 
 type Creator = { creator_nickname: string; creator_username: string; privacy_level_options: string[] };
 
-export default function TikTokDirectPost({ itemId, processing }: { itemId: string; processing: boolean }) {
+export default function TikTokDirectPost({ itemId, processing, scheduledAt }: { itemId: string; processing: boolean; scheduledAt: string }) {
   const [creator, setCreator] = useState<Creator | null>(null);
   const [privacy, setPrivacy] = useState("");
   const [consent, setConsent] = useState(false);
@@ -14,7 +14,7 @@ export default function TikTokDirectPost({ itemId, processing }: { itemId: strin
   const [feedback, setFeedback] = useState("");
   const query = `client_id=${encodeURIComponent(getActiveClientId())}`;
 
-  async function run() {
+  async function run(schedule = false) {
     setBusy(true);
     setFeedback("");
     try {
@@ -23,8 +23,13 @@ export default function TikTokDirectPost({ itemId, processing }: { itemId: strin
         return;
       }
       const result = await http<{ status: string }>(`/api/channels/tiktok/publish/${encodeURIComponent(itemId)}?${query}`, {
-        method: "POST", body: JSON.stringify({ privacy: privacy || null, consent, username: creator?.creator_username }),
+        method: "POST", body: JSON.stringify({ privacy: privacy || null, consent, schedule, username: creator?.creator_username }),
       });
+      if (result.status === "SCHEDULED") {
+        setFinished(true);
+        setFeedback("Publicação agendada no Mugô Verso.");
+        return;
+      }
       setSubmitted(true);
       setFinished(["PUBLISH_COMPLETE", "FAILED"].includes(result.status));
       setFeedback(result.status === "PUBLISH_COMPLETE" ? "Publicado no TikTok."
@@ -50,7 +55,12 @@ export default function TikTokDirectPost({ itemId, processing }: { itemId: strin
       </label>
     </> : null}
     {!finished ? <button type="button" className="ds-button" disabled={busy || Boolean(creator && !submitted && (!privacy || !consent))}
-      onClick={() => void run()}>{busy ? "Aguarde…" : submitted ? "Consultar publicação" : creator ? "Confirmar publicação" : "Configurar publicação no TikTok"}</button> : null}
+      onClick={() => void run()}>{busy ? "Aguarde…" : submitted ? "Consultar publicação" : creator ? "Publicar agora" : "Configurar publicação no TikTok"}</button> : null}
+    {creator && !submitted && !finished && new Date(scheduledAt).getTime() > Date.now() ? (
+      <button type="button" className="ds-button" disabled={busy || !privacy || !consent} onClick={() => void run(true)}>
+        Agendar para {new Date(scheduledAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}
+      </button>
+    ) : null}
     {feedback ? <p role="status">{feedback}</p> : null}
   </div>;
 }
