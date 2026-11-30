@@ -24,6 +24,18 @@ class PureTests(unittest.TestCase):
 
 
 class DocumentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_start_only_moves_pending_or_changes(self):
+        for status in ("pending", "changes", "internal_review", "client_review", "completed"):
+            transition = AsyncMock()
+            ctx = {"task": {"id": "t1", "status": status}}
+            with patch("services.studio_tasks.transition_task", transition):
+                await rft._confirm_production_start("ruah", ctx, {"team": True}, "u1")
+            if status in ("pending", "changes"):
+                transition.assert_awaited_once()
+                self.assertEqual(transition.await_args.args[:3], ("ruah", "t1", "in_progress"))
+            else:
+                transition.assert_not_awaited()
+
     async def test_ai_writes_from_brief_and_links_to_task(self):
         create = AsyncMock(return_value={"id": "d1", "title": "Black Ruah · Legenda do Reels", "kind": "legenda"})
         update = AsyncMock(return_value={"id": "d1", "title": "Black Ruah · Legenda do Reels", "kind": "legenda"})
