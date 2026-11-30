@@ -1,22 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { http, publicLandingUrl } from "../../app/api";
 import "./landingPages.css";
+import LandingBlockEditor, { landingBlock, renderLandingBlocks, type LandingBlock } from "./LandingBlockEditor";
 
-type Content = { campaign: string; html: string; whatsapp: string; whatsapp_message: string; pix: string };
+type Content = { blocks?: LandingBlock[] | null; campaign: string; html: string; whatsapp: string; whatsapp_message: string; pix: string };
 type PageSummary = { id: string; name: string; active: boolean };
 type LandingPage = PageSummary & { landing_page: Content };
 type Metric = { metric: "visits" | "whatsapp" | "pix"; total: number };
 type Draft = Content & { name: string; active: boolean };
 const EMPTY: Draft = { name: "", campaign: "", html: "", whatsapp: "", whatsapp_message: "", pix: "", active: false };
-const TEMPLATE = `<style>
-  main { max-width: 660px; margin: auto; padding: 48px 24px; }
-  h1 { font-size: clamp(2rem, 5vw, 3rem); }
-</style>
-<main>
-  <h1>Conheça nossa oferta</h1>
-  <p>Conte ao visitante o que ele vai encontrar e como entrar em contato.</p>
-  <section>{{formulario}}</section>
-</main>`;
 const BLOCKS = [
   { marker: "{{formulario}}", label: "Inserir formulário" },
   { marker: "{{whatsapp}}", label: "Inserir WhatsApp" },
@@ -54,9 +46,9 @@ export default function LandingPages({ clientId, canEdit, onUseForCampaign }: {
   const [savedCampaign, setSavedCampaign] = useState("");
   const published = pages.some(page => page.id === selected && page.active);
 
-  function start(html = "") {
+  function start(blocks: LandingBlock[] | null) {
     setSelected("");
-    setDraft({ ...EMPTY, html });
+    setDraft({ ...EMPTY, blocks, html: blocks ? renderLandingBlocks(blocks) : "" });
     setMetrics([]);
     setPreview("");
     setError("");
@@ -156,8 +148,12 @@ export default function LandingPages({ clientId, canEdit, onUseForCampaign }: {
     {error && <p className="studioError" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {canEdit && <div className="mugoLandingActions">
-      <button className="ds-button" type="button" disabled={busy} onClick={() => start()}>Importar HTML</button>
-      <button className="ds-button" type="button" disabled={busy} onClick={() => start(TEMPLATE)}>Usar modelo HTML</button>
+      <button className="ds-button" type="button" disabled={busy} onClick={() => start([
+        landingBlock("title", "Conheça nossa oferta"), landingBlock("text", "Conte o que o visitante vai encontrar."), landingBlock("form"),
+      ])}>Criar com blocos</button>
+      <button className="ds-button" type="button" disabled={busy} onClick={() => start([])}>Começar em branco</button>
+      <button className="ds-button" type="button" disabled={busy} onClick={() => start(null)}>Importar HTML</button>
+
     </div>}
     {pages.length > 0 && <ul className="mugoLandingList">
       {pages.map(page => <li key={page.id}>
@@ -168,9 +164,18 @@ export default function LandingPages({ clientId, canEdit, onUseForCampaign }: {
     </ul>}
     {canEdit && editing && <form className="mugoLandingForm" onSubmit={save}>
       <div className="mugoLandingFields">
-        <label>Nome da página<input required maxLength={100} value={draft.name} onChange={event => change("name", event.target.value)} /></label>
+        <label>Nome da página<input required maxLength={100} value={draft.name} onChange={event => {
+          const name = event.target.value;
+          const slug = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+          setDraft(previous => ({ ...previous, name, campaign: !selected && (!previous.campaign || previous.campaign === slug(previous.name)) ? slug(name) : previous.campaign }));
+          setPreview("");
+        }} /></label>
         <label>Identificador da campanha<input required pattern="[a-z0-9_\-]{2,80}" maxLength={80} value={draft.campaign} onChange={event => change("campaign", event.target.value)} /></label>
       </div>
+      {draft.blocks ? <LandingBlockEditor blocks={draft.blocks} disabled={busy} onChange={blocks => {
+        setDraft(previous => ({ ...previous, blocks, html: renderLandingBlocks(blocks) }));
+        setPreview("");
+      }} /> : <div className="mugoLandingForm">
       <label>Arquivo HTML<input type="file" accept=".html,.htm,text/html" disabled={busy}
         onChange={event => { void upload(event.target.files?.[0]); event.target.value = ""; }} /></label>
       <p>Use CSS no próprio HTML e URLs HTTPS para imagens. Os scripts do arquivo ficam desativados.</p>
@@ -178,15 +183,16 @@ export default function LandingPages({ clientId, canEdit, onUseForCampaign }: {
         {BLOCKS.map(block => <button key={block.marker} className="ds-button" type="button" onClick={() => insert(block.marker)}>{block.label}</button>)}
       </div>
       <label>Código HTML<textarea ref={editor} required rows={12} maxLength={300_000} spellCheck={false} value={draft.html} onChange={event => change("html", event.target.value)} /></label>
+      </div>}
       {draft.html.includes("{{whatsapp}}") && <div className="mugoLandingFields">
         <label>Número do WhatsApp com DDI<input type="tel" placeholder="+5511999999999" value={draft.whatsapp} onChange={event => change("whatsapp", event.target.value)} /></label>
         <label>Mensagem inicial<input maxLength={500} value={draft.whatsapp_message} onChange={event => change("whatsapp_message", event.target.value)} /></label>
       </div>}
       {draft.html.includes("{{pix}}") && <label>Pix Copia e Cola<textarea rows={2} maxLength={1000} value={draft.pix} onChange={event => change("pix", event.target.value)} /></label>}
       <div className="mugoLandingActions">
-        <button className="ds-button" type="button" disabled={busy || !draft.html.trim()} onClick={() => void showPreview()}>Gerar prévia</button>
-        <button className="ds-button" type="submit" disabled={busy} value={published ? "publish" : "draft"}>{published ? "Atualizar publicação" : "Salvar rascunho"}</button>
-        {!published && <button className="ds-button" type="submit" disabled={busy} value="publish">Publicar</button>}
+        <button className="ds-button" type="button" disabled={busy || !draft.html.trim() || draft.blocks?.length === 0} onClick={() => void showPreview()}>Gerar prévia</button>
+        <button className="ds-button" type="submit" disabled={busy || (!published && draft.blocks?.length === 0)} value={published ? "publish" : "draft"}>{published ? "Atualizar publicação" : "Salvar rascunho"}</button>
+        {!published && <button className="ds-button" type="submit" disabled={busy || draft.blocks?.length === 0} value="publish">Publicar</button>}
         {published && <button className="ds-button" type="submit" disabled={busy} value="unpublish">Tirar do ar</button>}
         {published && <button className="ds-button" type="button" disabled={busy} onClick={() => void copy(publicLandingUrl(selected))}>Copiar link</button>}
       </div>
