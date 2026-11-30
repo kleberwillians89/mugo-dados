@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
-import { getChannels, type Channel, type ChannelTotals } from "../app/channels";
+import { getChannels, syncChannel, type Channel, type ChannelTotals } from "../app/channels";
 import { usePeriod } from "../app/PeriodContext";
 import { getPathForRoute } from "../app/routes";
 import { formatCurrency, formatInteger } from "../app/dataFormat";
@@ -43,6 +43,9 @@ export default function ChannelsPage({ network }: { network?: Network } = {}) {
   const { period } = usePeriod();
   const clientId = getActiveClientId();
   const [state, setState] = useState<{ key: string; rows: Channel[] | null; error: string | null }>({ key: "", rows: null, error: null });
+  const [refreshCount, setRefreshCount] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshFeedback, setRefreshFeedback] = useState<{ message: string; error: boolean } | null>(null);
   const key = `${clientId}|${period.start}|${period.end}`;
   const { start, end } = period;
   useEffect(() => {
@@ -50,7 +53,32 @@ export default function ChannelsPage({ network }: { network?: Network } = {}) {
     getChannels({ start, end }).then((r) => { if (alive) setState({ key, rows: r.channels, error: null }); })
       .catch((e) => { if (alive) setState({ key, rows: null, error: e instanceof Error ? e.message : "Não foi possível ler os canais." }); });
     return () => { alive = false; };
-  }, [key, start, end]);
+  }, [key, start, end, refreshCount]);
+
+  async function refreshTikTok() {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshFeedback(null);
+    try {
+      const result = await syncChannel("tiktok");
+      if (result.status !== "ok" && result.status !== "recent") {
+        setRefreshFeedback({ message: result.message || "Não foi possível atualizar o TikTok.", error: true });
+        return;
+      }
+      setRefreshCount((count) => count + 1);
+      setRefreshFeedback({
+        message: result.status === "recent" ? "O TikTok já foi atualizado há pouco." : "Dados do TikTok atualizados.",
+        error: false,
+      });
+    } catch (error) {
+      setRefreshFeedback({
+        message: error instanceof Error ? error.message : "Não foi possível atualizar o TikTok.",
+        error: true,
+      });
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   const loading = state.key !== key;
   const by = (p: Channel["provider"]) => state.rows?.find((c) => c.provider === p);
@@ -69,7 +97,20 @@ export default function ChannelsPage({ network }: { network?: Network } = {}) {
         {!network ? <h2 className="chSection">TikTok</h2> : null}
         <div className="chGrid">
           <Paid label="Anúncios" m={by("tiktok_ads")?.metrics.tiktok_ads} channel={by("tiktok_ads")} />
-          <section className="chCard" aria-label="TikTok orgânico"><h3>Orgânico</h3>
+          <section className="chCard" aria-label="TikTok orgânico">
+            <div className="chHead">
+              <h3 className="chName">Orgânico</h3>
+              {by("tiktok")?.status === "connected" ? (
+                <button type="button" className="btn btnGhost" disabled={refreshing} onClick={() => void refreshTikTok()}>
+                  {refreshing ? "Atualizando…" : "Atualizar dados"}
+                </button>
+              ) : null}
+            </div>
+            {refreshFeedback ? (
+              <p role={refreshFeedback.error ? "alert" : "status"} className={refreshFeedback.error ? "chError" : "chNotice"}>
+                {refreshFeedback.message}
+              </p>
+            ) : null}
             {!tiktok ? <NotConnected channel={by("tiktok")} /> : <>
               <div className="ds-kpis">
                 <KpiFigure label="Seguidores" value={num(tiktok.latest?.followers)} />
