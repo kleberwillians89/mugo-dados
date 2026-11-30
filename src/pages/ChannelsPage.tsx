@@ -1,3 +1,4 @@
+import { Eye, Heart, MessageCircle, Play, Share2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import { getChannels, syncChannel, type Channel, type ChannelTotals } from "../app/channels";
@@ -12,6 +13,33 @@ import PageSkeleton from "../components/data/PageSkeleton";
 import "../styles/channels.css";
 
 const num = (v: number | string | null | undefined) => (v == null || v === "" ? "—" : formatInteger(Number(v)));
+
+function TikTokPost({ post }: { post: ChannelTotals["top"][number] }) {
+  const title = post.name || "Vídeo";
+  const url = post.url?.startsWith("https://") ? post.url : undefined;
+  const preview = <>
+    <Play className="chVideoPlaceholder" aria-hidden="true" />
+    {post.cover_url?.startsWith("https://") ? (
+      <img key={post.cover_url} src={post.cover_url} alt="" loading="lazy" referrerPolicy="no-referrer"
+        onError={(event) => { event.currentTarget.hidden = true; }} />
+    ) : null}
+    <span className="chVideoViews"><Eye aria-hidden="true" /> {num(post.value)} <span className="chVideoSrOnly">visualizações</span></span>
+  </>;
+
+  return <li>
+    {url ? (
+      <a className="chVideoCover" href={url} target="_blank" rel="noreferrer" aria-label={`Abrir no TikTok: ${title}`}>
+        {preview}
+      </a>
+    ) : <div className="chVideoCover">{preview}</div>}
+    <p className="chVideoCaption" title={title}>{title}</p>
+    <dl className="chVideoStats">
+      <div><dt><Heart aria-hidden="true" /><span className="chVideoSrOnly">Curtidas</span></dt><dd>{num(post.likes)}</dd></div>
+      <div><dt><MessageCircle aria-hidden="true" /><span className="chVideoSrOnly">Comentários</span></dt><dd>{num(post.comments)}</dd></div>
+      <div><dt><Share2 aria-hidden="true" /><span className="chVideoSrOnly">Compartilhamentos</span></dt><dd>{num(post.shares)}</dd></div>
+    </dl>
+  </li>;
+}
 
 function NotConnected({ channel }: { channel?: Channel }) {
   const waiting = channel && !channel.app_configured;
@@ -117,28 +145,15 @@ export default function ChannelsPage({ network }: { network?: Network } = {}) {
                 <KpiFigure label="Curtidas" value={num(tiktok.latest?.likes)} />
                 <KpiFigure label="Vídeos" value={num(tiktok.latest?.videos)} />
               </div>
-              {tiktok.top.length ? <ul className="chVideoGrid" aria-label="Publicações do TikTok">{tiktok.top.map((post) => (
-                <li key={post.id ?? post.url ?? post.name}>
-                  <div className="chVideoCover">
-                    <span>Capa indisponível</span>
-                    {post.cover_url?.startsWith("https://") ? (
-                      <img key={post.cover_url} src={post.cover_url} alt="" loading="lazy" referrerPolicy="no-referrer"
-                        onError={(event) => { event.currentTarget.hidden = true; }} />
-                    ) : null}
-                  </div>
-                  <p>{post.name || "Vídeo"}</p>
-                  <dl>
-                    <div><dt>Visualizações</dt><dd>{num(post.value)}</dd></div>
-                    <div><dt>Curtidas</dt><dd>{num(post.likes)}</dd></div>
-                    <div><dt>Comentários</dt><dd>{num(post.comments)}</dd></div>
-                    <div><dt>Compartilhamentos</dt><dd>{num(post.shares)}</dd></div>
-                  </dl>
-                  {post.url?.startsWith("https://") ? <a href={post.url} target="_blank" rel="noreferrer">Ver no TikTok</a> : null}
-                </li>
-              ))}</ul> : null}
             </>}
           </section>
         </div>
+        {tiktok?.top.length ? <section className="chVideoGallery" aria-label="Publicações do TikTok">
+          <h3>Publicações</h3>
+          <ul className="chVideoGrid">{tiktok.top.map((post) => (
+            <TikTokPost key={post.id ?? post.url ?? post.name} post={post} />
+          ))}</ul>
+        </section> : null}
       </section> : null}
       {show("pinterest") ? <section className="chChannel" aria-label="Pinterest">
         {!network ? <h2 className="chSection">Pinterest</h2> : null}
