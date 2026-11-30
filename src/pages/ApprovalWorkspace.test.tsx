@@ -8,7 +8,7 @@ const studio = vi.hoisted(() => ({
   getPipeline: vi.fn(), decideCalendarItem: vi.fn(), updateCalendarItem: vi.fn(), sendForApproval: vi.fn(), getItemHistory: vi.fn(),
   deleteApprovalContent: vi.fn(),
 }));
-const crm = vi.hoisted(() => ({ listCrmTasks: vi.fn(), taskApproval: vi.fn(), taskHistory: vi.fn(), updateTask: vi.fn() }));
+const crm = vi.hoisted(() => ({ listCrmTasks: vi.fn(), taskApproval: vi.fn(), taskHistory: vi.fn(), cancelTask: vi.fn() }));
 const email = vi.hoisted(() => ({ listEmailReviews: vi.fn(), decideEmailReview: vi.fn() }));
 vi.mock("../app/emailMarketing", async (original) => ({ ...(await original<typeof import("../app/emailMarketing")>()), ...email }));
 vi.mock("../app/studio", async (original) => ({ ...(await original<typeof import("../app/studio")>()), ...studio }));
@@ -26,8 +26,8 @@ const item = (id: string, stage: "revisao_interna" | "com_cliente", title: strin
   status: "em_revisao" as const, review_note: null, origin: "manual" as const, art_url: "https://cdn.test/arte.jpg", reviewed_by: null,
   reviewed_at: null, stage, request: null, client_feedback: null,
 });
-const task = (id: string, title: string, calendarItemId: string | null = null) => ({
-  id, title, status: "internal_review" as const, priority: "high", due_date: "2026-11-25", due_time: null,
+const task = (id: string, title: string, calendarItemId: string | null = null, status: "internal_review" | "client_review" = "internal_review") => ({
+  id, title, status, priority: "high", due_date: "2026-11-25", due_time: null,
   starts_at: null, category: "Redação", task_type: null, tags: [], notes: "Orientações do job", updated_at: "2026-11-20T12:00:00Z",
   assignee: { name: "Ana", color: null }, assignees: [], visible_to_client: false, deliverable_url: "https://example.test/material",
   needs_client_approval: false, approval_round: 1, approved_at: null, calendar_item_id: calendarItemId,
@@ -44,7 +44,7 @@ describe("ApprovalWorkspace", () => {
     studio.deleteApprovalContent.mockResolvedValue({ ok: true });
     crm.listCrmTasks.mockResolvedValue({ available: true, tasks: [] });
     crm.taskApproval.mockResolvedValue({ task: task("t1", "Job"), events: [] }); crm.taskHistory.mockResolvedValue({ events: [] });
-    crm.updateTask.mockResolvedValue({ task: { ...task("t1", "Job"), status: "cancelled" } });
+    crm.cancelTask.mockResolvedValue({ ok: true, task: { ...task("t1", "Job"), status: "cancelled" } });
   });
   afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
@@ -157,7 +157,7 @@ describe("ApprovalWorkspace", () => {
     const adjust = [...host.querySelectorAll("button")].find((node) => node.textContent?.includes("Solicitar ajuste"))!;
     await act(async () => { adjust.click(); await Promise.resolve(); });
     expect(studio.decideCalendarItem).toHaveBeenCalledWith("f1", "rejeitado", "Trocar a imagem");
-    expect(crm.listCrmTasks).not.toHaveBeenCalled();
+    expect(crm.listCrmTasks).toHaveBeenCalledWith("client_review");
   });
 
   it("alterna visualização e abre o Calendário existente", async () => {
@@ -193,7 +193,7 @@ describe("ApprovalWorkspace", () => {
     expect(host.textContent).toContain("Job protegido");
     expect(host.textContent).not.toContain("Excluir conteúdo");
     expect(studio.deleteApprovalContent).not.toHaveBeenCalled();
-    expect(crm.updateTask).not.toHaveBeenCalled();
+    expect(crm.cancelTask).not.toHaveBeenCalled();
   });
 
   it("cancela o job preservando o histórico sem exigir permissão do Calendário", async () => {
@@ -204,7 +204,7 @@ describe("ApprovalWorkspace", () => {
     const remove = [...host.querySelectorAll("button")].find((node) => node.textContent === "Excluir conteúdo")!;
     await act(async () => { remove.click(); await Promise.resolve(); });
     expect(confirm).toHaveBeenCalledWith("Excluir o conteúdo “Job de teste” da fila de aprovação? O histórico será preservado.");
-    expect(crm.updateTask).toHaveBeenCalledWith("t1", { status: "cancelled" });
+    expect(crm.cancelTask).toHaveBeenCalledWith("t1");
     expect(studio.deleteApprovalContent).not.toHaveBeenCalled();
     expect(host.textContent).toContain("O job foi cancelado e seu histórico foi preservado");
     expect(host.querySelector(".approvalQueue strong")).toBeNull();
@@ -216,6 +216,18 @@ describe("ApprovalWorkspace", () => {
     await render("internal", true, true, false);
     expect(host.textContent).toContain("Aprovar agora");
     expect(host.textContent).not.toContain("Excluir conteúdo");
-    expect(crm.updateTask).not.toHaveBeenCalled();
+    expect(crm.cancelTask).not.toHaveBeenCalled();
+  });
+
+  it("inclui jobs genéricos na aprovação final e usa a decisão do Kanban", async () => {
+    studio.getPipeline.mockResolvedValue({ items: [] });
+    crm.listCrmTasks.mockResolvedValueOnce({ available: true, tasks: [task("t-final", "Job do cliente", null, "client_review")] })
+      .mockResolvedValueOnce({ available: true, tasks: [] });
+    await render("final", false);
+    expect(host.textContent).toContain("Job do cliente");
+    const approve = [...host.querySelectorAll("button")].find((node) => node.textContent?.includes("Aprovar agora"))!;
+    await act(async () => { approve.click(); await Promise.resolve(); });
+    expect(crm.taskApproval).toHaveBeenCalledWith("t-final", "client_approve");
+    expect(host.textContent).toContain("decisão foi registrada no Kanban");
   });
 });

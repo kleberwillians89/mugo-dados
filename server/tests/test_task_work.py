@@ -37,6 +37,7 @@ class Fake:
         self.task, self.brief, self.links, self.campaigns = task or task_row(), brief, links or [], campaigns or []
         self.inserts = []
         self.brief_filters = None
+        self.claim = None
 
     async def select(self, table, select=None, filters=None, **_):
         filters = filters or {}
@@ -57,9 +58,28 @@ class Fake:
     async def insert(self, table, row, **_):
         self.inserts.append((table, row))
 
+    async def rpc(self, name, args):
+        if name == "claim_task_work_link":
+            self.claim = args
+            return [{"link_id": "link-1", "link_status": "pending", "record_id": None, "acquired": True}]
+        if name == "complete_task_work_link":
+            row = {"client_id": self.claim["p_client_id"], "task_id": self.claim["p_task_id"],
+                   "brief_id": self.claim["p_brief_id"], "module": self.claim["p_module"],
+                   "deliverable": self.claim["p_deliverable"], "record_id": args["p_record_id"],
+                   "operation_key": self.claim["p_operation_key"]}
+            self.inserts.append(("task_work_links", row))
+            return {**row, "id": "link-1", "link_status": "linked"}
+        if name == "fail_task_work_link":
+            return None
+        if name == "set_task_work_completion":
+            return {"id": args["p_link_id"], "task_id": args["p_task_id"],
+                    "completed_at": "2026-11-27T12:00:00Z" if args["p_completed"] else None,
+                    "completion_note": args["p_note"]}
+        raise AssertionError(name)
+
 
 def patched(fake):
-    return [patch.object(tc, "sb_select", fake.select), patch.object(tc, "sb_insert", fake.insert),
+    return [patch.object(tc, "sb_select", fake.select), patch.object(tc, "sb_rpc", fake.rpc),
             patch("services.ig_supabase.sb_select", fake.select)]
 
 
@@ -117,6 +137,15 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tc.percents_over("Até 50% off, e 70% no segundo", 50), [70])
         self.assertEqual(tc.percents_over("Até 50% off", 50), [])
         self.assertIsNone(tc.max_percent_allowed(["sem jargão"]))
+
+    async def test_each_deliverable_has_explicit_completion_without_finishing_task(self):
+        fake = Fake()
+        with patch.object(tc, "sb_rpc", fake.rpc):
+            row = await tc.set_work_completion("curavino", TASK, "link-1", completed=True,
+                                               user_id=ME, note="Texto revisado")
+        self.assertEqual(row["completed_at"], "2026-11-27T12:00:00Z")
+        self.assertEqual(row["completion_note"], "Texto revisado")
+        self.assertEqual(fake.task["status"], "pending")
 
 
 class EmailFromTaskTests(unittest.IsolatedAsyncioTestCase):

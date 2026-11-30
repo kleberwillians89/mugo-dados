@@ -19,8 +19,9 @@ SOURCES = {
     "email_marketing": ("email_campaigns", "id,name,status", "email_marketing", "campanha"),
     "redacao": ("studio_documents", "id,title,status", "redacao", "doc"),
     "social_media": ("studio_content_matrices", "id,week_start,status", "campaigns", "matriz"),
-    "calendar": ("studio_calendar_items", "id,title,status", "calendar", "item"),
+    "calendar": ("studio_calendar_items", "id,title,status,deleted_at", "calendar", "item"),
     "midia_on": ("studio_ad_drafts", "id,payload,status", "media", "campanha"),
+    "whatsapp": ("whatsapp_campaign_drafts", "id,name,status", "whatsapp", "campanha"),
 }
 STATUS = {"rascunho": "Rascunho", "agendada": "Agendada", "enviando": "Enviando", "enviada": "Enviada", "falhou": "Falhou",
           "cancelada": "Cancelada", "arquivado": "Arquivado", "em_revisao": "Em revisão", "aprovado": "Aprovado",
@@ -36,6 +37,8 @@ def _name(module: str, row: Dict[str, Any]) -> str:
         return "Matriz de conteúdo" + (f" (a partir de {start[8:10]}/{start[5:7]})" if len(start) == 10 else "")
     if module == "midia_on":
         return str((row.get("payload") or {}).get("name") or "Campanha da Mídia On")
+    if module == "whatsapp":
+        return str(row.get("name") or "Campanha de WhatsApp")
     return str(row.get("title") or "Sem título")
 
 
@@ -63,11 +66,15 @@ async def produced(client_id: str, task_id: str, scope: Dict[str, Any]) -> Dict[
         module, record = str(link.get("module") or ""), str(link.get("record_id") or "")
         row = (found.get(module) or {}).get(record)
         source = SOURCES.get(module)
+        removed = row is None and module in SOURCES or bool((row or {}).get("deleted_at"))
         items.append({
-            "module": module, "module_label": MODULE_LABEL.get(module, module), "record_id": record,
+            "link_id": str(link.get("id") or ""), "module": module, "module_label": MODULE_LABEL.get(module, module), "record_id": record,
             "deliverable": link.get("deliverable") or "", "created_at": link.get("created_at"),
-            "name": _name(module, row) if row else "Removido", "removed": row is None and module in SOURCES,
+            "name": _name(module, row) if row and not removed else "Removido", "removed": removed,
             "status": STATUS.get(str((row or {}).get("status") or ""), (row or {}).get("status") or ""),
-            "route": source[2] if source and row else None, "query": f"{source[3]}={record}" if source and row else None,
+            "route": source[2] if source and row and not removed else None,
+            "query": f"{source[3]}={record}" if source and row and not removed else None,
+            "completed_at": link.get("completed_at"), "completion_note": link.get("completion_note"),
         })
-    return {"task_id": str(task["id"]), "items": items}
+    return {"task_id": str(task["id"]), "items": items,
+            "completion": {"total": len(items), "completed": sum(bool(item.get("completed_at")) for item in items)}}

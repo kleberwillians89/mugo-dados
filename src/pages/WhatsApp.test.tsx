@@ -7,7 +7,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const api = vi.hoisted(() => ({ getWhatsAppInsights: vi.fn(), getWhatsAppInbox: vi.fn(), getWhatsAppMessages: vi.fn(), replyWhatsApp: vi.fn() }));
 vi.mock("../app/whatsapp", async (original) => ({ ...(await original<typeof import("../app/whatsapp")>()), ...api }));
-vi.mock("../app/activeClient", () => ({ getActiveClientId: () => "ruah", getActiveClientName: () => "Ruah Parfums" }));
+vi.mock("../app/activeClient", () => ({ getActiveClient: () => ({ id: "ruah", name: "Ruah Parfums" }), getActiveClientId: () => "ruah", getActiveClientName: () => "Ruah Parfums" }));
 vi.mock("../app/PeriodContext", () => ({ usePeriod: () => ({ period: { start: "2026-11-01", end: "2026-11-09" } }) }));
 vi.mock("../components/Shell", () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement("div", null, children) }));
 vi.mock("../components/data/PeriodSelector", () => ({ default: () => null }));

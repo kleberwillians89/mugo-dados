@@ -7,11 +7,11 @@ import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
   CRM_UNAVAILABLE_TEXT,
   TASK_EVENT,
+  cancelTask,
   dueInfo,
   listCrmTasks,
   taskApproval,
   taskHistory,
-  updateTask,
   type CrmTask,
 } from "../app/crm";
 import {
@@ -84,8 +84,8 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
   const title = mode === "internal" ? "Aprovação Interna" : "Aprovação Final";
   const pending = useMemo<QueueEntry[]>(() => [
     ...items.filter((item) => item.stage === stage).map((item) => ({ key: `calendar:${item.id}`, kind: "calendar" as const, item })),
-    ...(mode === "internal" ? tasks.filter((task) => task.status === "internal_review" && !task.calendar_item_id)
-      .map((task) => ({ key: `task:${task.id}`, kind: "task" as const, task })) : []),
+    ...tasks.filter((task) => task.status === (mode === "internal" ? "internal_review" : "client_review") && !task.calendar_item_id)
+      .map((task) => ({ key: `task:${task.id}`, kind: "task" as const, task })),
     ...(mode === "internal" && isAgency ? emails.map((email) => ({ key: `email:${email.id}:${email.version}`, kind: "email" as const, email })) : []),
   ], [emails, isAgency, items, mode, stage, tasks]);
   const selected = pending.find((entry) => entry.key === selectedId) || pending[0] || null;
@@ -94,7 +94,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
     setLoading(true); setError(null);
     const [calendarResult, taskResult, emailResult] = await Promise.allSettled([
       getPipeline(month),
-      mode === "internal" ? listCrmTasks("internal_review") : Promise.resolve(null),
+      listCrmTasks(mode === "internal" ? "internal_review" : "client_review"),
       mode === "internal" && isAgency ? listEmailReviews() : Promise.resolve(null),
     ]);
     if (getActiveClientId() !== clientId) return;
@@ -153,7 +153,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
     setBusy(true); setError(null); setNotice(null);
     try {
       if (selected.kind === "email") await decideEmailReview(selected.email.id, selected.email.version, "changes_requested", text);
-      else if (selected.kind === "task") await taskApproval(selected.task.id, "internal_changes", text);
+      else if (selected.kind === "task") await taskApproval(selected.task.id, mode === "internal" ? "internal_changes" : "client_changes", text);
       else if (mode === "internal") await updateCalendarItem(selected.item.id, { status: "rejeitado", review_note: text });
       else await decideCalendarItem(selected.item.id, "rejeitado", text);
       setNotice(`Ajuste solicitado. ${selected.kind === "email" ? "A campanha" : selected.kind === "task" ? "O job" : "A peça"} saiu desta fila.`); setNote("");
@@ -170,10 +170,11 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
         await decideEmailReview(selected.email.id, selected.email.version, "approved", note.trim());
         setNotice("Versão aprovada. A campanha está disponível para agendamento ou envio.");
       } else if (selected.kind === "task") {
-        await taskApproval(selected.task.id, "internal_approve");
-        setNotice(selected.task.visible_to_client && selected.task.needs_client_approval !== false
-          ? "Job aprovado internamente e enviado para a aprovação do cliente."
-          : "Job aprovado internamente e concluído.");
+        await taskApproval(selected.task.id, mode === "internal" ? "internal_approve" : "client_approve");
+        setNotice(mode === "final" ? "Job aprovado. A decisão foi registrada no Kanban."
+          : selected.task.visible_to_client && selected.task.needs_client_approval !== false
+            ? "Job aprovado internamente e enviado para a aprovação do cliente."
+            : "Job aprovado internamente e concluído.");
       } else if (mode === "internal") {
         const response = await sendForApproval({ month: selected.item.month || month, item_ids: [selected.item.id] });
         setApprovalLink(response.link || null);
@@ -200,7 +201,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
         setItems((current) => current.filter((item) => item.id !== selected.item.id));
         setNotice("Conteúdo excluído. O histórico da peça foi preservado.");
       } else {
-        await updateTask(selected.task.id, { status: "cancelled" });
+        await cancelTask(selected.task.id);
         setTasks((current) => current.filter((task) => task.id !== selected.task.id));
         setNotice("Conteúdo excluído da fila. O job foi cancelado e seu histórico foi preservado.");
       }
