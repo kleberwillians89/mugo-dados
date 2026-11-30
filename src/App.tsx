@@ -115,6 +115,19 @@ function authDebug(event: string, payload?: Record<string, unknown>) {
   console.info(`[auth-debug] ${event}`);
 }
 
+/** client_id do retorno de OAuth de integração (?meta_oauth|google_oauth|shopify_oauth=...&client_id=...). */
+function oauthReturnClientIdFromUrl(): string {
+  try {
+    const search = new URLSearchParams(window.location.search);
+    const isOauthReturn =
+      search.has("meta_oauth") || search.has("google_oauth") || search.has("shopify_oauth");
+    if (!isOauthReturn) return "";
+    return canonicalizeClientId(search.get("client_id"));
+  } catch {
+    return "";
+  }
+}
+
 function hasSupabaseCallbackSignalInUrl(): boolean {
   try {
     const search = new URLSearchParams(window.location.search);
@@ -404,8 +417,17 @@ function PrivateApp() {
           ? availableClients.find((client) => client.client_id === preferredClientId)
           : undefined;
         if (preferredClient) preferredClientIdRef.current = null;
+        // Retorno de OAuth (Meta/Google/Shopify): reabre a empresa que iniciou
+        // a conexão, desde que ela esteja na lista validada pelo backend. Sem
+        // isso o boot podia cair em outra empresa e o Onboarding recusava o
+        // retorno ("não corresponde à empresa ativa").
+        const oauthReturnClientId = oauthReturnClientIdFromUrl();
+        const oauthReturnClient = oauthReturnClientId
+          ? availableClients.find((client) => client.client_id === oauthReturnClientId)
+          : undefined;
         const selected =
           preferredClient ||
+          oauthReturnClient ||
           availableClients.find((client) => client.client_id === stored?.id) ||
           availableClients[0];
         if (selected) {
