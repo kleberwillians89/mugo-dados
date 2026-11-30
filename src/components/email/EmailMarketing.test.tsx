@@ -165,7 +165,7 @@ describe("E-mail marketing", () => {
     api.getFlows.mockResolvedValue(FLOWS_FIXTURE);
     api.previewFlow.mockResolvedValue({ subject: "x", html: "<p>x</p>" });
     api.saveFlow.mockImplementation(async (_kind, patch) => ({ flow: { ...FLOWS_FIXTURE.flows[3], ...patch } }));
-    await act(async () => { root.render(<FlowsPanel canEdit />); });
+    await act(async () => { root.render(<FlowsPanel canEdit sender={{ ready: true, configured: true, send_enabled: true, from_email: "oi@marca.example", domain: "marca.example", domain_status: "verified" }} onOpenSender={() => {}} />); });
     await flush();
     expect(host.textContent).toContain("7.412,60");
     expect(host.textContent).toContain("9,2%");
