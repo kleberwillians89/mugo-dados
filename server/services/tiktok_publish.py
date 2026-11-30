@@ -1,11 +1,16 @@
 """Manual Direct Post from an approved Calendar item."""
+import logging
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from . import channel_providers as api, channels
+from .integration_errors import IntegrationError
 from .ig_supabase import sb_select, sb_update
 from .studio_calendar import ITEMS_TABLE
 from fastapi import HTTPException
+
+
+logger = logging.getLogger(__name__)
 
 
 class TikTokRejection(HTTPException):
@@ -23,8 +28,19 @@ async def _call(client_id, endpoint, payload):
     token = channels._token(connection or {})
     if not token.get("access_token") or "video.publish" not in ((connection or {}).get("scopes") or []):
         raise HTTPException(409, "Reconecte o TikTok e autorize a publicação de vídeos.")
-    result = await api._json("tiktok", "POST", f"{api.TIKTOK_API}/post/publish/{endpoint}/",
-                             headers={"Authorization": f"Bearer {token['access_token']}"}, json=payload)
+    try:
+        result = await api._json(
+            "tiktok", "POST", f"{api.TIKTOK_API}/post/publish/{endpoint}/",
+            headers={"Authorization": f"Bearer {token['access_token']}"}, json=payload,
+            preserve_client_error=True,
+        )
+    except IntegrationError as exc:
+        logger.warning("TikTok Direct Post operation=%s code=%s status=%s", endpoint, exc.code, exc.status_code)
+        if exc.code == "CHANNEL_REAUTH_REQUIRED":
+            raise TikTokRejection(409, "O TikTok recusou a autorização. Confira a conexão em Integrações.") from exc
+        if 400 <= exc.status_code < 500 and exc.status_code != 408:
+            raise TikTokRejection(exc.status_code, exc.public_message) from exc
+        raise
     error = result.get("error") or {}
     if error.get("code") != "ok":
         raise TikTokRejection(502, str(error.get("message") or "O TikTok recusou a solicitação.")[:200])
@@ -103,6 +119,7 @@ async def post(client_id, item_id, privacy, consent, username, *, schedule=False
         })
         raise
     if not data.get("publish_id"):
+        logger.warning("TikTok Direct Post operation=video/init response_missing_publish_id")
         raise HTTPException(502, "O TikTok não retornou o identificador da publicação.")
     await sb_update(ITEMS_TABLE, filters={**filters, "publish_status": "eq.publicando"}, patch={"published_media_id": data["publish_id"]})
     return {"status": "PROCESSING"}
