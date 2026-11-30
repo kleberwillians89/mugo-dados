@@ -39,7 +39,10 @@ function Stat({label,value}:{label:string;value:string|number}) {
 }
 
 /** Relationship Capture: tenant-aware sources + campaign links, no sending permissions. */
-export default function FirstAccessLeads({canEdit = false}:{canEdit?: boolean}) {
+export default function FirstAccessLeads({canEdit = false, selectedLanding}:{
+  canEdit?: boolean;
+  selectedLanding?: {url: string; campaign: string} | null;
+}) {
   const clientId = getActiveClientId();
   const isRoove = clientId === "roove";
   const [campaign, setCampaign] = useState(isRoove ? "roove_first_access_2026" : "");
@@ -56,6 +59,12 @@ export default function FirstAccessLeads({canEdit = false}:{canEdit?: boolean}) 
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    if (!selectedLanding) return;
+    setCampaign(selectedLanding.campaign);
+    setLanding(selectedLanding.url);
+  }, [selectedLanding]);
 
   const safeCampaign = SLUG.test(campaign) ? campaign : "";
   const links = useMemo(() => ({
@@ -132,7 +141,7 @@ export default function FirstAccessLeads({canEdit = false}:{canEdit?: boolean}) 
 
     <div className="emCapturePanel emCaptureCreate">
       <div className="emCapturePanelHead"><span className="emCaptureStep">01 / CRIAR</span><h3>Seu próximo link de campanha</h3><p>Escolha a página de destino e o identificador. O Mugô prepara os links para anunciar.</p></div>
-      <p>Não é necessário configurar uma nova chave no Render para cada campanha. A página deve enviar
+      <p>Páginas do Verso registram os cadastros na campanha definida na publicação. Em páginas Shopify externas, envie
         <code> mugo_campaign </code> e <code>campaign</code> pelo App Proxy conectado.</p>
       <label className="emCaptureField">Identificador da campanha
         <input style={{display:"block",width:"100%"}} value={campaign} onChange={e=>setCampaign(normalizeSlug(e.target.value))}

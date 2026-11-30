@@ -18,3 +18,5 @@ Pillow==12.3.0
 mcp==1.30.0
 openpyxl==3.1.5
 imageio-ffmpeg==0.6.0
+nh3>=0.2.21,<0.4
+qrcode>=8,<9

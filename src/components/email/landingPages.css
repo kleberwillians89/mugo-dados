@@ -1,0 +1,11 @@
+.mugoLandingPages { margin-block-end: 20px; }
+.mugoLandingActions, .mugoLandingList li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mugoLandingList { display: grid; gap: 8px; padding: 0; list-style: none; }
+.mugoLandingList li { padding-block: 8px; border-bottom: 1px solid currentColor; }
+.mugoLandingForm, .mugoLandingForm label { display: grid; gap: 8px; }
+.mugoLandingForm { margin-block-start: 16px; }
+.mugoLandingFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+.mugoLandingForm input, .mugoLandingForm textarea { min-width: 0; padding: 8px; font: inherit; }
+.mugoLandingForm textarea { font-family: monospace; }
+.mugoLandingPreview iframe { display: block; width: 100%; height: 530px; margin: 12px auto 0; border: 1px solid #aaa; background: white; }
+.mugoLandingPreview iframe.is-mobile { max-width: 390px; }
