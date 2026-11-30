@@ -14,10 +14,6 @@ KNOWN_LOGICAL_COLLISIONS = {
         "20270107_000116_relationship_audiences.sql",
         "20270107_000116_task_multi_assignees.sql",
     ],
-    164: [
-        "20270130_000164_client_final_approval_preset.sql",
-        "20270130_000164_mugo_notice_disposition.sql",
-    ],
 }
 KNOWN_UNPUBLISHED_NUMBERS = set(range(123, 130))
 
@@ -192,12 +188,12 @@ class MigrationBootstrapContractTests(unittest.TestCase):
         names = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
         assert_migration_sequence(self, names)
 
-    def test_unexpected_third_164_or_new_collision_is_rejected(self):
+    def test_any_new_collision_is_rejected(self):
         names = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
         with self.assertRaises(AssertionError):
             assert_migration_sequence(
                 self,
-                [*names, "20270130_000164_unexpected_third_script.sql"],
+                [*names, "20270130_000164_unexpected_collision.sql"],
             )
         with self.assertRaises(AssertionError):
             assert_migration_sequence(

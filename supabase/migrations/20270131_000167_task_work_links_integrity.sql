@@ -1,4 +1,4 @@
--- LOCAL: NAO APLICADA. Migration aditiva; validar primeiro com o preflight 000165.
+-- LOCAL: NAO APLICADA. Migration aditiva; validar primeiro com o preflight 000167.
 -- task_work_links deve apontar para tarefa/briefing do mesmo tenant sem apagar
 -- rastreabilidade quando o registro de origem ainda estiver referenciado.
 

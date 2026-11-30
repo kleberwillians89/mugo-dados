@@ -138,7 +138,7 @@ async def links_for(client_id: str, task_id: str, module: Optional[str] = None) 
         return await sb_select(LINKS, select="id,module,deliverable,record_id,operation_key,link_status,completed_at,completed_by,completion_note,created_at",
                                filters={**filters, "link_status": "eq.linked"},
                                order="created_at.desc", limit=50)
-    except Exception:  # noqa: BLE001 — compatibilidade somente durante rollout da 000166
+    except Exception:  # noqa: BLE001 — compatibilidade somente durante rollout da 000168
         try:
             return await sb_select(LINKS, select="id,module,deliverable,record_id,created_at", filters=filters,
                                    order="created_at.desc", limit=50)

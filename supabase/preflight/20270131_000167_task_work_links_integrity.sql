@@ -1,4 +1,4 @@
--- Somente leitura. Resultado vazio em todas as consultas e requisito para 000165.
+-- Somente leitura. Resultado vazio em todas as consultas e requisito para 000167.
 
 -- Tarefas ausentes ou pertencentes a outro tenant.
 select

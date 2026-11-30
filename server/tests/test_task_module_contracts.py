@@ -6,7 +6,7 @@ from routes.meta_ads_publish import GenerateInput as MetaInput
 from routes.whatsapp import BulkCampaignDraftIn
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATION = ROOT / "supabase/migrations/20270131_000169_task_deliverable_completion.sql"
+MIGRATION = ROOT / "supabase/migrations/20270131_000171_task_deliverable_completion.sql"
 
 
 class ModuleContractTests(unittest.TestCase):

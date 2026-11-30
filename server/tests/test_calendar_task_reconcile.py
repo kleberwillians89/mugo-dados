@@ -41,6 +41,19 @@ class ReconcileTests(unittest.IsolatedAsyncioTestCase):
             out = await st.list_tasks("roove")
         self.assertEqual([t["id"] for t in out["tasks"]], ["t2", "t3", "t5"])
 
+    async def test_deleted_post_is_hidden_only_after_cancel_sync_is_confirmed(self):
+        deleted_row = [ROWS[3]]
+        deleted_post = [POSTS["p4"]]
+        with patch.object(st, "sb_select", AsyncMock(side_effect=[deleted_row, deleted_post])), \
+             patch.object(st, "sync_calendar_item", AsyncMock(return_value=None)):
+            pending = await st.list_tasks("roove")
+        self.assertEqual([task["id"] for task in pending["tasks"]], ["t4"])
+
+        with patch.object(st, "sb_select", AsyncMock(side_effect=[deleted_row, deleted_post])), \
+             patch.object(st, "sync_calendar_item", AsyncMock(return_value="updated")):
+            confirmed = await st.list_tasks("roove")
+        self.assertEqual(confirmed["tasks"], [])
+
     async def test_failure_keeps_the_board_working(self):
         select = AsyncMock(side_effect=[ROWS, RuntimeError("banco fora")])
         with patch.object(st, "sb_select", select):

@@ -1,4 +1,4 @@
--- LOCAL: NAO APLICADA. Depende de 000168.
+-- LOCAL: NAO APLICADA. Depende de 000170.
 -- Uma tarefa pode possuir varios entregaveis. Cada vinculo registra sua propria
 -- conclusao, sem concluir automaticamente a tarefa nem apagar versoes anteriores.
 

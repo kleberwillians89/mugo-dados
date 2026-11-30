@@ -4,8 +4,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATION = ROOT / "supabase/migrations/20270131_000165_task_work_links_integrity.sql"
-PREFLIGHT = ROOT / "supabase/preflight/20270131_000165_task_work_links_integrity.sql"
+MIGRATION = ROOT / "supabase/migrations/20270131_000167_task_work_links_integrity.sql"
+PREFLIGHT = ROOT / "supabase/preflight/20270131_000167_task_work_links_integrity.sql"
 
 
 class TaskWorkLinkMigrationTests(unittest.TestCase):

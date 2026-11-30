@@ -10,7 +10,7 @@ from services.studio_calendar import StudioError  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATION = ROOT / "supabase/migrations/20270131_000166_task_work_idempotency.sql"
+MIGRATION = ROOT / "supabase/migrations/20270131_000168_task_work_idempotency.sql"
 
 
 class TaskWorkIdempotencyTests(unittest.IsolatedAsyncioTestCase):

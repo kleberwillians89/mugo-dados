@@ -1,4 +1,4 @@
--- LOCAL: NAO APLICADA. Depende de 000165.
+-- LOCAL: NAO APLICADA. Depende de 000167.
 -- Reserva e conclui operacoes de producao usando task_work_links como vinculo
 -- canonico. A reserva evita artefatos duplicados em retries concorrentes.
 
