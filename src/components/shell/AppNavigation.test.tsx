@@ -65,6 +65,7 @@ describe("AppNavigation — sidebar global", () => {
     expect(link("Dashboard")?.getAttribute("href")).toBe("/central");
     expect(link("Meu trabalho")).toBeUndefined();  // o Kanban do Início é o acesso às tarefas
     expect(link("Mugô IA")?.getAttribute("href")).toBe(getPathForRoute("mugo_ia"));
+    expect(link("Calendário")?.getAttribute("href")).toBe("/calendario");
     expect(link("Mugô IA")?.dataset.highlight).toBe("gold");
     expect(link("Dashboard")?.dataset.highlight).toBeUndefined();
     expect(link("Biblioteca")?.getAttribute("href")).toBe("/biblioteca");
@@ -86,7 +87,7 @@ describe("AppNavigation — sidebar global", () => {
     await render({ agencyAdmin: true });
     expect(groupNames()).toEqual(["Configurações"]);
     expect([...container.querySelectorAll(".appNavPrimaryList a")].map((item) => item.textContent?.trim())).toEqual([
-      "Início", "Dashboard", "Mugô IA", "Aprovação Interna","Aprovação Final", "Biblioteca",
+      "Início", "Dashboard", "Calendário", "Mugô IA", "Aprovação Interna","Aprovação Final", "Biblioteca",
     ]);
     expect(groupLinks("config")).toEqual([
       "Contexto da Marca", "Integrações", "Usuários", "Empresas", "Saúde das integrações", "Plano e implantação", "Planos e cobrança", "Consumo de IA", "Automações",

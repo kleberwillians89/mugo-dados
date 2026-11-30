@@ -1017,7 +1017,7 @@ function PrivateApp() {
       <DashboardDataProvider resources={route === "meta" || route === "google" ? "campaigns" : route === "ecommerce" ? "products" : "none"} clientId={activeClientId} tenantReady={tenantReady || localMode} enabled={!!activeClientId && (!!session || localMode)}>
       <div className="appFrame">
       <AppNavigation
-        route={route === "calendar" || route === "approval" || route === "internal_approval" || route === "final_approval" ? "campaigns" : route}
+        route={route === "approval" ? "calendar" : route}
         platformAdmin={platformAdmin}
         agencyAdmin={agencyAdmin}
         teamHere={teamHere}
@@ -1140,7 +1140,7 @@ function PrivateApp() {
       ) : route === "capture" ? (
         <Capture key={`capture:${activeClientId}`} />
       ) : route === "email_marketing" ? (
-        <EmailMarketing key={`email:${activeClientId}`} />
+        <EmailMarketing key={`email:${activeClientId}`} canOpenIntegrations={canManageIntegrations} canOpenWhatsApp={canView("whatsapp")} />
       ) : route === "ai_actions" ? (
         <AiActions key={`ai-actions:${activeClientId}`} />
       ) : route === "plan" && (platformAdmin || agencyAdmin) ? (

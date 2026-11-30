@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { getActiveClient, getActiveClientName } from "../app/activeClient";
 import { senderNotice, type SenderStatus } from "../app/emailMarketing";
+import { openAppRoute } from "../app/routes";
 import PageHeader from "../components/data/PageHeader";
 import SegmentedControl from "../components/data/SegmentedControl";
 import CampaignsPanel from "../components/email/CampaignsPanel";
@@ -21,7 +22,7 @@ const TABS = [
 ];
 
 /** E-mail marketing (Resend) e recuperação de carrinho (e-mail + WhatsApp) da marca ativa. */
-export default function EmailMarketing({ initialTab = "campanhas" }: { initialTab?: Tab } = {}) {
+export default function EmailMarketing({ initialTab = "campanhas", canOpenIntegrations = false, canOpenWhatsApp = false }: { initialTab?: Tab; canOpenIntegrations?: boolean; canOpenWhatsApp?: boolean } = {}) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [status, setStatus] = useState<SenderStatus | null>(null);
   const role = String(getActiveClient()?.role || "").toLowerCase();
@@ -41,7 +42,9 @@ export default function EmailMarketing({ initialTab = "campanhas" }: { initialTa
         {notice ? <p className="emNotice">{notice}</p> : null}
         {tab === "campanhas" ? <CampaignsPanel canEdit={canEdit} /> : null}
         {tab === "listas" ? <RelationshipLists canEdit={canEdit} /> : null}
-        {tab === "fluxos" ? <FlowsPanel canEdit={canEdit} /> : null}
+        {tab === "fluxos" ? <FlowsPanel canEdit={canEdit} sender={status} onOpenSender={() => setTab("remetente")}
+          onOpenIntegrations={canOpenIntegrations ? () => openAppRoute("integrations") : undefined}
+          onOpenCampaigns={canOpenWhatsApp ? () => openAppRoute("whatsapp", "area=bulk") : undefined} /> : null}
         {tab === "carrinho" ? <CartRecoveryPanel canEdit={canEdit} /> : null}
       </div>
     </Shell>

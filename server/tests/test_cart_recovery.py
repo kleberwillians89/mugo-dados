@@ -133,6 +133,11 @@ class AdvanceTests(unittest.IsolatedAsyncioTestCase):
             status = await cr._advance("roove", cart, settings)
         return status, upsert, update, send_batch
 
+    async def test_simulation_does_not_count_as_customer_contact(self):
+        status, _, update, _ = await self.run_advance(self.cart(), send=(None,))
+        self.assertEqual(status, "simulado")
+        self.assertNotIn("last_touch_at", update.await_args.kwargs["patch"])
+
     async def test_first_step_sends_email_with_cart_link_and_schedules_next(self):
         status, upsert, update, send_batch = await self.run_advance(self.cart())
         self.assertEqual(status, "enviado")
@@ -140,7 +145,7 @@ class AdvanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(msg["to"], ["ana@mail.com"])
         self.assertIn("recover?key=x", msg["html"])
         self.assertIn("Legging Move", msg["html"])
-        self.assertEqual(send_batch.await_args.kwargs["idem"], "carrinho/9001/0")
+        self.assertEqual(send_batch.await_args.kwargs["idem"], "carrinho/roove/9001/0")
         touch = upsert.await_args.args[1][0]
         self.assertEqual((touch["channel"], touch["status"], touch["step"]), ("email", "enviado", 0))
         patch_sent = update.await_args.kwargs["patch"]
