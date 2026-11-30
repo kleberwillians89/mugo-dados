@@ -68,6 +68,20 @@ class DocumentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out["existing"][0]["id"], "d9")
         create.assert_not_awaited()
 
+    async def test_start_failure_is_reported_after_link_so_retry_can_resume(self):
+        claim = {"acquired": True, "link_status": "pending"}
+        doc = {"id": "d1", "title": "Texto", "kind": "livre"}
+        with patch.object(rft, "task_context", AsyncMock(return_value=CTX)), \
+             patch.object(rft, "_safe_linked", AsyncMock(return_value=[])), \
+             patch.object(studio_documents, "create_document", AsyncMock(return_value=doc)), \
+             patch.object(studio_documents, "update_document", AsyncMock(return_value=doc)), \
+             patch.object(rft, "claim_work", AsyncMock(return_value=claim)), \
+             patch.object(rft, "complete_work", AsyncMock()) as complete, \
+             patch.object(rft, "_confirm_production_start", AsyncMock(side_effect=RuntimeError("transition failed"))):
+            with self.assertRaisesRegex(RuntimeError, "transition failed"):
+                await rft.document_from_task("ruah", "t1", {}, user_id="u1", mode="branco")
+        complete.assert_awaited_once_with(claim, "d1")
+
 
 class EmailTests(unittest.IsolatedAsyncioTestCase):
     async def test_document_becomes_email_draft_linked_to_the_task(self):
