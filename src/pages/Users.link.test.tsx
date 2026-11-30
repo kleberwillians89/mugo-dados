@@ -53,15 +53,19 @@ describe("Usuários: vincular conta existente (briefing integrado, PR 1)", () =>
     expect(host.textContent).toContain("Liliu agora tem acesso a M2 e já aparece entre os responsáveis");
   });
 
-  it("conta que já existia: não mostra a senha digitada como nova", async () => {
-    team.createTeamMember.mockResolvedValue({ user_id: "u1", login: "ana@ruah.com", account_created: false, password_applied: false });
+  it.each([
+    [true, "já tinha conta: foi vinculada a M2 sem alterar a senha"],
+    [false, "precisa confirmar o e-mail pelo link de ativação"],
+    [undefined, "já tinha conta: foi vinculada a M2 sem alterar a senha"],
+  ])("conta existente com confirmação %s não exibe a senha digitada", async (email_confirmed, notice) => {
+    team.createTeamMember.mockResolvedValue({ user_id: "u1", login: "ana@ruah.com", account_created: false, password_applied: false, email_confirmed });
     await show(<Users canManage isTeam />);
     await act(async () => { button("+ Novo usuário")!.click(); });
     const form = host.querySelector("form")!;
     const [, login] = form.querySelectorAll("input");
     await type(login as HTMLInputElement, "ana@ruah.com");
     await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await act(async () => {});
-    expect(host.textContent).toContain("já tinha conta: foi vinculada a M2 sem alterar a senha");
+    expect(host.textContent).toContain(notice);
     expect(host.textContent).not.toContain("esta senha não aparece de novo");
   });
 });

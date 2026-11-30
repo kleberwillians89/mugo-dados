@@ -120,10 +120,10 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     setEditing(null);
     if (created.password_applied) {
       setSecret({ login: created.login, password });
-    } else if (!created.email_confirmed) {
+    } else if (created.email_confirmed === false) {
       setNotice(`${created.login} foi vinculado a ${clientName}. A pessoa precisa confirmar o e-mail pelo link de ativação antes do primeiro acesso.`);
     } else {
-      setNotice(`${created.login} já tinha conta e foi vinculado a ${clientName}. A pessoa entra com a senha que já usa.`);
+      setNotice(`${created.login} já tinha conta: foi vinculada a ${clientName} sem alterar a senha. A pessoa entra com a senha que já usa.`);
     }
     await load();
   }
