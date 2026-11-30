@@ -94,9 +94,9 @@ describe("Login — fluxo preservado", () => {
     const onSuccess = vi.fn();
     await act(async () => root.render(<Login onPasswordLoginSuccess={onSuccess} />));
     await type("#email", " ana@exemplo.com.br ");
-    await type("#password", "senha-de-teste");
+    await type("#password", " senha-de-teste ");
     await submit();
-    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: "ana@exemplo.com.br", password: "senha-de-teste" });
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: "ana@exemplo.com.br", password: " senha-de-teste " });
     expect(onSuccess).toHaveBeenCalledWith(session);
   });
 

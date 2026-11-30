@@ -27,7 +27,7 @@ export const getTeamDepartments = () => http<{ catalog: string[]; by_user: Recor
 export const setMemberDepartments = (userId: string, departments: string[]) =>
   http<{ user_id: string; departments: string[] }>(`/api/team/members/${encodeURIComponent(userId)}/departments`, json("PUT", { departments }));
 export const createTeamMember = (input: PermissionInput & { name: string; login: string; password: string }) =>
-  http<{ user_id: string; login: string; account_created: boolean; password_applied?: boolean }>("/api/team/members", json("POST", input));
+  http<{ user_id: string; login: string; account_created: boolean; password_applied?: boolean; email_confirmed: boolean }>("/api/team/members", json("POST", input));
 /** Contas que já existem (só a equipe Mugô busca). Vincular nunca cria conta nem troca senha. */
 export type LinkableAccount = { user_id: string; name: string | null; login: string; team: boolean };
 export const searchLinkableAccounts = (q: string) =>

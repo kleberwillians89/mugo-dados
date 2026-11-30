@@ -147,6 +147,13 @@ class TenantGuardTests(unittest.IsolatedAsyncioTestCase):
 class GrantRuleTests(unittest.IsolatedAsyncioTestCase):
     ACTOR = {"user_id": "boss", "team": False, "access_total": False, "codes": {"creators.view", "creators.edit", "team.view", "team.edit"}}
 
+    def test_password_is_preserved_in_create_and_reset_inputs(self):
+        from routes.team import NewMember, PasswordInput
+
+        password = " fictitious password "
+        self.assertEqual(NewMember(login="user@example.com", preset="visualizacao", password=password).password, password)
+        self.assertEqual(PasswordInput(password=password).password, password)
+
     def test_username_becomes_internal_login(self):
         self.assertEqual(team_admin.login_email("Joao.Vendas"), ("joao.vendas@acesso.mugo.ag", "joao.vendas"))
         self.assertEqual(team_admin.display_login("joao.vendas@acesso.mugo.ag", None), "joao.vendas")
@@ -166,18 +173,38 @@ class GrantRuleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_create_with_username_saves_membership_and_overrides(self):
         insert, upsert = AsyncMock(), AsyncMock()
+        activate = AsyncMock(return_value=[{"status": "active"}])
         with patch.object(team_admin, "find_auth_user_by_email", AsyncMock(return_value=None)), \
              patch.object(team_admin, "_create_auth_user", AsyncMock(return_value={"id": "new"})) as create, \
              patch.object(team_admin, "sb_insert", insert), patch.object(team_admin, "sb_upsert", upsert), \
-             patch.object(team_admin, "sb_delete", AsyncMock()), redirect_stdout(io.StringIO()):
+             patch.object(team_admin, "sb_delete", AsyncMock()), patch.object(team_admin, "sb_update", activate), redirect_stdout(io.StringIO()):
             out = await team_admin.create_member(client_id="roove", actor=self.ACTOR, name="Ana", login="ana.roove",
                                                  password="12345678", preset="personalizado", view_all=False,
                                                  access_total=False, codes=["creators.view", "creators.edit"])
         self.assertEqual(out["login"], "ana.roove")
         self.assertEqual(create.await_args.kwargs["email"], "ana.roove@acesso.mugo.ag")
         row = insert.await_args.args[1]
-        self.assertEqual((row["role"], row["permission_preset"], row["username"], row["status"]), ("viewer", "personalizado", "ana.roove", "active"))
+        self.assertEqual((row["role"], row["permission_preset"], row["username"], row["status"]), ("viewer", "personalizado", "ana.roove", "inactive"))
+        self.assertEqual(activate.await_args.kwargs["patch"], {"status": "active"})
         self.assertEqual({r["permission_code"] for r in upsert.await_args.args[1]}, {"creators.view", "creators.edit"})
+
+    async def test_partial_enrollment_never_activates_membership(self):
+        with patch.object(team_admin, "find_auth_user_by_email", AsyncMock(return_value=None)), \
+             patch.object(team_admin, "_create_auth_user", AsyncMock(return_value={"id": "fictitious"})), \
+             patch.object(team_admin, "sb_insert", AsyncMock()) as insert, \
+             patch.object(team_admin, "_save_overrides", AsyncMock(side_effect=RuntimeError)), \
+             patch.object(team_admin, "sb_update", AsyncMock()) as activate, \
+             patch.object(team_admin, "_admin_request", AsyncMock()) as auth:
+            with self.assertRaises(AccessError) as raised:
+                await team_admin.create_member(
+                    client_id="roove", actor=self.ACTOR, name="Conta de teste", login="teste@example.com",
+                    password=" synthetic-password ", preset="visualizacao", view_all=False, access_total=False,
+                    codes=[],
+                )
+        self.assertEqual(raised.exception.code, "ACCESS_MEMBERSHIP_FAILED")
+        self.assertEqual(insert.await_args.args[1]["status"], "inactive")
+        activate.assert_not_awaited()
+        auth.assert_not_awaited()
 
     async def test_taken_username_is_rejected(self):
         with patch.object(team_admin, "find_auth_user_by_email", AsyncMock(return_value={"id": "x"})):

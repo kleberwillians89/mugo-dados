@@ -20,7 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from . import team_access as ta
 from .client_access import (
-    AccessError, _admin_request, _auth_user_view, _create_auth_user, _delete_auth_user,
+    AccessError, _admin_request, _auth_user_view, _create_auth_user,
     SHARED_ACCOUNT_MESSAGE, _holds_global_role, _membership, find_auth_user_by_email, is_shared_account,
     normalize_email, validate_password,
 )
@@ -245,20 +245,29 @@ async def create_member(*, client_id: str, actor: Dict[str, Any], name: Any, log
         created_now = True
 
     try:
-        await sb_insert("client_memberships", {"user_id": user_id, "client_id": client_id, "status": "active",
+        await sb_insert("client_memberships", {"user_id": user_id, "client_id": client_id, "status": "inactive",
                                                "username": username, **_permission_fields(safe_preset, see_all, total)},
                         returning="minimal")
         await _save_overrides(client_id, user_id, ta.overrides_for(safe_preset, see_all, wanted))
+        activated = await sb_update(
+            "client_memberships",
+            filters={"client_id": f"eq.{client_id}", "user_id": f"eq.{user_id}", "status": "eq.inactive"},
+            patch={"status": "active"},
+        )
+        if not activated:
+            raise RuntimeError("Membership activation was not confirmed")
     except Exception as exc:  # noqa: BLE001
         print(f"[team][create] client_id={client_id} stage=membership error_type={type(exc).__name__}")
-        if created_now:
-            await _delete_auth_user(user_id)
-        raise AccessError("ACCESS_MEMBERSHIP_FAILED", "A conta não pôde ser vinculada à empresa. Tente novamente.",
+        ta.invalidate(client_id, user_id)
+        # Uma resposta perdida pode ocultar uma gravação já confirmada. Preservar
+        # a identidade evita apagar vínculos e histórico de uma conta recuperável.
+        raise AccessError("ACCESS_MEMBERSHIP_FAILED",
+                          "Não foi possível confirmar a ativação. Atualize a lista. Se o acesso estiver inativo, revise as permissões e ative-o pela lista.",
                           status_code=502) from None
     ta.invalidate(client_id, user_id)
     print(f"[team][create] client_id={client_id} actor={actor['user_id']} preset={safe_preset} status=ok")
     return {"ok": True, "user_id": user_id, "login": display_login(email, username), "account_created": created_now,
-            "password_applied": created_now}
+            "password_applied": created_now, "email_confirmed": created_now or _auth_user_view(existing or {})["email_confirmed"]}
 
 
 async def _target(client_id: str, actor: Dict[str, Any], user_id: str) -> Dict[str, Any]:

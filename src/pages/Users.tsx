@@ -108,15 +108,23 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       setError("Usuário: 3 a 32 caracteres, só letras minúsculas, números, ponto, hífen ou _."); return;
     }
     const password = editing.password;
-    let created: Awaited<ReturnType<typeof createTeamMember>> | null = null;
-    const ok = await run("save", async () => { created = await createTeamMember({ ...input, name: editing.name.trim(), login, password }); },
-      "Não foi possível criar o usuário.");
-    if (!ok) return;
+    const results: Awaited<ReturnType<typeof createTeamMember>>[] = [];
+    const ok = await run("save", async () => {
+      results.push(await createTeamMember({ ...input, name: editing.name.trim(), login, password }));
+    }, "Não foi possível criar o usuário.");
+    const created = results[0];
+    if (!ok || !created) {
+      await load();
+      return;
+    }
     setEditing(null);
-    // Conta que já existia: só foi vinculada, com a senha de sempre. Nunca mostrar a senha digitada como se valesse.
-    if (created && (created as { account_created: boolean }).account_created === false) {
-      setNotice(`${login} já tinha conta: foi vinculada a ${clientName} sem alterar a senha. A pessoa entra com a senha que já usa.`);
-    } else setSecret({ login, password });
+    if (created.password_applied) {
+      setSecret({ login: created.login, password });
+    } else if (!created.email_confirmed) {
+      setNotice(`${created.login} foi vinculado a ${clientName}. A pessoa precisa confirmar o e-mail pelo link de ativação antes do primeiro acesso.`);
+    } else {
+      setNotice(`${created.login} já tinha conta e foi vinculado a ${clientName}. A pessoa entra com a senha que já usa.`);
+    }
     await load();
   }
 
