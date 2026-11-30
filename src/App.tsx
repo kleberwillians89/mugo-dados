@@ -1140,7 +1140,7 @@ function PrivateApp() {
       ) : route === "capture" ? (
         <Capture key={`capture:${activeClientId}`} />
       ) : route === "email_marketing" ? (
-        <EmailMarketing key={`email:${activeClientId}`} />
+        <EmailMarketing key={`email:${activeClientId}`} canOpenIntegrations={canManageIntegrations} />
       ) : route === "ai_actions" ? (
         <AiActions key={`ai-actions:${activeClientId}`} />
       ) : route === "plan" && (platformAdmin || agencyAdmin) ? (
