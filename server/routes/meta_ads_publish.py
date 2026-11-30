@@ -215,8 +215,17 @@ async def read_meta_campaign_overview(client_id: str, authorization: Optional[st
     """Visão somente leitura da empresa autorizada, incluindo campanhas encerradas."""
     cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY)
     try:
-        return {"campaigns": await pub.list_meta_campaigns(cid, include_finished=True)}
+        return {"campaigns": await pub.list_meta_campaigns(cid, include_finished=True), "source": "ao_vivo"}
     except StudioError as exc:
+        if exc.code == "AD_META_RATE_LIMITED":
+            # Meta pausada por limite: o status vem da última sincronização, para o filtro "No ar" não zerar.
+            try:
+                saved, synced_at = await pub.saved_campaign_statuses(cid)
+            except Exception:  # noqa: BLE001
+                saved, synced_at = [], None
+            if saved:
+                return {"campaigns": saved, "source": "ultima_sincronizacao", "synced_at": synced_at,
+                        "message": "A leitura ao vivo da Meta está pausada por alguns minutos; o status vem da última sincronização."}
         raise _http(exc) from None
 
 

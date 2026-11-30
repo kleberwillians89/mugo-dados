@@ -17,7 +17,7 @@ import base64
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -930,6 +930,26 @@ async def _effective_campaign_delivery(campaign_id: str, token: str) -> str:
     if all(v in {"PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED"} for v in states):
         return "PAUSED"
     return "UNKNOWN"
+
+
+async def saved_campaign_statuses(client_id: str) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """Status de cada campanha pela última sincronização automática (campaign_daily_stats), sem chamar a Meta.
+    Usado quando a leitura ao vivo está pausada por limite, para o filtro "No ar" continuar funcionando."""
+    from .ig_supabase import sb_select
+    since = (datetime.now(timezone.utc).date() - timedelta(days=120)).isoformat()
+    rows = await sb_select("campaign_daily_stats", select="campaign_id,campaign_name,campaign_status,objective,stat_date,updated_at",
+                           filters={"client_id": f"eq.{client_id}", "stat_date": f"gte.{since}"}, order="stat_date.desc", limit=5000)
+    known = await _imported_ids(client_id)
+    latest: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        cid = str(row.get("campaign_id") or "")
+        if cid and cid not in latest:
+            latest[cid] = row
+    out = [{"id": cid, "name": _text(r.get("campaign_name"), 120), "objective": str(r.get("objective") or ""),
+            "status": str(r.get("campaign_status") or ""), "daily_budget": None, "created_time": None, "stop_time": None,
+            "imported": cid in known} for cid, r in latest.items()]
+    synced_at = max((str(r.get("updated_at") or "") for r in rows), default="") or None
+    return out, synced_at
 
 
 async def list_meta_campaigns(client_id: str, *, include_finished: bool = False) -> List[Dict[str, Any]]:
