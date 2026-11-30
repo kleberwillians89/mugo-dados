@@ -29,6 +29,27 @@ entao deslocada, preservando dependencias e conteudo funcional:
 - `000168` para `000170`: decisoes e outbox;
 - `000169` para `000171`: conclusao individual de entregaveis.
 
+Cada migration possui uma versao Supabase propria para registro individual no
+ledger, sem alterar o numero logico acima:
+
+- `20270131000100` — `000167`;
+- `20270131000200` — `000168`;
+- `20270131000300` — `000169`;
+- `20270131000400` — `000170`;
+- `20270131000500` — `000171`.
+
+Durante um rollout schema-first, `000168` fornece uma `operation_key` unica
+para inserts do backend anterior. Ja a exclusao fisica legada de tarefas com
+eventos ou entregaveis e bloqueada pelas FKs de preservacao; por isso, exclusoes
+manuais devem ficar suspensas ate o backend novo, que cancela em vez de apagar,
+estar ativo.
+
+## Divida tecnica registrada
+
+Falhas de notificacao do novo `studio_task_sync_outbox` permanecem observaveis
+e reexecutaveis, mas ainda nao existe um job periodico dedicado ao seu
+reprocessamento. Esta PR nao adiciona esse job.
+
 ## Drift remoto observado
 
 No projeto remoto auditado, as estruturas previstas pelas migrations `000089`,

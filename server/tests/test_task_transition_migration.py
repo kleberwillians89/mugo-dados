@@ -3,7 +3,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATION = ROOT / "supabase/migrations/20270131_000169_task_transition_history.sql"
+MIGRATION = ROOT / "supabase/migrations/20270131000300_000169_task_transition_history.sql"
 
 
 class TaskTransitionMigrationTests(unittest.TestCase):

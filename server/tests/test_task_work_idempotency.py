@@ -10,10 +10,14 @@ from services.studio_calendar import StudioError  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATION = ROOT / "supabase/migrations/20270131_000168_task_work_idempotency.sql"
+MIGRATION = ROOT / "supabase/migrations/20270131000200_000168_task_work_idempotency.sql"
 
 
 class TaskWorkIdempotencyTests(unittest.IsolatedAsyncioTestCase):
+    def test_legacy_inserts_receive_unique_operation_keys(self):
+        sql = MIGRATION.read_text().lower()
+        self.assertIn("set default ('legacy:' || gen_random_uuid()::text)", sql)
+
     def test_migration_validates_every_supported_module_inside_database(self):
         sql = MIGRATION.read_text().lower()
         for table in (

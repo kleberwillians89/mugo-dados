@@ -1,8 +1,13 @@
--- LOCAL: NAO APLICADA. Depende de 000167.
+-- LOCAL: NAO APLICADA. Versao Supabase 20270131000200; depende de 000167.
 -- Reserva e conclui operacoes de producao usando task_work_links como vinculo
 -- canonico. A reserva evita artefatos duplicados em retries concorrentes.
 
 alter table public.task_work_links add column if not exists operation_key text;
+-- Compatibilidade de rollout: o backend anterior ainda insere vinculos sem
+-- operation_key. Cada insert legado recebe uma chave exclusiva; os RPCs novos
+-- continuam fornecendo sua chave deterministica e preservam a idempotencia.
+alter table public.task_work_links alter column operation_key
+  set default ('legacy:' || gen_random_uuid()::text);
 alter table public.task_work_links add column if not exists link_status text not null default 'linked';
 alter table public.task_work_links add column if not exists claim_token uuid;
 alter table public.task_work_links add column if not exists updated_at timestamptz not null default now();

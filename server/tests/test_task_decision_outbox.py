@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from services import task_sync_outbox as outbox
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATION = ROOT / "supabase/migrations/20270131_000170_task_decision_outbox.sql"
+MIGRATION = ROOT / "supabase/migrations/20270131000400_000170_task_decision_outbox.sql"
 
 
 class MigrationContractTests(unittest.TestCase):
