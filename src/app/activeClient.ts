@@ -1,3 +1,4 @@
+import { setActiveConnectionId } from "./connectionState";
 import { clearDashboardCacheByPrefix } from "../hooks/dashboard/cache";
 export type ActiveClient = {
   id: string;
@@ -15,9 +16,9 @@ export function canonicalizeClientId(value: string | null | undefined): string {
   return LEGACY_CLIENT_ALIASES[id] || id;
 }
 
-function readStoredClient(): ActiveClient | null {
+function readStoredClient(storage: Storage): ActiveClient | null {
   try {
-    const parsed = JSON.parse(localStorage.getItem(ACTIVE_CLIENT_STORAGE_KEY) || "null");
+    const parsed = JSON.parse(storage.getItem(ACTIVE_CLIENT_STORAGE_KEY) || "null");
     const id = canonicalizeClientId(parsed?.id);
     const name = String(parsed?.name || "").trim();
     return id ? { id, name: name || "Cliente", role: parsed?.role || null } : null;
@@ -32,19 +33,20 @@ export const MUGO_TAGLINE = "Inteligência de dados para decisões mais claras."
 export function setActiveClient(client: ActiveClient): void {
   const id = canonicalizeClientId(client.id);
   if (!id) throw new Error("Não é possível selecionar um cliente sem ID.");
-  localStorage.setItem(
-    ACTIVE_CLIENT_STORAGE_KEY,
-    JSON.stringify({ id, name: String(client.name || "Cliente"), role: client.role || null })
-  );
+  const value = JSON.stringify({ id, name: String(client.name || "Cliente"), role: client.role || null });
+  window.sessionStorage.setItem(ACTIVE_CLIENT_STORAGE_KEY, value);
+  window.localStorage.setItem(ACTIVE_CLIENT_STORAGE_KEY, value);
 }
 
 export function clearActiveClient(): void {
-  localStorage.removeItem(ACTIVE_CLIENT_STORAGE_KEY);
+  window.sessionStorage.removeItem(ACTIVE_CLIENT_STORAGE_KEY);
+  window.localStorage.removeItem(ACTIVE_CLIENT_STORAGE_KEY);
 }
 
 export function clearTenantBrowserState(options?: { preserveCaches?: boolean }): void {
   clearActiveClient();
   try {
+    setActiveConnectionId(null);
     window.localStorage.removeItem("mugo_dados.active_connection_id");
     if (!options?.preserveCaches) clearDashboardCacheByPrefix("");
     for (let index = options?.preserveCaches ? -1 : window.sessionStorage.length - 1; index >= 0; index -= 1) {
@@ -59,11 +61,16 @@ export function clearTenantBrowserState(options?: { preserveCaches?: boolean }):
 }
 
 export function getActiveClient(): ActiveClient | null {
-  return readStoredClient();
+  return readStoredClient(window.sessionStorage);
+}
+
+// The shared preference is only used at startup, after validating membership.
+export function getPreferredClient(): ActiveClient | null {
+  return getActiveClient() || readStoredClient(window.localStorage);
 }
 
 export function getActiveClientName(): string {
-  return readStoredClient()?.name || "Cliente";
+  return getActiveClient()?.name || "Cliente";
 }
 
 export function getActiveClientConfigurationWarning(): string | null {
@@ -73,5 +80,5 @@ export function getActiveClientConfigurationWarning(): string | null {
 }
 
 export function getActiveClientId(): string {
-  return readStoredClient()?.id || "";
+  return getActiveClient()?.id || "";
 }
