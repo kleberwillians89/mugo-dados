@@ -1,5 +1,6 @@
 import { decideEmailReview, listEmailReviews, SEGMENT_LABEL, type EmailReviewEntry } from "../app/emailMarketing";
 import EmailPreview from "../components/email/EmailPreview";
+import { decideRedacaoReview, listRedacaoReviews, type RedacaoReview } from "../app/taskWork";
 import "../styles/emailMarketing.css";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays, Monitor, Smartphone } from "lucide-react";
@@ -39,7 +40,8 @@ type PreviewMode = "desktop" | "mobile";
 type QueueEntry =
   | { key: string; kind: "calendar"; item: PipelineItem }
   | { key: string; kind: "task"; task: CrmTask }
-  | { key: string; kind: "email"; email: EmailReviewEntry };
+  | { key: string; kind: "email"; email: EmailReviewEntry }
+  | { key: string; kind: "redacao"; review: RedacaoReview };
 type HistoryEntry = { id: string; action: string; detail: string | null; actor_name: string | null; actor_side: "mugo" | "cliente" | "sistema"; created_at: string };
 
 const monthKey = (offset = 0) => {
@@ -69,6 +71,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
   const [month, setMonth] = useState(monthKey);
   const [items, setItems] = useState<PipelineItem[]>([]);
   const [emails, setEmails] = useState<EmailReviewEntry[]>([]);
+  const [reviews, setReviews] = useState<RedacaoReview[]>([]);
   const [tasks, setTasks] = useState<CrmTask[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewMode>("desktop");
@@ -84,18 +87,20 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
   const title = mode === "internal" ? "Aprovação Interna" : "Aprovação Final";
   const pending = useMemo<QueueEntry[]>(() => [
     ...items.filter((item) => item.stage === stage).map((item) => ({ key: `calendar:${item.id}`, kind: "calendar" as const, item })),
-    ...tasks.filter((task) => task.status === (mode === "internal" ? "internal_review" : "client_review") && !task.calendar_item_id)
+    ...tasks.filter((task) => task.status === (mode === "internal" ? "internal_review" : "client_review") && !task.calendar_item_id && !reviews.some((review) => review.task_id === task.id))
       .map((task) => ({ key: `task:${task.id}`, kind: "task" as const, task })),
     ...(mode === "internal" && isAgency ? emails.map((email) => ({ key: `email:${email.id}:${email.version}`, kind: "email" as const, email })) : []),
-  ], [emails, isAgency, items, mode, stage, tasks]);
+    ...(mode === "internal" ? reviews.map((review) => ({ key: `redacao:${review.id}`, kind: "redacao" as const, review })) : []),
+  ], [emails, reviews, isAgency, items, mode, stage, tasks]);
   const selected = pending.find((entry) => entry.key === selectedId) || pending[0] || null;
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
-    const [calendarResult, taskResult, emailResult] = await Promise.allSettled([
+    const [calendarResult, taskResult, emailResult, reviewResult] = await Promise.allSettled([
       getPipeline(month),
       listCrmTasks(mode === "internal" ? "internal_review" : "client_review"),
       mode === "internal" && isAgency ? listEmailReviews() : Promise.resolve(null),
+      mode === "internal" ? listRedacaoReviews() : Promise.resolve(null),
     ]);
     if (getActiveClientId() !== clientId) return;
     const errors: string[] = [];
@@ -109,6 +114,8 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
     } else setTasks([]);
     if (emailResult.status === "fulfilled") setEmails(emailResult.value?.campaigns || []);
     else { setEmails([]); errors.push(message(emailResult.reason, "Não foi possível carregar os e-mails para aprovação.")); }
+    if (reviewResult.status === "fulfilled") setReviews(reviewResult.value?.reviews || []);
+    else { setReviews([]); errors.push(message(reviewResult.reason, "Não foi possível carregar os textos para aprovação.")); }
     setError(errors.length ? errors.join(" ") : null);
     setLoading(false);
   }, [clientId, isAgency, mode, month]);
@@ -120,6 +127,13 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
   useEffect(() => {
     setNote(""); setHistory([]);
     if (!selected || (selected.kind === "calendar" && !isAgency)) return;
+    if (selected.kind === "redacao") {
+      setHistory(selected.review.history.flatMap((entry): HistoryEntry[] => [
+        { id: `${entry.id}:submit`, action: `versão ${entry.version} enviada`, detail: null, actor_name: entry.submitted_by, actor_side: "mugo", created_at: entry.submitted_at },
+        ...(entry.decided_at ? [{ id: `${entry.id}:decision`, action: entry.status === "approved" ? "aprovada" : "ajuste solicitado", detail: entry.decision_comment, actor_name: entry.decided_by, actor_side: "mugo" as const, created_at: entry.decided_at }] : []),
+      ]));
+      return;
+    }
     if (selected.kind === "email") {
       setHistory(selected.email.versions.flatMap((entry): HistoryEntry[] => {
         const version = `Versão ${entry.version}`;
@@ -152,7 +166,8 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
     if (!text) { setError("Descreva o ajuste necessário antes de enviar."); return; }
     setBusy(true); setError(null); setNotice(null);
     try {
-      if (selected.kind === "email") await decideEmailReview(selected.email.id, selected.email.version, "changes_requested", text);
+      if (selected.kind === "redacao") await decideRedacaoReview(selected.review.task_id, selected.review.id, "changes_requested", text);
+      else if (selected.kind === "email") await decideEmailReview(selected.email.id, selected.email.version, "changes_requested", text);
       else if (selected.kind === "task") await taskApproval(selected.task.id, mode === "internal" ? "internal_changes" : "client_changes", text);
       else if (mode === "internal") await updateCalendarItem(selected.item.id, { status: "rejeitado", review_note: text });
       else await decideCalendarItem(selected.item.id, "rejeitado", text);
@@ -166,7 +181,10 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
     if (!selected || busy) return;
     setBusy(true); setError(null); setNotice(null); setApprovalLink(null);
     try {
-      if (selected.kind === "email") {
+      if (selected.kind === "redacao") {
+        await decideRedacaoReview(selected.review.task_id, selected.review.id, "approved", note.trim());
+        setNotice("Versão aprovada. O andamento da tarefa foi atualizado.");
+      } else if (selected.kind === "email") {
         await decideEmailReview(selected.email.id, selected.email.version, "approved", note.trim());
         setNotice("Versão aprovada. A campanha está disponível para agendamento ou envio.");
       } else if (selected.kind === "task") {
@@ -189,7 +207,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
   }
 
   async function remove() {
-    if (!selected || selected.kind === "email" || busy) return;
+    if (!selected || selected.kind === "email" || selected.kind === "redacao" || busy) return;
     const allowed = selected.kind === "calendar" ? canDeleteCalendarContent : canDeleteTaskContent;
     if (!allowed) return;
     const title = selected.kind === "calendar" ? selected.item.title : selected.task.title;
@@ -232,8 +250,8 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
           const calendarWhen = entry.kind === "calendar" ? localParts(entry.item.scheduled_at) : null;
           const taskDue = entry.kind === "task" ? dueInfo(entry.task.due_date) : null;
           return <li key={entry.key}><button type="button" className={selected?.key === entry.key ? "is-active" : ""} onClick={() => { setSelectedId(entry.key); setNotice(null); setApprovalLink(null); }}>
-            <small>{entry.kind === "calendar" ? `${entry.item.channel || "social"} · ${STUDIO_FORMATS[entry.item.format]}` : entry.kind === "email" ? `E-mail Marketing · Versão ${entry.email.version}` : `Job · ${entry.task.category || "Tarefa"}`}</small>
-            <strong>{entry.kind === "calendar" ? entry.item.title : entry.kind === "email" ? entry.email.name : entry.task.title}</strong>
+            <small>{entry.kind === "calendar" ? `${entry.item.channel || "social"} · ${STUDIO_FORMATS[entry.item.format]}` : entry.kind === "email" ? `E-mail Marketing · Versão ${entry.email.version}` : entry.kind === "redacao" ? `Redação · Versão ${entry.review.version}` : `Job · ${entry.task.category || "Tarefa"}`}</small>
+            <strong>{entry.kind === "calendar" ? entry.item.title : entry.kind === "email" ? entry.email.name : entry.kind === "redacao" ? entry.review.snapshot.title : entry.task.title}</strong>
             <span>{calendarWhen ? `${calendarWhen.label} · ${calendarWhen.time}` : taskDue?.label}</span>
           </button></li>;
         })}</ol>
@@ -253,7 +271,9 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
             <p>Segmentação · {SEGMENT_LABEL[selected.email.audience.segment]}</p>
             <EmailPreview load={async () => selected.email.preview} deps={[selected.key]} deviceMode={preview} />
           </section>
-        ) : <TaskPreview task={selected.task} mode={preview} />)
+        ) : selected.kind === "redacao" ? <article className={`approvalDevice is-${preview}`}><header><small>Redação · Versão {selected.review.version}</small><strong>{selected.review.snapshot.title}</strong></header>
+          <iframe title="Versão submetida da Redação" sandbox="" srcDoc={selected.review.snapshot.content_html} style={{ width: "100%", minHeight: 400, border: 0 }} /></article>
+          : <TaskPreview task={selected.task} mode={preview} />)
           : <div className="approvalPreviewEmpty"><p>Selecione um conteúdo pendente para revisar.</p></div>}
       </main>
 
@@ -263,7 +283,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
           {selected.kind === "calendar" && selected.item.review_note ? <div className="approvalLastNote"><small>Último pedido de ajuste</small><p>{selected.item.review_note}</p></div> : null}
           <label><span>Observação da decisão</span><textarea rows={5} maxLength={1000} value={note} onChange={(event) => { setNote(event.target.value); setError(null); }} placeholder="Registre sua orientação para este conteúdo" /></label>
           {selected.kind === "calendar" ? <PostComments key={selected.item.id} itemId={selected.item.id} clientMode={!isAgency} /> : null}
-          {(isAgency || selected.kind === "task") && history.length ? <details className="approvalHistory"><summary>Histórico ({history.length})</summary><ol>{[...history].reverse().map((event) => <li key={event.id}><b>{event.actor_name || (event.actor_side === "cliente" ? "Cliente" : "Equipe Mugô")}</b> {event.action}<small>{new Date(event.created_at).toLocaleString("pt-BR")}</small>{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol></details> : null}
+          {(isAgency || selected.kind === "task" || selected.kind === "redacao") && history.length ? <details className="approvalHistory"><summary>Histórico ({history.length})</summary><ol>{[...history].reverse().map((event) => <li key={event.id}><b>{event.actor_name || (event.actor_side === "cliente" ? "Cliente" : "Equipe Mugô")}</b> {event.action}<small>{new Date(event.created_at).toLocaleString("pt-BR")}</small>{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol></details> : null}
         </> : <p className="approvalQueueEmpty">As notas da peça selecionada aparecem aqui.</p>}
       </aside>
     </div>

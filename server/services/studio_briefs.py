@@ -359,10 +359,7 @@ async def send_to(client_id: str, brief_id: str, destination: str, *, user_id: s
             await save_settings(client_id, {**settings, "keywords": keywords}, user_id=user_id)
             result = {"status": "feito", "detail": f"Monitorando também: {', '.join(terms)}.", "ref": {"terms": terms}}
         elif destination == "redacao":
-            from .studio_documents import create_document
-            doc = await create_document(client_id, {"title": f"Briefing: {b.get('title') or 'pedido'}", "kind": "livre",
-                                                    "content_html": _doc_html(row)}, user_id=user_id)
-            result = {"status": "feito", "detail": "Documento criado na Redação com o briefing.", "ref": {"document_id": doc.get("id")}}
+            raise StudioError("BRIEF_TASK_REQUIRED", "Escolha uma função em Encaminhamento para vincular a tarefa à Redação.")
         else:
             from . import creators
             kind = b.get("creators_type") or "influencer"
@@ -435,3 +432,32 @@ async def create_person_task(client_id: str, brief_id: str, *, role: str, user_i
     })
     saved_row = saved[0] if isinstance(saved, list) and saved else saved if isinstance(saved, dict) else row
     return {**saved_row, "status": "distribuido"}
+
+
+async def forward_redacao(client_id: str, brief_id: str, *, role: str, user_id: str,
+                           assignee_user_id: Optional[str], assignee_name: Optional[str],
+                           due_date: Optional[str], note: Optional[str]) -> Dict[str, Any]:
+    """Retoma a tarefa idempotente; documento e vínculo são criados na mesma transação."""
+    from .ig_supabase import sb_rpc
+    from .studio_briefing_send import ROLES
+    from .studio_documents import html_to_text
+    if role not in ROLES:
+        raise StudioError("ROLE_INVALID", "Escolha a função.")
+    brief = await create_person_task(client_id, brief_id, role=role, user_id=user_id,
+                                     assignee_user_id=assignee_user_id, assignee_name=assignee_name,
+                                     due_date=due_date, note=note)
+    who = (assignee_name or "").strip()[:80] or ROLES[role]
+    origin_key = f"brief:{brief_id}:role:{role}:assignee:{assignee_user_id or who.casefold()}"
+    tasks = await sb_select("studio_tasks", select="id", limit=1,
+                            filters={"client_id": f"eq.{client_id}", "origin_key": f"eq.{origin_key}"})
+    if not tasks:
+        raise StudioError("TASK_NOT_FOUND", "Não foi possível confirmar a tarefa. Tente novamente.")
+    content = _doc_html(brief)
+    result = await sb_rpc("forward_brief_redacao_document", {
+        "p_client_id": client_id, "p_brief_id": brief_id, "p_task_id": str(tasks[0]["id"]),
+        "p_actor_id": user_id, "p_title": f"Briefing: {(brief.get('brief') or {}).get('title') or 'pedido'}"[:200],
+        "p_content_html": content, "p_content_text": html_to_text(content),
+    })
+    if not isinstance(result, dict) or not result.get("document_id") or not result.get("brief"):
+        raise StudioError("WORK_LINK_FAILED", "Não foi possível confirmar o vínculo. Tente novamente.")
+    return result

@@ -49,6 +49,25 @@ export const createDocumentFromTask = (taskId: string, input: { mode: "ia" | "br
 export const linkTaskWork = (taskId: string, input: { module: WorkModule; record_id: string; deliverable?: string }) =>
   http<{ ok: true }>(base(`/tasks/${encodeURIComponent(taskId)}/links`), json("POST", input));
 
+export type TaskRequirement = { id: string; title: string; approval_required: boolean; completed_at: string | null };
+export const listTaskRequirements = (taskId: string) =>
+  http<{ requirements: TaskRequirement[] }>(base(`/tasks/${encodeURIComponent(taskId)}/deliverables`));
+export const assignTaskDeliverable = (taskId: string, input: { requirement_id: string; link_id: string; title: string; approval_required: boolean; content_role: "final" | "intermediate" }) =>
+  http<{ requirement: TaskRequirement }>(base(`/tasks/${encodeURIComponent(taskId)}/deliverables`), json("POST", input));
+export const setTaskRequirementCompletion = (taskId: string, requirementId: string, completed: boolean) =>
+  http<{ requirement: TaskRequirement }>(base(`/tasks/${encodeURIComponent(taskId)}/deliverables/${encodeURIComponent(requirementId)}/completion`), json("POST", { completed }));
+export type RedacaoReviewTarget = { task_id: string; task_title: string; link_id: string; requirement_id: string; requirement_title: string; content_role: "final" | "intermediate" };
+export const listRedacaoReviewTargets = (documentId: string) =>
+  http<{ targets: RedacaoReviewTarget[] }>(base(`/redacao/${encodeURIComponent(documentId)}/review-targets`));
+export const submitRedacaoReview = (taskId: string, input: { requirement_id: string; link_id: string; document_id: string; version_id: string; document_updated_at: string }) =>
+  http<{ version: { id: string; version: number } }>(base(`/tasks/${encodeURIComponent(taskId)}/redacao-review`), json("POST", input));
+export type RedacaoReview = { id: string; task_id: string; task_title: string; version: number;
+  snapshot: { title: string; content_html: string; content_text: string; document_id: string };
+  history: Array<{ id: string; version: number; status: string; submitted_by: string; submitted_at: string; decided_by: string | null; decided_at: string | null; decision_comment: string | null }> };
+export const listRedacaoReviews = () => http<{ reviews: RedacaoReview[] }>(base("/redacao/reviews"));
+export const decideRedacaoReview = (taskId: string, versionId: string, decision: "approved" | "changes_requested", comment: string) =>
+  http<{ version: RedacaoReview }>(base(`/tasks/${encodeURIComponent(taskId)}/redacao-review/${encodeURIComponent(versionId)}/decision`), json("POST", { decision, comment }));
+
 /** Texto da tarefa para orientar a IA (quando a tarefa não veio de um briefing cadastrado). */
 export function taskDirection(ctx: TaskContext, deliverable: string): string {
   const c = ctx.context;

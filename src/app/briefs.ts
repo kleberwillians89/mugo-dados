@@ -42,3 +42,6 @@ export function sendBrief(id: string, destination: BriefDestination) {
 export function briefTask(id: string, input: { role: BriefingRole; assignee_user_id?: string | null; assignee_name?: string | null; due_date?: string | null; note?: string | null }) {
   return http<{ brief: Brief }>(one(id, "/tasks"), { method: "POST", body: JSON.stringify(input) });
 }
+export function forwardBriefToRedacao(id: string, input: { role: BriefingRole; assignee_user_id?: string | null; assignee_name?: string | null; due_date?: string | null; note?: string | null }) {
+  return http<{ brief: Brief; document_id: string; task_id: string }>(one(id, "/forward/redacao"), { method: "POST", body: JSON.stringify(input) });
+}

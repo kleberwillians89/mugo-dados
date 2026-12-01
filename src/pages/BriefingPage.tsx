@@ -3,7 +3,7 @@ import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import { listAssignees, type Person } from "../app/crm";
 import { getPathForRoute, type AppRoute } from "../app/routes";
 import { BRIEFING_ROLES, type BriefingRole } from "../app/studio";
-import { approveBrief, briefTask, createBrief, listBriefs, regenerateBrief, sendBrief, updateBrief,
+import { approveBrief, briefTask, createBrief, forwardBriefToRedacao, listBriefs, regenerateBrief, sendBrief, updateBrief,
   type Brief, type BriefDestination, type BriefPatch } from "../app/briefs";
 import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
@@ -213,6 +213,13 @@ function Forwarding({ brief, people, busy, disabled, run, onChange }: { brief: B
     let latest: Brief | null = null;
     let failed: string | null = null;
     const ok = await run("fwd", async () => {
+      if (dest === "redacao") {
+        if (!role) { failed = "Escolha a função responsável para vincular a tarefa à Redação."; return true; }
+        latest = (await forwardBriefToRedacao(brief.id, { role, assignee_user_id: person?.user_id || null,
+          assignee_name: person?.name || null, due_date: due || null, note: note.trim() || null })).brief;
+        steps.push("Redação", `tarefa de ${person?.name || BRIEFING_ROLES[role]}`);
+        return true;
+      }
       if (dest) {
         const sent = (await sendBrief(brief.id, dest)).brief;
         latest = sent;
@@ -266,9 +273,10 @@ function Forwarding({ brief, people, busy, disabled, run, onChange }: { brief: B
         return <li key={d.key} className={sent.status === "feito" ? "is-done" : ""}>
           <div><b>{d.label}</b><small>{sent.detail}</small>
             {sent.status === "feito" ? <a href={getPathForRoute(d.route)}>Abrir {d.label} →</a> : null}</div>
-          {sent.status === "falhou" ? <button type="button" className="ds-button" disabled={disabled}
+          {sent.status === "falhou" && d.key !== "redacao" ? <button type="button" className="ds-button" disabled={disabled}
             onClick={async () => { const r = await run(`d:${d.key}`, () => sendBrief(brief.id, d.key), "Não foi possível enviar."); if (r) onChange(r.brief); }}>
             {busy === `d:${d.key}` ? "Enviando…" : "Tentar de novo"}</button> : null}
+          {sent.status === "falhou" && d.key === "redacao" ? <small>Para tentar novamente, escolha Redação e a função em Encaminhamento.</small> : null}
         </li>;
       })}
       {tasks.map((t) => <li key={t.task_id} className="is-done"><div><b>{BRIEFING_ROLES[t.role] || t.role}</b><small className="studioOk">✓ Tarefa de {t.name}</small></div></li>)}

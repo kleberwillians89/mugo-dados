@@ -46,6 +46,16 @@ async def _linked(client_id: str, task_id: str, module: str, deliverable: str) -
     return [r for r in rows if not deliverable or str(r.get("deliverable") or "") == deliverable]
 
 
+async def _confirm_production_start(client_id: str, ctx: Dict[str, Any], scope: Dict[str, Any], user_id: str) -> None:
+    """Só o clique explícito de iniciar/retomar muda tarefas pendentes ou em ajuste."""
+    if ctx["task"].get("status") not in ("pending", "changes"):
+        return
+    from .studio_tasks import transition_task
+    await transition_task(client_id, ctx["task"]["id"], "in_progress", user_id=user_id,
+                          actor_name="Redação", is_agency=bool(scope.get("team")),
+                          client_view=bool(scope.get("client_view")), only_user=scope.get("only_user"))
+
+
 async def document_from_task(client_id: str, task_id: str, scope: Dict[str, Any], *, user_id: str, mode: str = "ia",
                              deliverable: str = "", new_version: bool = False) -> Dict[str, Any]:
     from .studio_documents import ai_write, create_document, get_document, update_document
@@ -60,6 +70,7 @@ async def document_from_task(client_id: str, task_id: str, scope: Dict[str, Any]
             except StudioError:
                 continue
             if doc.get("status") != "arquivado":
+                await _confirm_production_start(client_id, ctx, scope, user_id)
                 return {"created": None, "existing": [{"id": doc["id"], "title": doc.get("title"), "deliverable": link.get("deliverable")}]}
     version = None
     if new_version:
@@ -76,6 +87,7 @@ async def document_from_task(client_id: str, task_id: str, scope: Dict[str, Any]
                 doc = await get_document(client_id, str(link["record_id"]))
             except StudioError:
                 continue
+            await _confirm_production_start(client_id, ctx, scope, user_id)
             return {"created": None, "existing": [{"id": doc["id"], "title": doc.get("title"), "deliverable": link.get("deliverable")}]}
     if not claim.get("acquired"):
         raise StudioError("WORK_IN_PROGRESS", "Este documento já está sendo criado. Aguarde e atualize a tela.")
@@ -94,6 +106,7 @@ async def document_from_task(client_id: str, task_id: str, scope: Dict[str, Any]
         await fail_work(claim)
         raise
     await complete_work(claim, str(doc["id"]))
+    await _confirm_production_start(client_id, ctx, scope, user_id)
     return {"created": {"id": doc["id"], "title": doc.get("title"), "kind": doc.get("kind")}, "existing": []}
 
 

@@ -136,7 +136,19 @@ async def list_tasks(client_id: str, *, status: Optional[str] = None, limit: int
         return {"available": False, "reason": "migration_pending"}
     if not status:  # só a lista de abertas: tarefa de post já aprovado sai de Ajustes na hora
         rows = await reconcile_calendar_tasks(client_id, rows)
-    return {"available": True, "tasks": [task_view(r, client_view=client_view) for r in rows]}
+    tasks = [task_view(r, client_view=client_view) for r in rows]
+    if tasks:
+        try:
+            progress = await sb_rpc("studio_task_requirement_progress", {
+                "p_client_id": client_id, "p_task_ids": [t["id"] for t in tasks],
+            })
+            by_task = {str(p["task_id"]): {"total": int(p["total"]), "completed": int(p["completed"])} for p in progress or []}
+            for task in tasks:
+                if task["id"] in by_task:
+                    task["deliverable_progress"] = by_task[task["id"]]
+        except Exception as exc:  # rollout anterior à migration: nunca inventar contagem
+            print(f"[studio_tasks] deliverable_progress_unavailable error_type={type(exc).__name__}")
+    return {"available": True, "tasks": tasks}
 
 
 async def change_notes(client_id: str, task_ids: List[str], *, client_view: bool) -> Dict[str, str]:
@@ -342,24 +354,23 @@ async def transition_task(client_id: str, task_id: str, target: str, *, user_id:
     source = str(task.get("status") or "")
     if target not in MANUAL_TRANSITIONS.get(source, ()):
         raise StudioError("STAGE_INVALID", "Esta movimentação não é permitida para a etapa atual.")
-    now = datetime.now(timezone.utc).isoformat()
-    patch: Dict[str, Any] = {"status": target, "updated_at": now, "completed_at": None}
-    if target == "completed":
-        patch["completed_at"] = now
-        patch["approved_at"] = None  # conclusão operacional não é uma aprovação
-    kind = "cancelado" if target == "cancelled" else "reaberto" if source in ("completed", "cancelled") else "movido_manual"
-    rows = await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{task_id}",
-                                           "status": f"eq.{source}"}, patch=patch)
-    if not rows:
-        raise StudioError("STAGE_INVALID", "Alguém mexeu nesta tarefa agora (atualize a tela).")
-    await sb_insert(EVENTS, {
-        "client_id": client_id, "task_id": task_id, "kind": kind,
-        "internal": not client_view,
-        "comment": f"{source} → {target}", "actor_id": user_id,
-        "actor_name": actor_name[:120], "actor_side": "mugo" if is_agency or only_user else "cliente",
-        "created_at": now,
-    })
-    return task_view(rows[0], client_view=client_view)
+    try:
+        row = await sb_rpc("transition_studio_task", {
+            "p_client_id": client_id, "p_task_id": task_id, "p_expected_status": source,
+            "p_target": target, "p_actor_id": user_id or None, "p_actor_name": actor_name[:120],
+            "p_actor_side": "mugo" if is_agency or only_user else "cliente", "p_internal": not client_view,
+        })
+    except Exception as exc:
+        if "REVIEW_PENDING" in str(exc):
+            raise StudioError("REVIEW_PENDING", "Decida as versões pendentes antes de avançar a tarefa.") from None
+        if "TASK_DELIVERABLES_INCOMPLETE" in str(exc):
+            raise StudioError("TASK_DELIVERABLES_INCOMPLETE", "Conclua os entregáveis obrigatórios e suas aprovações antes de concluir a tarefa.") from None
+        if "STAGE_INVALID" in str(exc):
+            raise StudioError("STAGE_INVALID", "Alguém mexeu nesta tarefa agora (atualize a tela).") from None
+        raise
+    if not isinstance(row, dict) or not row.get("id"):
+        raise StudioError("TASK_SAVE_FAILED")
+    return task_view(row, client_view=client_view)
 
 
 async def delete_task(client_id: str, task_id: str, *, user_id: str, actor_name: str,
@@ -419,6 +430,10 @@ async def approval_action(client_id: str, task_id: str, action: str, *, comment:
             "p_internal": bool(internal),
         })
     except Exception as exc:
+        if "REVIEW_PENDING" in str(exc):
+            raise StudioError("REVIEW_PENDING", "Decida as versões pendentes antes de avançar a tarefa.") from None
+        if "TASK_DELIVERABLES_INCOMPLETE" in str(exc):
+            raise StudioError("TASK_DELIVERABLES_INCOMPLETE", "Conclua os entregáveis obrigatórios e suas aprovações antes de concluir a tarefa.") from None
         if "STAGE_INVALID" in str(exc):
             raise StudioError("STAGE_INVALID", "Alguém mexeu nesta tarefa agora (atualize a tela).") from None
         raise

@@ -24,6 +24,18 @@ class PureTests(unittest.TestCase):
 
 
 class DocumentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_start_only_moves_pending_or_changes(self):
+        for status in ("pending", "changes", "internal_review", "client_review", "completed"):
+            transition = AsyncMock()
+            ctx = {"task": {"id": "t1", "status": status}}
+            with patch("services.studio_tasks.transition_task", transition):
+                await rft._confirm_production_start("ruah", ctx, {"team": True}, "u1")
+            if status in ("pending", "changes"):
+                transition.assert_awaited_once()
+                self.assertEqual(transition.await_args.args[:3], ("ruah", "t1", "in_progress"))
+            else:
+                transition.assert_not_awaited()
+
     async def test_ai_writes_from_brief_and_links_to_task(self):
         create = AsyncMock(return_value={"id": "d1", "title": "Black Ruah · Legenda do Reels", "kind": "legenda"})
         update = AsyncMock(return_value={"id": "d1", "title": "Black Ruah · Legenda do Reels", "kind": "legenda"})
@@ -55,6 +67,20 @@ class DocumentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(out["created"])
         self.assertEqual(out["existing"][0]["id"], "d9")
         create.assert_not_awaited()
+
+    async def test_start_failure_is_reported_after_link_so_retry_can_resume(self):
+        claim = {"acquired": True, "link_status": "pending"}
+        doc = {"id": "d1", "title": "Texto", "kind": "livre"}
+        with patch.object(rft, "task_context", AsyncMock(return_value=CTX)), \
+             patch.object(rft, "_safe_linked", AsyncMock(return_value=[])), \
+             patch.object(studio_documents, "create_document", AsyncMock(return_value=doc)), \
+             patch.object(studio_documents, "update_document", AsyncMock(return_value=doc)), \
+             patch.object(rft, "claim_work", AsyncMock(return_value=claim)), \
+             patch.object(rft, "complete_work", AsyncMock()) as complete, \
+             patch.object(rft, "_confirm_production_start", AsyncMock(side_effect=RuntimeError("transition failed"))):
+            with self.assertRaisesRegex(RuntimeError, "transition failed"):
+                await rft.document_from_task("ruah", "t1", {}, user_id="u1", mode="branco")
+        complete.assert_awaited_once_with(claim, "d1")
 
 
 class EmailTests(unittest.IsolatedAsyncioTestCase):
