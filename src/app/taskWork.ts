@@ -56,6 +56,11 @@ export const assignTaskDeliverable = (taskId: string, input: { requirement_id: s
   http<{ requirement: TaskRequirement }>(base(`/tasks/${encodeURIComponent(taskId)}/deliverables`), json("POST", input));
 export const setTaskRequirementCompletion = (taskId: string, requirementId: string, completed: boolean) =>
   http<{ requirement: TaskRequirement }>(base(`/tasks/${encodeURIComponent(taskId)}/deliverables/${encodeURIComponent(requirementId)}/completion`), json("POST", { completed }));
+export type RedacaoReviewTarget = { task_id: string; task_title: string; link_id: string; requirement_id: string; requirement_title: string; content_role: "final" | "intermediate" };
+export const listRedacaoReviewTargets = (documentId: string) =>
+  http<{ targets: RedacaoReviewTarget[] }>(base(`/redacao/${encodeURIComponent(documentId)}/review-targets`));
+export const submitRedacaoReview = (taskId: string, input: { requirement_id: string; link_id: string; document_id: string; version_id: string; document_updated_at: string }) =>
+  http<{ version: { id: string; version: number } }>(base(`/tasks/${encodeURIComponent(taskId)}/redacao-review`), json("POST", input));
 
 /** Texto da tarefa para orientar a IA (quando a tarefa não veio de um briefing cadastrado). */
 export function taskDirection(ctx: TaskContext, deliverable: string): string {

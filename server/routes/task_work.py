@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 from uuid import UUID
+from datetime import datetime
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -23,13 +24,17 @@ ERRORS = {"TASK_NOT_FOUND": 404, "MODULE_INVALID": 400, "MODE_INVALID": 400, "EM
           "AI_TENANT_LEAK": 422, "WORK_IN_PROGRESS": 409, "WORK_ALREADY_LINKED": 409,
           "WORK_LINK_FAILED": 503, "WORK_LINK_NOT_FOUND": 404, "DELIVERABLE_NOT_FOUND": 404,
           "DELIVERABLE_INVALID": 422, "DELIVERABLE_CONFLICT": 409, "DELIVERABLE_APPROVAL_REQUIRED": 409,
-          "DELIVERABLE_FINAL_CONTENT_REQUIRED": 409, "TASK_ALREADY_COMPLETED": 409}
+          "DELIVERABLE_FINAL_CONTENT_REQUIRED": 409, "TASK_ALREADY_COMPLETED": 409,
+          "DELIVERABLE_CONTENT_REQUIRED": 404, "DOCUMENT_NOT_FOUND": 404, "DOCUMENT_CHANGED": 409,
+          "REVIEW_PENDING": 409, "REVIEW_CONFLICT": 409, "STAGE_INVALID": 409}
 
 
 def _http(exc: StudioError) -> HTTPException:
     messages = {"DELIVERABLE_APPROVAL_REQUIRED": "Aprove a versão atual antes de concluir o entregável.",
                 "DELIVERABLE_FINAL_CONTENT_REQUIRED": "Associe o conteúdo final antes de concluir o entregável.",
                 "TASK_ALREADY_COMPLETED": "Reabra a tarefa antes de alterar os entregáveis.",
+                "DOCUMENT_CHANGED": "O documento mudou. Salve e tente novamente.",
+                "REVIEW_PENDING": "Este conteúdo já aguarda decisão.",
                 "DELIVERABLE_CONFLICT": "O entregável mudou. Atualize a tela e tente novamente."}
     detail = str(exc) if str(exc) != exc.code else messages.get(exc.code, "Não foi possível agora. Tente de novo.")
     return HTTPException(status_code=ERRORS.get(exc.code, 502), detail=detail)
@@ -117,6 +122,74 @@ class DeliverableAssignment(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     approval_required: bool = False
     content_role: Literal["final", "intermediate"]
+
+
+class RedacaoReviewSubmission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    requirement_id: UUID
+    link_id: UUID
+    document_id: UUID
+    version_id: UUID
+    document_updated_at: datetime
+
+
+@router.get("/redacao/{document_id}/review-targets")
+async def redacao_review_targets(client_id: str, document_id: UUID, authorization: Optional[str] = Header(None)):
+    from routes.content_ops import SOCIAL_MEDIA
+    from services.ig_supabase import sb_select
+    cid, scope = await _scope(client_id, authorization)
+    await require_client_role(cid, authorization, allowed_roles=SOCIAL_MEDIA)
+    if not scope.get("team") and not scope.get("only_user"):
+        raise HTTPException(status_code=403, detail="Você não pode enviar tarefas para aprovação interna.")
+    links = await sb_select("task_work_links", select="id,task_id", filters={"client_id": f"eq.{cid}",
+        "module": "eq.redacao", "record_id": f"eq.{document_id}", "link_status": "eq.linked"}, limit=100)
+    targets = []
+    for link in links:
+        try:
+            task = await task_context.authorized_task(cid, str(link["task_id"]), scope)
+        except StudioError as exc:
+            if exc.code == "TASK_NOT_FOUND":
+                continue
+            raise _http(exc) from None
+        contents = await sb_select("studio_task_deliverable_content", select="requirement_id,content_role", filters={
+            "client_id": f"eq.{cid}", "task_id": f"eq.{link['task_id']}", "link_id": f"eq.{link['id']}"}, limit=100)
+        for content in contents:
+            requirements = await sb_select("studio_task_deliverable_requirements", select="id,title", filters={
+                "client_id": f"eq.{cid}", "task_id": f"eq.{link['task_id']}", "id": f"eq.{content['requirement_id']}"}, limit=1)
+            if requirements:
+                targets.append({"task_id": str(link["task_id"]), "task_title": task.get("title") or "Tarefa",
+                    "link_id": str(link["id"]), "requirement_id": str(requirements[0]["id"]),
+                    "requirement_title": requirements[0]["title"], "content_role": content["content_role"]})
+    return {"targets": targets}
+
+
+@router.post("/tasks/{task_id}/redacao-review")
+async def submit_redacao_review(client_id: str, task_id: UUID, body: RedacaoReviewSubmission,
+                                authorization: Optional[str] = Header(None)):
+    from routes.content_ops import SOCIAL_MEDIA
+    from services.ig_supabase import sb_rpc
+    cid, scope = await _scope(client_id, authorization)
+    await require_client_role(cid, authorization, allowed_roles=SOCIAL_MEDIA)
+    if not scope.get("team") and not scope.get("only_user"):
+        raise HTTPException(status_code=403, detail="Você não pode enviar esta tarefa para aprovação interna.")
+    uid = await require_user_id(authorization)
+    try:
+        await task_context.authorized_task(cid, str(task_id), scope)
+        row = await sb_rpc("submit_redacao_deliverable_review", {
+            "p_client_id": cid, "p_task_id": str(task_id), "p_requirement_id": str(body.requirement_id),
+            "p_link_id": str(body.link_id), "p_document_id": str(body.document_id), "p_version_id": str(body.version_id),
+            "p_expected_updated_at": body.document_updated_at.isoformat(), "p_actor_id": uid, "p_actor_name": "Redação",
+        })
+        if not isinstance(row, dict) or not row.get("id"):
+            raise StudioError("WORK_LINK_FAILED")
+        return {"version": row}
+    except StudioError as exc:
+        raise _http(exc) from None
+    except Exception as exc:
+        for code in ("TASK_NOT_FOUND", "DELIVERABLE_CONTENT_REQUIRED", "DOCUMENT_NOT_FOUND", "DOCUMENT_CHANGED", "REVIEW_PENDING", "REVIEW_CONFLICT", "STAGE_INVALID"):
+            if code in str(exc):
+                raise _http(StudioError(code)) from None
+        raise
 
 
 @router.get("/tasks/{task_id}/deliverables")
