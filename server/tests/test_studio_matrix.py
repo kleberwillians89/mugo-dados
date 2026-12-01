@@ -534,12 +534,19 @@ class ExportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((out["created"], out["already"], out["calendar_item_ids"]), (0, 2, ["i1", "i2"]))
 
     async def test_retry_repairs_link_for_already_exported_opportunity(self):
-        link = AsyncMock()
+        link = AsyncMock(return_value=True)
         with patch.object(mx, "_link_exported_calendar", link):
             out, create, _ = await self.run_export(self.matrix(self.opp("a", status="exportada", calendar_item_id="i1")), ids=["a"])
         create.assert_not_awaited()
         self.assertEqual(out["already"], 1)
+        self.assertEqual(out["pending_links"], [])
         link.assert_awaited_once_with("ruah", "m1", "i1", "a", "Pauta a", "u1")
+
+    async def test_failed_link_is_reported_without_duplicate_calendar_item(self):
+        with patch.object(mx, "_link_exported_calendar", AsyncMock(return_value=False)):
+            out, create, _ = await self.run_export(self.matrix(self.opp("a", status="exportada", calendar_item_id="i1")), ids=["a"])
+        create.assert_not_awaited()
+        self.assertEqual(out["pending_links"], ["a"])
 
     async def test_race_on_unique_index_reuses_existing_item(self):
         conflict = httpx.HTTPStatusError("409", request=httpx.Request("POST", "http://x"), response=httpx.Response(409))

@@ -232,6 +232,10 @@ export default function ContentMatrix({ canManage, canApprove = false, onOpenCal
     const r = await run(key, () => matrixToCalendar(matrix.id, ids), "Não foi possível enviar ao Calendário.");
     if (r) {
       setMatrix(r.matrix);
+      if (r.pending_links?.length) {
+        setError("A pauta está no Calendário, mas o vínculo com a tarefa não foi confirmado. Use ‘Revisar vínculo’ na pauta para tentar novamente.");
+        return;
+      }
       setNotice(r.created
         ? `${r.created} conteúdo(s) no Calendário como rascunho${r.already ? ` (${r.already} já estavam lá)` : ""}. Abra o post no Calendário para anexar a arte e mandar para aprovação.`
         : "Esses conteúdos já estavam no Calendário.");
@@ -460,7 +464,7 @@ function OpportunityCard({ op, weekStart, busy, canManage, onEdit, onStatus, onT
       : canManage && op.status !== "exportada" && op.status !== "descartada"
         ? <button type="button" className="matrixCreate" disabled={Boolean(busy)} onClick={onCreate}>{busy === `c:${op.id}` ? "Criando…" : <><Sparkles className="uiGlyph" size={14} aria-hidden="true" /> Criar conteúdo</>}</button> : null}
     <footer>
-      {locked ? <span className="studioChip is-on">✓ No Calendário</span> : canManage ? <>
+      {locked ? <><span className="studioChip is-on">✓ No Calendário</span>{canManage ? <button type="button" className="studioLink" disabled={Boolean(busy)} onClick={onExport}>Revisar vínculo</button> : null}</> : canManage ? <>
         <label className="studioCheck"><input type="checkbox" checked={op.status === "selecionada"} disabled={Boolean(busy)}
           onChange={(e) => onStatus(e.target.checked ? "selecionada" : "sugerida")} />Selecionar</label>
         {op.status === "descartada"
