@@ -1,0 +1,22 @@
+# Reservas de migrations do Mugoverso
+
+| Número lógico | Versão Supabase | Escopo | Branch ou PR | Dependências | Estado |
+|---|---|---|---|---|---|
+| 000167 | 20270131000000 | Landing Pages | main, #622 | `lead_capture_sources` | SQL executado manualmente, ledger pendente |
+| 000173–000178 | 20270201000100–20270201000600 | Briefing, Kanban e Redação | #611 | Cadeia 000168–000172 e ordem interna da #611 | Exclusivo da #611 |
+| 000179 | 20270201000700 | Agendamento direto TikTok | main, #622 | `studio_calendar_items` | SQL executado manualmente, ledger pendente |
+| 000180–000189 | A atribuir por arquivo | LinkedIn e Pinterest | A atribuir | Declarar na reserva individual | Faixa preferencial |
+| 000190 em diante | A atribuir por arquivo | Próximas funcionalidades | A atribuir | Declarar na reserva individual | Faixa planejada |
+
+## Coordenação entre Claude e Codex
+
+1. Antes do SQL, atualizar a referência da main e conferir este registro, as PRs abertas e o ledger do ambiente alvo. Registrar uma linha por arquivo com número lógico, prefixo de 14 dígitos, nome, branch ou PR, responsável, dependências e status. Um responsável integra as reservas em sequência para evitar alocações simultâneas.
+2. Desenvolver em branches paralelas. Integrar na ordem lógica e respeitar as dependências SQL. O contrato aceita apenas a ausência integral do bloco da #611 como exceção nessa faixa. Se houver lacuna em 000180–000189, atribuir o próximo número contíguo antes de integrar novas migrations, ou aprovar uma mudança explícita no contrato antes de pular a faixa.
+3. Antes do merge, testar o resultado combinado com a main e verificar separadamente a unicidade do prefixo Supabase e do número lógico para os novos arquivos. Preservar as exceções históricas e as versões publicadas. Registrar os testes de bootstrap e de atualização incremental quando houver mudanças de schema.
+4. Antes de aplicar, comparar arquivos, dependências, schema e ledger. Validar em staging e revisar o dry-run do lote exato. Versões aplicadas ficam congeladas.
+
+## Reconciliação de Landing Pages e TikTok
+
+A auditoria de 1º de dezembro de 2026 confirmou os objetos, constraints e RLS esperados. As versões 20270131000000 e 20270201000700 estavam ausentes do ledger. A função `increment_capture_landing_metric(uuid,text)` tinha grants diretos de EXECUTE a `anon` e `authenticated`. A tabela `capture_landing_daily` concedia a `service_role` privilégios adicionais a SELECT, INSERT e UPDATE.
+
+Confirmar e corrigir os privilégios intencionais em uma intervenção aprovada. Repetir a leitura de schema, constraints, RLS, privilégios e ledger. Quando o estado estiver validado, registrar apenas as duas versões como aplicadas com `supabase migration repair --status applied`. Conferir o ledger e o dry-run. Não reaplicar os SQLs manuais nem rodar db push sem revisar o lote.
