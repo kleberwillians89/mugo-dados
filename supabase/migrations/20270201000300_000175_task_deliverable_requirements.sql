@@ -93,8 +93,8 @@ begin
     end if;
     if tg_op = 'INSERT' and not exists (select 1 from public.studio_task_deliverable_content c
       where c.client_id = new.client_id and c.task_id = new.task_id and c.requirement_id = new.requirement_id
-        and c.link_id = new.link_id and c.content_role = 'final') then
-      raise exception 'DELIVERABLE_FINAL_CONTENT_REQUIRED';
+        and c.link_id = new.link_id) then
+      raise exception 'DELIVERABLE_CONTENT_REQUIRED';
     end if;
   end if;
   select status into v_status from public.studio_tasks where client_id = v_client and id = v_task for update;
@@ -119,6 +119,7 @@ begin
       r.completed_at is null or (r.approval_required and coalesce((
         select v.status = 'approved' and v.id = r.completed_version_id from public.studio_task_deliverable_versions v
         where v.client_id = r.client_id and v.task_id = r.task_id and v.requirement_id = r.id
+          and exists (select 1 from public.studio_task_deliverable_content c where c.requirement_id = r.id and c.link_id = v.link_id and c.content_role = 'final')
         order by v.version desc limit 1
       ), false) = false)
     )
@@ -137,6 +138,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
     not r.approval_required or coalesce((select v.status = 'approved' and v.id = r.completed_version_id
       from public.studio_task_deliverable_versions v
       where v.client_id = r.client_id and v.task_id = r.task_id and v.requirement_id = r.id
+        and exists (select 1 from public.studio_task_deliverable_content c where c.requirement_id = r.id and c.link_id = v.link_id and c.content_role = 'final')
       order by v.version desc limit 1), false)))
   from public.studio_task_deliverable_requirements r
   where r.client_id = p_client_id and r.task_id = any(p_task_ids)

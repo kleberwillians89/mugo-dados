@@ -52,6 +52,8 @@ begin
   if p_completed and v_requirement.approval_required then
     select * into v_version from public.studio_task_deliverable_versions
       where client_id = p_client_id and task_id = p_task_id and requirement_id = p_requirement_id
+        and exists (select 1 from public.studio_task_deliverable_content c
+          where c.requirement_id = p_requirement_id and c.link_id = studio_task_deliverable_versions.link_id and c.content_role = 'final')
       order by version desc limit 1;
     if not found or v_version.status <> 'approved' then raise exception 'DELIVERABLE_APPROVAL_REQUIRED'; end if;
   end if;
