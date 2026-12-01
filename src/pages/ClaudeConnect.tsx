@@ -4,11 +4,11 @@ import { http, setApiAccessToken } from "../app/api";
 import { supabase } from "../app/supabase";
 import Login from "./Login";
 
-const NOTICE = "O Claude só lê dados agregados das empresas que você já acessa. Nenhum dado pessoal de comprador é compartilhado.";
+const NOTICE = "O conector lê apenas dados agregados das empresas que você já acessa. Nenhum dado pessoal de comprador é compartilhado.";
 type Connection = { id: string; name: string; created_at: string; last_used_at: string | null };
 type Overview = { url: string; application?: string; companies: { id: string; name: string }[]; connections: Connection[] };
 
-export function ClaudeConnectContent({ consent = false }: { consent?: boolean }) {
+export function ClaudeConnectContent({ consent = false, provider = "Claude" }: { consent?: boolean; provider?: "Claude" | "ChatGPT" }) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,7 +55,7 @@ export function ClaudeConnectContent({ consent = false }: { consent?: boolean })
 
   return <main className="ds-page" style={{ maxWidth: 800, margin: "0 auto", padding: "clamp(16px, 4vw, 40px)", overflowWrap: "anywhere" }}>
     <a className="ds-button" href="/">Voltar ao Mugoverso</a>
-    <h1>{consent ? "Autorizar leitura pelo Claude" : "Conectar ao Claude"}</h1>
+    <h1>{consent ? "Autorizar acesso de leitura" : `Conectar ao ${provider}`}</h1>
     <p>{NOTICE}</p>
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p role="status">Carregando conexão segura...</p>}
@@ -72,7 +72,11 @@ export function ClaudeConnectContent({ consent = false }: { consent?: boolean })
       </> : <>
         <h2>URL do conector</h2><p><code>{data.url}</code></p>
         <button className="ds-button" onClick={() => void navigator.clipboard.writeText(data.url).then(() => setCopied(true)).catch(() => setError("Copie a URL exibida acima manualmente."))}>{copied ? "URL copiada" : "Copiar URL"}</button>
-        <ol><li>No Claude, abra Configurações → Conectores.</li><li>Adicione um conector personalizado com a URL acima.</li><li>Entre com sua conto Mugoverso e revise a autorização.</li></ol>
+        <ol>
+          <li>{provider === "ChatGPT" ? "No ChatGPT, abra Configurações → Apps e ative o modo desenvolvedor, se disponível." : "No Claude, abra Configurações → Conectores."}</li>
+          <li>Adicione um conector personalizado com a URL acima.</li>
+          <li>Entre com sua conta Mugoverso e revise a autorização.</li>
+        </ol>
         <h2>Conexões ativas</h2>
         {data.connections.length ? <ul>{data.connections.map((connection) => <li key={connection.id} style={{ marginBottom: 16 }}>
           <strong>{connection.name}</strong><p>Criada em {new Date(connection.created_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}. Último uso: {connection.last_used_at ? new Date(connection.last_used_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "ainda não utilizada"}.</p>
@@ -98,5 +102,5 @@ export default function ClaudeConnect() {
   }, []);
   if (checking) return <p role="status">Verificando acesso...</p>;
   if (!session) return <Login initialError={error || undefined} onPasswordLoginSuccess={(next) => { setApiAccessToken(next?.access_token); setSession(next); }} />;
-  return <ClaudeConnectContent key={session.user.id} consent={window.location.pathname === "/conectar-claude/autorizar"} />;
+  return <ClaudeConnectContent key={session.user.id} consent={window.location.pathname === "/conectar-claude/autorizar"} provider={window.location.pathname === "/conectar-chatgpt" ? "ChatGPT" : "Claude"} />;
 }

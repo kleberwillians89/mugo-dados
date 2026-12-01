@@ -90,6 +90,7 @@ export default function UserMenu({ name, email, roleLabel, onLogout }: Props) {
             Sair
           </button>
           <a href="/conectar-claude" role="menuitem" className="userMenuItem">Conectar ao Claude</a>
+          <a href="/conectar-chatgpt" role="menuitem" className="userMenuItem">Conectar ao ChatGPT</a>
         </div>
       ) : null}
     </div>

@@ -1230,7 +1230,7 @@ function PrivateApp() {
 }
 
 export default function App() {
-  if (["/conectar-claude", "/conectar-claude/autorizar"].includes(window.location.pathname)) {
+  if (["/conectar-claude", "/conectar-claude/autorizar", "/conectar-chatgpt"].includes(window.location.pathname)) {
     return <Suspense fallback={<AppLoading />}><ClaudeConnect /></Suspense>;
   }
   const approvalToken = approvalTokenFromPath(window.location.pathname);
