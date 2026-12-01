@@ -102,6 +102,9 @@ async def public_settings(client_id: str) -> Dict[str, Any]:
 
 
 async def resolve(client_id: str | None, requested_model: str | None = None) -> AiRuntime:
+    from .platform_ai import disabled_error, enabled as platform_ai_enabled
+    if not await platform_ai_enabled():
+        raise disabled_error()
     cid = str(client_id or "").strip()
     if not cid:
         try:

@@ -1,4 +1,5 @@
 import os
+import json
 import logging
 import sys
 import time
@@ -87,6 +88,7 @@ from routes.ruah_public_capture import router as ruah_public_capture_router
 from routes.roove_first_access import router as roove_first_access_router
 from routes.content_ops import router as content_ops_router
 from routes.ai_settings import router as ai_settings_router
+from routes.platform_ai import router as platform_ai_router
 
 from services.ai_summary import ai_summary
 from services.ads_sync import sync_ads_for_client_period
@@ -103,6 +105,7 @@ from services.stories import get_stories
 from services.runtime_cache import get_cached_or_load, invalidate_namespace
 from services.tenant import require_client_role, require_user_id, resolve_client_id
 from services.integration_errors import IntegrationError
+from services.ai_runtime import AiRuntimeError
 
 app = FastAPI(title="Mugoverso API")
 
@@ -125,6 +128,47 @@ class _RouteContextMiddleware:
 
 
 app.add_middleware(_RouteContextMiddleware)
+
+
+class _AiSwitchMiddleware:
+    """Com a IA desligada (Configurações > IA da plataforma), um erro de rota causado por isso vira a mensagem
+    clara do interruptor (409 AI_DISABLED), em vez do erro genérico de cada módulo. Respostas de sucesso
+    (telas que já seguem sem IA) passam intactas."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.inner(scope, receive, send)
+        from services.platform_ai import DISABLED_MESSAGE, REQUEST_HIT
+        holder: Dict[str, bool] = {}
+        token = REQUEST_HIT.set(holder)
+        state = {"replace": False}
+
+        async def guarded_send(message):
+            if message.get("type") == "http.response.start":
+                if holder.get("hit") and int(message.get("status") or 200) >= 400:
+                    state["replace"] = True
+                    body = json.dumps({"detail": {"code": "AI_DISABLED", "message": DISABLED_MESSAGE}}).encode()
+                    original = [(k, v) for k, v in (message.get("headers") or [])
+                                if k.lower() not in (b"content-length", b"content-type")]
+                    await send({"type": "http.response.start", "status": 409, "headers": original + [
+                        (b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+                    await send({"type": "http.response.body", "body": body, "more_body": False})
+                    return
+                return await send(message)
+            if state["replace"]:
+                return None  # corpo original descartado; o novo já foi enviado
+            return await send(message)
+
+        try:
+            return await self.inner(scope, receive, guarded_send)
+        finally:
+            REQUEST_HIT.reset(token)
+
+
+app.add_middleware(_AiSwitchMiddleware)
 
 
 def _version_payload() -> Dict[str, str]:
@@ -258,6 +302,13 @@ async def http_exception_handler(request: Request, exc: HTTPException):
         },
         headers=exc.headers,
     )
+
+
+@app.exception_handler(AiRuntimeError)
+async def ai_runtime_error_handler(request: Request, exc: AiRuntimeError):
+    """Falta de IA que escapou da rota (inclui IA desligada): resposta clara em vez de 500."""
+    return JSONResponse(status_code=int(getattr(exc, "status_code", 409) or 409),
+                        content={"detail": {"code": exc.code, "message": exc.message}})
 
 
 @app.exception_handler(IntegrationError)
@@ -400,6 +451,7 @@ app.include_router(ruah_public_capture_router)
 app.include_router(roove_first_access_router)
 app.include_router(content_ops_router)
 app.include_router(ai_settings_router)
+app.include_router(platform_ai_router)
 app.include_router(sales_origin_router)
 app.include_router(whatsapp_router)
 from routes.meta_live import router as meta_live_router  # noqa: E402
