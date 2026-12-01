@@ -135,6 +135,8 @@ export type Opportunity = {
   /** Conteúdo criado na Matriz: roteiro (cenas, slides ou telas) e direção da arte. */
   script?: string | null; visual_idea?: string | null;
   guard?: { type: string; text: string; fix: string }[]; status: OpportunityStatus; edited: boolean; position: number; calendar_item_id: string | null; updated_at?: string;
+  /** Só na resposta de "Criar conteúdo" sem IA: a pauta volta como estava para escrever à mão. */
+  manual?: boolean; manual_reason?: string;
 };
 export type MatrixSummary = { id: string; week_start: string; weeks?: number | null; platforms: Platform[]; pillars: { name: string; weight?: number }[];
   focus: string | null; brief_id?: string | null; brief_snapshot?: { id?: string; title?: string; summary?: string; objective?: string; audience?: string; deadline?: string; goal?: string; deliverables?: string[]; avoid?: string[] } | null;

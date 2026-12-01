@@ -49,7 +49,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_end_to_end_sends_clean_posts_to_internal_review(self):
         out, saved, gen, write, export, update = await self.run_pipeline(
-            contents=lambda cid, oid, throttle_calls: content(oid, guard=[{"type": "palavra"}] if oid == "o2" else None))
+            contents=lambda cid, oid, throttle_calls, **kw: content(oid, guard=[{"type": "palavra"}] if oid == "o2" else None))
         self.assertEqual(saved[-1]["status"], "concluida")
         self.assertTrue(all(s["status"] == "feito" for s in out["steps"]))
         self.assertEqual(write.await_count, 2)  # descartada não é escrita
@@ -67,14 +67,14 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
             if op["id"] == "o1":
                 return {"score": 6, "problems": ["gancho genérico"], "rewritten": True, "op": {**op, "hook": "Novo gancho"}}
             return {"score": 3, "problems": ["inventou preço"], "rewritten": True, "op": {**op, "guard": [{"type": "editor"}]}}
-        out, saved, *_ , update = await self.run_pipeline(contents=lambda cid, oid, throttle_calls: content(oid), editor=editor)
+        out, saved, *_ , update = await self.run_pipeline(contents=lambda cid, oid, throttle_calls, **kw: content(oid), editor=editor)
         detail = next(s for s in out["steps"] if s["key"] == "revisao")["detail"]
         self.assertIn("Nota média 4.5/10", detail)
         self.assertIn("2 de 2 reescrita", detail)
         update.assert_awaited_once_with("roove", "i1", {"status": "em_revisao"}, user_id="u1")  # o2 (nota 3) fica em rascunho
 
     async def test_a_failed_post_does_not_stop_the_others(self):
-        def flaky(cid, oid, throttle_calls):
+        def flaky(cid, oid, throttle_calls, **kw):
             if oid == "o1":
                 raise StudioError("AI_INVALID_OUTPUT")
             return content(oid)
@@ -104,7 +104,7 @@ class TwoPhaseTests(PipelineTests):
 
     async def test_phase_two_writes_only_what_the_team_kept(self):
         ops = [{"id": "o1", "status": "selecionada"}, {"id": "o2", "status": "sugerida"}, {"id": "o3", "status": "descartada"}]
-        out, saved, gen, write, export, _ = await self.run_pipeline(contents=lambda cid, oid, throttle_calls: content(oid),
+        out, saved, gen, write, export, _ = await self.run_pipeline(contents=lambda cid, oid, throttle_calls, **kw: content(oid),
                                                                     options={}, phase=2, run_extra={"matrix_id": "m1"}, ops=ops)
         gen.assert_not_awaited()
         self.assertEqual([c.args[1] for c in write.await_args_list], ["o1"])

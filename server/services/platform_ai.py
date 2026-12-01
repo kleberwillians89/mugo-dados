@@ -53,6 +53,46 @@ def disabled_error(message: str = DISABLED_MESSAGE):
     return AiDisabledError()
 
 
+MANUAL_MESSAGE = ("A IA não ajudou nesta (desligada, sem crédito ou fora do ar). "
+                  "Criamos no modo manual: preencha à mão.")
+
+
+def is_ai_failure(exc: BaseException) -> bool:
+    """A falha veio da IA (desligada, sem crédito, limite, fora do ar, resposta ruim)? Então a ação segue no manual.
+
+    Toda falha de IA vira StudioError com código AI_* (studio_llm) ou AiRuntimeError (ai_runtime); timeouts e erros
+    de rede do provedor também contam. Erro de negócio (ex.: pauta já exportada) não é falha de IA e continua subindo."""
+    from .ai_runtime import AiRuntimeError
+    if isinstance(exc, AiRuntimeError):
+        return True
+    code = str(getattr(exc, "code", "") or "")
+    if code.startswith("AI_"):
+        return True
+    try:
+        import httpx
+        if isinstance(exc, httpx.HTTPError):
+            return True
+    except ImportError:  # pragma: no cover
+        pass
+    return isinstance(exc, TimeoutError)
+
+
+def manual_reason(exc: BaseException) -> str:
+    """Aviso para a tela: o do interruptor quando a IA está desligada; senão, o genérico do modo manual."""
+    code = str(getattr(exc, "code", ""))
+    if code == "AI_DISABLED":
+        text = str(getattr(exc, "message", "") or exc or "")
+        return text if text and text != code else DISABLED_MESSAGE
+    return MANUAL_MESSAGE
+
+
+def release_hit() -> None:
+    """A ação seguiu no modo manual: a requisição não deve virar erro 409 no middleware do interruptor."""
+    holder = REQUEST_HIT.get()
+    if holder is not None:
+        holder["hit"] = False
+
+
 def _clean_ids(values: Any) -> List[str]:
     out: List[str] = []
     for value in values if isinstance(values, list) else []:
