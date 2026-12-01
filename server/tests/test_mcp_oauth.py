@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastapi import FastAPI
 from starlette.testclient import TestClient
@@ -41,6 +41,7 @@ class OAuthEndpointsTests(unittest.TestCase):
         self.assertEqual(metadata["resource"], ENV["MCP_PUBLIC_URL"])
         server = self.client.get("/.well-known/oauth-authorization-server").json()
         self.assertEqual(server["code_challenge_methods_supported"], ["S256"])
+        self.assertTrue(server["authorization_response_iss_parameter_supported"])
         response = self.client.post("/mcp", json={})
         self.assertEqual(response.status_code, 401)
         self.assertIn("resource_metadata=", response.headers["WWW-Authenticate"])
@@ -79,6 +80,26 @@ class OAuthEndpointsTests(unittest.TestCase):
             self.assertNotIn("code", stored)
             self.assertEqual(stored["user_id"], USER)
             self.assertIn("code=", approved.json()["redirect_url"])
+
+    def test_chatgpt_uses_exact_callback_and_issuer_on_consent(self):
+        uri = "https://chatgpt.com/connector_platform_oauth_redirect"
+        params = {**PARAMS, "redirect_uri": uri}
+        with patch.dict(os.environ, {"MCP_ALLOWED_REDIRECT_URIS": f"{CALLBACK},{uri}"}), \
+             patch.object(oauth, "get_user_from_bearer", AsyncMock(return_value={"id": USER})), \
+             patch.object(oauth, "authorized_companies", AsyncMock(return_value=[])), \
+             patch.object(oauth, "sb_insert", AsyncMock()):
+            registration = self.client.post("/oauth/register", json={"client_name": "ChatGPT", "redirect_uris": [uri]})
+            self.assertEqual(registration.status_code, 201)
+            self.read.return_value = [{**ROW, "redirect_uris": [uri]}]
+            for approve, expected in ((False, "error"), (True, "code")):
+                result = self.client.post("/api/mcp/consent", json={**params, "approve": approve})
+                self.assertEqual(result.status_code, 200)
+                callback = urlsplit(result.json()["redirect_url"])
+                self.assertEqual(callback.geturl().split("?")[0], uri)
+                fields = parse_qs(callback.query)
+                self.assertEqual(fields["iss"], ["https://api.test"])
+                self.assertEqual(fields["state"], [params["state"]])
+                self.assertIn(expected, fields)
 
     def test_token_exchange_uses_hashes_and_correct_pkce_without_retry(self):
         with patch.object(oauth, "sb_rpc", AsyncMock(return_value=True)) as rpc:
