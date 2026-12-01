@@ -18,6 +18,23 @@ afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); 
 const flush = async () => { await act(async () => {}); await act(async () => {}); };
 
 describe("Sua mídia agora", () => {
+  it("Meta pausada: mostra as campanhas pelo último dado salvo, com aviso neutro", async () => {
+    api.getMediaNow.mockResolvedValue({ campaigns: [c("1", { fonte: "ultima_sincronizacao" })], spend_7d: 300,
+      unavailable: [{ canal: "Meta", code: "AD_META_RATE_LIMITED", message: "Mostrando o último dado salvo (sincronizado em 30/11 às 16:05).", retryable: true, fallback: true }] });
+    await act(async () => { root.render(<MediaNow showRecommendations={false} />); }); await flush();
+    expect(host.textContent).toContain("Campanha 1");
+    expect(host.querySelector(".mediaNowFallback")?.textContent).toContain("último dado salvo");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("leitura da Meta falhou: avisa em vez de dizer que não há campanha no ar", async () => {
+    api.getMediaNow.mockResolvedValue({ campaigns: [], spend_7d: 0,
+      unavailable: [{ canal: "Meta", code: "AD_META_RATE_LIMITED", message: "A Meta limitou temporariamente as leituras desta conta.", retryable: true }] });
+    await act(async () => { root.render(<MediaNow showRecommendations={false} />); }); await flush();
+    expect(host.textContent).toContain("A Meta limitou temporariamente");
+    expect(host.textContent).not.toContain("Nenhuma campanha no ar agora.");
+  });
+
   it("só campanhas no ar, com o número do objetivo e o sinal", async () => {
     api.getMediaNow.mockResolvedValue({ campaigns: [c("1"), c("2", { sinal: "atencao", motivo: "Custo por compra 40% acima da média nos últimos 7 dias." })], spend_7d: 600 });
     await act(async () => { root.render(<MediaNow showRecommendations={false} />); }); await flush();

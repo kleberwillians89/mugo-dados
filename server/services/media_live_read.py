@@ -21,6 +21,8 @@ import time
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from .studio_calendar import StudioError
+
 CACHE_TTL = 30 * 60
 MAX_CAMPAIGNS = 20
 _CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
@@ -220,6 +222,98 @@ async def _meta_campaigns(client_id: str, today: date) -> List[Dict[str, Any]]:
     return out
 
 
+FALLBACK_DAYS = 90
+
+
+def _digits(value: Any) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())
+
+
+def _line_from_rows(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Soma linhas diárias salvas pela sincronização numa linha de insights equivalente à da Meta."""
+    actions: Dict[str, float] = {}
+    values: Dict[str, float] = {}
+    spend = impressions = reach = 0.0
+    for row in rows:
+        spend += _num(row.get("spend"))
+        impressions += _num(row.get("impressions"))
+        reach += _num(row.get("reach"))
+        raw = row.get("raw_json")
+        for line in raw if isinstance(raw, list) else []:
+            if not isinstance(line, dict):
+                continue
+            for a in line.get("actions") or []:
+                actions[str(a.get("action_type"))] = actions.get(str(a.get("action_type")), 0.0) + _num(a.get("value"))
+            for a in line.get("action_values") or []:
+                values[str(a.get("action_type"))] = values.get(str(a.get("action_type")), 0.0) + _num(a.get("value"))
+    return {"spend": spend, "impressions": impressions, "reach": reach, "inline_link_clicks": actions.get("link_click", 0.0),
+            "actions": [{"action_type": k, "value": v} for k, v in actions.items()],
+            "action_values": [{"action_type": k, "value": v} for k, v in values.items()]}
+
+
+async def _meta_campaigns_from_db(client_id: str, today: date) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """Último dado bom: campanhas ativas pela sincronização automática (campaign_daily_stats), sem chamar a Meta.
+    Usado quando a leitura ao vivo falha, para a tela nunca ficar vazia por limite da Meta."""
+    from datetime import timedelta
+    from .ig_supabase import sb_select
+    act = ""
+    try:
+        from . import meta_ad_publisher as pub
+        act = _digits((await pub._ad_account(client_id)).get("act"))
+    except Exception:  # noqa: BLE001 — sem conta selecionada: usa o que houver salvo da empresa
+        act = ""
+    since = (today - timedelta(days=FALLBACK_DAYS)).isoformat()
+    rows = await sb_select("campaign_daily_stats",
+                           select="campaign_id,campaign_name,campaign_status,objective,ad_account_id,stat_date,spend,impressions,reach,raw_json,updated_at",
+                           filters={"client_id": f"eq.{client_id}", "stat_date": f"gte.{since}"}, order="stat_date.asc", limit=20000)
+    if act:
+        rows = [r for r in rows if _digits(r.get("ad_account_id")) == act] or rows
+    by_campaign: Dict[str, List[Dict[str, Any]]] = {}
+    for row in rows:
+        if row.get("campaign_id"):
+            by_campaign.setdefault(str(row["campaign_id"]), []).append(row)
+    week_start = (today - timedelta(days=7)).isoformat()
+    recent = (today - timedelta(days=2)).isoformat()
+    synced_at = max((str(r.get("updated_at") or "") for r in rows), default="") or None
+    out = []
+    for cid, items in by_campaign.items():
+        last = items[-1]
+        status = str(last.get("campaign_status") or "").upper()
+        spent_recently = any(_num(r.get("spend")) > 0 and str(r.get("stat_date")) >= recent for r in items)
+        if status and status != "ACTIVE":
+            continue
+        if not status and not spent_recently:
+            continue
+        objective = META_OBJECTIVE.get(str(last.get("objective") or ""), "engajamento")
+        t = kpis(objective, meta_totals(_line_from_rows(items), objective))
+        w = kpis(objective, meta_totals(_line_from_rows([r for r in items if str(r.get("stat_date")) >= week_start]), objective))
+        if not t["investido"]:
+            continue
+        start = str(items[0].get("stat_date") or "")[:10] or None
+        running, left = _days(start, None, today)
+        out.append({"id": f"meta:{cid}", "canal": "Meta", "campanha": last.get("campaign_name") or "Campanha",
+                    "objetivo": OBJECTIVE_LABEL.get(objective, objective), "objetivo_id": objective,
+                    "criada_no_mugoverso": False, "verba_diaria": None, "inicio": start, "fim": None,
+                    "dias_no_ar": running, "dias_restantes": left, "desde_o_inicio": t, "ultimos_7_dias": w,
+                    "fonte": "ultima_sincronizacao",
+                    "sinais": flags(objective, t, w, days_running=running, days_left=left)})
+    return out, synced_at
+
+
+def _brasilia_time(iso: Optional[str]) -> str:
+    if not iso:
+        return ""
+    try:
+        from zoneinfo import ZoneInfo
+        moment = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        local = moment.astimezone(ZoneInfo("America/Sao_Paulo"))
+        return local.strftime("%d/%m às %H:%M")
+    except (ValueError, KeyError):
+        return ""
+
+
 async def _google_campaigns(client_id: str, today: date) -> List[Dict[str, Any]]:
     from datetime import timedelta
     from .google_ads import resolve_google_ads_context
@@ -232,17 +326,74 @@ async def _google_campaigns(client_id: str, today: date) -> List[Dict[str, Any]]
     return google_campaigns(rows, today)
 
 
-async def collect(client_id: str, today: Optional[date] = None) -> List[Dict[str, Any]]:
-    """Campanhas no ar agora, Meta (conta inteira) e Google. Um canal fora do ar não derruba o outro."""
+_RATE_MESSAGE = ("A {label} limitou temporariamente as leituras desta conta, então as campanhas no ar não puderam ser "
+                 "listadas. Tente de novo em alguns minutos.")
+
+
+def _unavailable_reason(name: str, exc: Exception) -> Optional[Dict[str, Any]]:
+    """Motivo legível quando um canal CONECTADO não pôde ser lido agora. Sem esse aviso a falha virava
+    "nenhuma campanha no ar". Canal sem conexão ou sem conta selecionada continua silencioso."""
+    from .integration_errors import IntegrationError
+    label = "Meta" if name == "meta" else "Google"
+    if isinstance(exc, StudioError):
+        if exc.code == "AD_META_RATE_LIMITED":
+            return {"canal": label, "code": exc.code, "message": _RATE_MESSAGE.format(label=label), "retryable": True}
+        if exc.code == "AD_PERMISSION_MISSING":
+            return {"canal": label, "code": exc.code, "retryable": False,
+                    "message": "A conexão da Meta está sem permissão para ler os anúncios. Reconecte a Meta em Integrações."}
+        if exc.code == "AD_META_REJECTED":
+            return {"canal": label, "code": exc.code, "retryable": True,
+                    "message": f"A Meta recusou a leitura das campanhas: {str(exc)[:200]}"}
+        return None
+    if isinstance(exc, IntegrationError):
+        if exc.status_code == 429:
+            return {"canal": label, "code": exc.code, "message": _RATE_MESSAGE.format(label=label), "retryable": True}
+        if exc.status_code >= 500:
+            return {"canal": label, "code": exc.code, "retryable": True,
+                    "message": f"Não foi possível ler as campanhas da {label} agora. Tente de novo em alguns minutos."}
+        return None
+    import httpx
+    if isinstance(exc, httpx.HTTPError):  # timeout/queda de rede ao falar com a plataforma
+        return {"canal": label, "code": f"{name.upper()}_UNAVAILABLE", "retryable": True,
+                "message": f"Não foi possível ler as campanhas da {label} agora. Tente de novo em alguns minutos."}
+    return None
+
+
+async def collect_detailed(client_id: str, today: Optional[date] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Campanhas no ar agora (Meta e Google) e os canais conectados que não puderam ser lidos.
+    Um canal fora do ar não derruba o outro, mas a falha não pode virar "nenhuma campanha"."""
     today = today or datetime.now(timezone.utc).date()
     found: List[Dict[str, Any]] = []
+    unavailable: List[Dict[str, Any]] = []
     for name, job in (("meta", _meta_campaigns(client_id, today)), ("google", _google_campaigns(client_id, today))):
         try:
             found.extend(await job)
         except Exception as exc:  # noqa: BLE001 (sem conexão do canal é normal)
             print(f"[media_live_read] {name}_unavailable client_id={client_id} error_type={type(exc).__name__}")
+            reason = _unavailable_reason(name, exc)
+            if reason and name == "meta" and reason.get("retryable"):
+                # Limite ou instabilidade da Meta: mostra o último dado bom salvo pela sincronização automática.
+                try:
+                    saved, synced_at = await _meta_campaigns_from_db(client_id, today)
+                except Exception as db_exc:  # noqa: BLE001
+                    print(f"[media_live_read] meta_fallback_failed client_id={client_id} error_type={type(db_exc).__name__}")
+                    saved, synced_at = [], None
+                if saved:
+                    found.extend(saved)
+                    when = _brasilia_time(synced_at)
+                    reason = {**reason, "fallback": True, "synced_at": synced_at, "message": (
+                        f"Mostrando o último dado salvo{f' (sincronizado em {when})' if when else ''}. "
+                        "A leitura ao vivo da Meta está pausada por alguns minutos; os números se atualizam sozinhos quando ela liberar.")}
+            if reason:
+                unavailable.append(reason)
     found.sort(key=lambda c: -(c["ultimos_7_dias"].get("investido") or 0))
-    return found[:MAX_CAMPAIGNS]
+    return found[:MAX_CAMPAIGNS], unavailable
+
+
+async def collect(client_id: str, today: Optional[date] = None) -> List[Dict[str, Any]]:
+    """Campanhas no ar agora, Meta (conta inteira) e Google. Um canal fora do ar não derruba o outro."""
+    found, _ = await collect_detailed(client_id, today)
+    return found
 
 
 SCHEMA_NOTE = "veredito: escalar, manter, ajustar ou pausar."
@@ -284,13 +435,15 @@ async def read(client_id: str, *, refresh: bool = False) -> Dict[str, Any]:
     import json
     from .studio_llm import llm_json
     today = datetime.now(timezone.utc).date()
-    campaigns = await collect(client_id, today)
+    campaigns, unavailable = await collect_detailed(client_id, today)
     checked_at = datetime.now(timezone.utc).isoformat()
     if not campaigns:
         result = {"resumo": None, "campanhas": [], "proximos_passos": [], "checked_at": checked_at,
-                  "explicacoes": [], "melhorias": [],
-                  "message": "Nenhuma campanha no ar com investimento na Meta ou no Google agora."}
-        _CACHE[client_id] = (time.monotonic(), result)
+                  "explicacoes": [], "melhorias": [], "unavailable": unavailable,
+                  "message": (unavailable[0]["message"] if unavailable
+                              else "Nenhuma campanha no ar com investimento na Meta ou no Google agora.")}
+        if not unavailable:  # falha de leitura não fica em cache como "nenhuma campanha"
+            _CACHE[client_id] = (time.monotonic(), result)
         return result
     prompt = (f"HOJE: {today.isoformat()}\nCAMPANHAS NO AR (Meta e Google; valores em reais):\n"
               + json.dumps([{k: v for k, v in c.items() if k != "objetivo_id"} for c in campaigns], ensure_ascii=False)
@@ -375,7 +528,7 @@ def can_recommend(c: Dict[str, Any]) -> bool:
 async def now(client_id: str) -> Dict[str, Any]:
     """Só campanhas ATIVAS (Meta ao vivo + Google sincronizado), com o resultado do objetivo e um sinal. Sem IA."""
     today = datetime.now(timezone.utc).date()
-    campaigns = await collect(client_id, today)
+    campaigns, unavailable = await collect_detailed(client_id, today)
     items, spend7 = [], 0.0
     for c in campaigns:
         objective_id = c.get("objetivo_id") or ""
@@ -383,5 +536,7 @@ async def now(client_id: str) -> Dict[str, Any]:
         items.append({"id": c["id"], "canal": c.get("canal", "Meta"), "campanha": c["campanha"], "objetivo": c["objetivo"],
                       "investido": c["desde_o_inicio"].get("investido"), "investido_7d": c["ultimos_7_dias"].get("investido"),
                       "verba_diaria": c.get("verba_diaria"), "dias_no_ar": c.get("dias_no_ar"), "fim": c.get("fim"),
-                      "resultado": headline(objective_id, c["desde_o_inicio"]), "recomendavel": can_recommend(c), **verdict(c)})
-    return {"campaigns": items, "spend_7d": round(spend7, 2), "checked_at": datetime.now(timezone.utc).isoformat()}
+                      "resultado": headline(objective_id, c["desde_o_inicio"]), "recomendavel": can_recommend(c),
+                      "fonte": c.get("fonte", "ao_vivo"), **verdict(c)})
+    return {"campaigns": items, "spend_7d": round(spend7, 2), "unavailable": unavailable,
+            "checked_at": datetime.now(timezone.utc).isoformat()}

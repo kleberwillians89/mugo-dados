@@ -299,6 +299,19 @@ async def _set(item: Dict[str, Any], patch: Dict[str, Any], *, expect: Optional[
 async def publish_item(item: Dict[str, Any], *, creds_cache: Dict[str, Any]) -> str:
     from .studio_calendar import AUTO_PUBLISH_CHANNELS, CHANNEL_LABELS
     channel = str(item.get("channel") or "instagram")
+    if channel == "tiktok":
+        from fastapi import HTTPException
+        from . import tiktok_publish
+        from .integration_errors import IntegrationError
+
+        if tiktok_publish.enabled():
+            try:
+                outcome = await tiktok_publish.post(item["client_id"], item["id"], None, False, None, run_scheduled=True)
+                if outcome.get("status") != "MANUAL":
+                    return str(outcome.get("status") or "publicando")
+            except (HTTPException, IntegrationError) as exc:
+                await _set(item, {"publish_status": "falhou", "publish_error": str(getattr(exc, "detail", exc))[:300]})
+                return "falhou"
     if channel not in AUTO_PUBLISH_CHANNELS:
         # Outras plataformas não publicam sozinhas: na hora do post, fica avisado para publicar à mão.
         label = CHANNEL_LABELS.get(channel, channel)

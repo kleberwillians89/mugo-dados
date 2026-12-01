@@ -49,7 +49,7 @@ class ReadTests(unittest.IsolatedAsyncioTestCase):
         llm = AsyncMock(return_value={"resumo": "Clique a R$ 0,09.", "campanhas": [{"id": "a", "veredito": "escalar", "leitura": "ok", "acao": "subir"},
                                                                                 {"id": "zzz", "veredito": "pausar", "leitura": "x", "acao": "y"}],
                                       "proximos_passos": ["remarketing"]})
-        with patch.object(mlr, "collect", AsyncMock(return_value=campaigns)) as collect, patch("services.studio_llm.llm_json", llm):
+        with patch.object(mlr, "collect_detailed", AsyncMock(return_value=(campaigns, []))) as collect, patch("services.studio_llm.llm_json", llm):
             out = await mlr.read("ruah")
             again = await mlr.read("ruah")
             await mlr.read("ruah", refresh=True)
@@ -62,7 +62,7 @@ class ReadTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_campaigns_no_ai(self):
         llm = AsyncMock()
-        with patch.object(mlr, "collect", AsyncMock(return_value=[])), patch("services.studio_llm.llm_json", llm):
+        with patch.object(mlr, "collect_detailed", AsyncMock(return_value=([], []))), patch("services.studio_llm.llm_json", llm):
             out = await mlr.read("ruah")
         llm.assert_not_awaited()
         self.assertIn("Nenhuma campanha", out["message"])
@@ -74,7 +74,7 @@ class ReadTests(unittest.IsolatedAsyncioTestCase):
         llm = AsyncMock(return_value={"resumo": "r", "campanhas": [{"id": "google:9", "veredito": "manter", "leitura": "l", "acao": "a"}],
                                       "explicacoes": [{"id": "google:9", "texto": "CPC de R$ 1,50 com 3% de conversão"}, {"id": "x", "texto": "inventada"}],
                                       "melhorias": [{"id": "google:9", "texto": "negativar termos de busca sem venda"}], "proximos_passos": []})
-        with patch.object(mlr, "collect", AsyncMock(return_value=campaigns)), patch("services.studio_llm.llm_json", llm):
+        with patch.object(mlr, "collect_detailed", AsyncMock(return_value=(campaigns, []))), patch("services.studio_llm.llm_json", llm):
             out = await mlr.read("roove")
         self.assertEqual([e["campanha"] for e in out["explicacoes"]], ["PMax"])
         self.assertEqual(out["melhorias"][0]["canal"], "Google")
@@ -112,6 +112,42 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(mlr, "_google_campaigns", AsyncMock(return_value=google)):
             self.assertEqual([c["id"] for c in await mlr.collect("x", date(2026, 11, 24))], ["google:1"])
 
+    async def test_collect_detailed_reports_meta_rate_limit_instead_of_empty_list(self):
+        from services.meta_ad_publisher import MetaAdError
+        google = [{"id": "google:1", "ultimos_7_dias": {"investido": 90}}]
+        with patch.object(mlr, "_meta_campaigns", AsyncMock(side_effect=MetaAdError("AD_META_RATE_LIMITED", "too many calls"))), \
+                patch.object(mlr, "_google_campaigns", AsyncMock(return_value=google)):
+            found, unavailable = await mlr.collect_detailed("x", date(2026, 11, 24))
+        self.assertEqual([c["id"] for c in found], ["google:1"])
+        self.assertEqual(unavailable[0]["canal"], "Meta")
+        self.assertEqual(unavailable[0]["code"], "AD_META_RATE_LIMITED")
+        self.assertIn("limitou", unavailable[0]["message"])
+
+    async def test_collect_detailed_stays_silent_when_channel_not_connected(self):
+        from services.studio_calendar import StudioError
+        from services.integration_errors import IntegrationError
+        not_selected = IntegrationError("Selecione uma conta Google Ads.", status_code=409,
+                                        code="GOOGLE_ADS_ACCOUNT_SELECTION_REQUIRED", provider="google_ads")
+        with patch.object(mlr, "_meta_campaigns", AsyncMock(side_effect=StudioError("AD_ACCOUNT_MISSING"))), \
+                patch.object(mlr, "_google_campaigns", AsyncMock(side_effect=not_selected)):
+            found, unavailable = await mlr.collect_detailed("x", date(2026, 11, 24))
+        self.assertEqual((found, unavailable), ([], []))
+
+    async def test_now_exposes_unavailable_channels(self):
+        reason = [{"canal": "Meta", "code": "AD_META_RATE_LIMITED", "message": "limitou", "retryable": True}]
+        with patch.object(mlr, "collect_detailed", AsyncMock(return_value=([], reason))):
+            out = await mlr.now("x")
+        self.assertEqual(out["campaigns"], [])
+        self.assertEqual(out["unavailable"], reason)
+
+    async def test_read_does_not_cache_a_failed_meta_read(self):
+        reason = [{"canal": "Meta", "code": "AD_META_RATE_LIMITED", "message": "limitou", "retryable": True}]
+        mlr._CACHE.pop("cache-x", None)
+        with patch.object(mlr, "collect_detailed", AsyncMock(return_value=([], reason))):
+            out = await mlr.read("cache-x")
+        self.assertEqual(out["message"], "limitou")
+        self.assertNotIn("cache-x", mlr._CACHE)
+
     async def test_meta_reads_whole_account_and_uses_draft_objective(self):
         from services import meta_ad_publisher as pub
 
@@ -137,3 +173,13 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GraphRateLimitTests(unittest.TestCase):
+    def test_rate_limit_codes_are_detected(self):
+        from services.meta_ad_publisher import _is_rate_limited
+        self.assertTrue(_is_rate_limited(400, {"code": 17}))
+        self.assertTrue(_is_rate_limited(400, {"code": 80004}))
+        self.assertTrue(_is_rate_limited(429, {}))
+        self.assertFalse(_is_rate_limited(400, {"code": 100}))
+        self.assertFalse(_is_rate_limited(400, {"code": 190}))

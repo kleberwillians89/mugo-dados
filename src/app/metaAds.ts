@@ -319,7 +319,12 @@ export type MediaNowCampaign = {
   verba_diaria: number | null; dias_no_ar: number | null; fim: string | null; recomendavel: boolean;
   resultado: { label: string; value: number | null; cost_label: string; cost: number | null; roas: number | null };
   sinal: MediaNowSignal; motivo: string;
+  /** "ao_vivo" (Meta agora) ou "ultima_sincronizacao" (último dado salvo, quando a Meta não respondeu). */
+  fonte?: "ao_vivo" | "ultima_sincronizacao";
 };
+/** Canal conectado que não pôde ser lido agora (ex.: limite de chamadas da Meta). */
+export type MediaNowUnavailable = { canal: string; code: string; message: string; retryable: boolean; fallback?: boolean; synced_at?: string | null };
+
 export function getMediaNow() {
-  return http<{ campaigns: MediaNowCampaign[]; spend_7d: number; checked_at: string }>(base("/now"), { timeoutMs: 60_000 });
+  return http<{ campaigns: MediaNowCampaign[]; spend_7d: number; checked_at: string; unavailable?: MediaNowUnavailable[] }>(base("/now"), { timeoutMs: 60_000 });
 }
