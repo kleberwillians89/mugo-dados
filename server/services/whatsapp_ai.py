@@ -215,6 +215,10 @@ ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 async def _claude(api_key: str, *, model: str, system: str, prompt: str, schema: Dict[str, Any],
                   max_tokens: int = 900, temperature: float = 0.5, timeout: float = 25) -> Dict[str, Any]:
     """Resposta estruturada do Claude (ferramenta obrigatória com o mesmo schema da resposta)."""
+    from .platform_ai import DISABLED_MESSAGE, enabled as platform_ai_enabled, mark_hit
+    if not await platform_ai_enabled():
+        mark_hit()
+        raise WhatsAppAiError("AI_DISABLED", DISABLED_MESSAGE)
     body = {"model": model, "max_tokens": max_tokens, "temperature": temperature, "system": system,
             "messages": [{"role": "user", "content": prompt}],
             "tools": [{"name": "responder", "description": "Resposta da marca para a cliente no WhatsApp.", "input_schema": schema}],

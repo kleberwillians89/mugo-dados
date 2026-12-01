@@ -5,7 +5,8 @@
 | 000167 | 20270131000000 | Landing Pages | main, #622 | `lead_capture_sources` | SQL executado manualmente, ledger pendente |
 | 000173–000178 | 20270201000100–20270201000600 | Briefing, Kanban e Redação | #611 | Cadeia 000168–000172 e ordem interna da #611 | Exclusivo da #611 |
 | 000179 | 20270201000700 | Agendamento direto TikTok | main, #622 | `studio_calendar_items` | SQL executado manualmente, ledger pendente |
-| 000180–000189 | A atribuir por arquivo | LinkedIn e Pinterest | A atribuir | Declarar na reserva individual | Faixa preferencial |
+| 000180 | 20270201000800 | Interruptor geral da IA (`platform_settings`) | feat/interruptor-ia-plataforma | Nenhuma | Reservado, não aplicado |
+| 000181–000189 | A atribuir por arquivo | LinkedIn e Pinterest | A atribuir | Declarar na reserva individual | Faixa preferencial |
 | 000190 em diante | A atribuir por arquivo | Próximas funcionalidades | A atribuir | Declarar na reserva individual | Faixa planejada |
 
 ## Coordenação entre Claude e Codex

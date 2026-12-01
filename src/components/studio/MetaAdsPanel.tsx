@@ -137,7 +137,7 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request }: { 
 
   const generate = useCallback(async (campaign: Record<string, unknown>) => {
     const r = await run("generate", () => generateAdDraft({ month, objective, days_left: daysLeft, campaign }), "Não foi possível montar a campanha.");
-    if (r) { upsert(r.draft); open(r.draft); }
+    if (r) { upsert(r.draft); open(r.draft); if (r.draft.manual_reason) setNotice(r.draft.manual_reason); }
   }, [month, objective, daysLeft]);
   useEffect(() => { if (request && request.nonce !== handledRequest.current) { handledRequest.current = request.nonce; void generate(request.campaign); } }, [request, generate]);
 

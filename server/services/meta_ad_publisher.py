@@ -341,7 +341,10 @@ async def generate_draft(client_id: str, *, user_id: str, month: Optional[str], 
     from .studio_calendar import language_rule, load_profile
     from .studio_engines import throttle
     from .studio_llm import INT, STR, arr, llm_json, obj
-    throttle(client_id)
+    from .platform_ai import enabled as platform_ai_enabled
+    ai_on = await platform_ai_enabled()
+    if ai_on:
+        throttle(client_id)
     profile = (await load_profile(client_id))["profile"]
     rows = await sb_select("client_business_context", select="*", filters={"client_id": f"eq.{client_id}"}, limit=1)
     business = {k: v for k, v in (rows[0] if rows else {}).items() if k not in ("client_id", "id", "created_at", "updated_at", "updated_by") and v}
@@ -379,8 +382,18 @@ async def generate_draft(client_id: str, *, user_id: str, month: Optional[str], 
               "gender (todos, mulheres ou homens), regions (estados do Brasil só se o negócio for local; senão vazio), "
               "interests (3 a 6 interesses do Meta, em português, ligados ao público). Sem travessão. "
               "Não invente preço, desconto ou prazo que não esteja no NEGÓCIO.\n" + language_rule(profile))
-    data = await llm_json(client_id=client_id, instructions="Você é gestor de tráfego sênior de agência e escreve anúncios do Meta Ads.",
-                          prompt=prompt, schema_name="meta_ad_draft", schema=schema, temperature=0.6)
+    data: Dict[str, Any] = {}
+    manual_reason = None
+    if not ai_on:
+        manual_reason = "A IA está desligada: a campanha foi criada em branco para você preencher campo por campo."
+    else:
+        try:
+            data = await llm_json(client_id=client_id, instructions="Você é gestor de tráfego sênior de agência e escreve anúncios do Meta Ads.",
+                                  prompt=prompt, schema_name="meta_ad_draft", schema=schema, temperature=0.6)
+        except StudioError as exc:
+            # A IA não respondeu (sem crédito, fora do ar, limite): a campanha não pode travar por isso.
+            print(f"[meta_ads_publish] draft_ai_failed client_id={client_id} code={exc.code}")
+            manual_reason = "A IA não respondeu agora: a campanha foi criada em branco para você preencher campo por campo."
     days = max(1, int(days_left or 14))
     planned = float(campaign.get("planned_budget") or 0)
     suggested = None
@@ -405,7 +418,10 @@ async def generate_draft(client_id: str, *, user_id: str, month: Optional[str], 
                                       "payload": payload, "status": "rascunho", "created_by": user_id})
     if not created:
         raise StudioError("AD_SAVE_FAILED")
-    return _view(created)
+    view = _view(created)
+    if manual_reason:
+        view["manual_reason"] = manual_reason
+    return view
 
 
 async def save_draft(client_id: str, draft_id: str, data: Dict[str, Any]) -> Dict[str, Any]:

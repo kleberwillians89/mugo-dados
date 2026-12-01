@@ -4,6 +4,7 @@ import PageHeader from "../components/data/PageHeader";
 import { errorLabel, featureLabel, getAiUsage, type AiUsageReport } from "../app/aiUsage";
 import "../styles/studio.css";
 import PageSkeleton from "../components/data/PageSkeleton";
+import PlatformAiSwitch from "../components/admin/PlatformAiSwitch";
 import SegmentedControl from "../components/data/SegmentedControl";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -44,6 +45,7 @@ export default function AiUsage() {
   return <Shell title="Consumo de IA" variant="editorial"><div className="ds-page studioPage aiUsage">
     <PageHeader company="Mugô" title="Consumo de IA" controls={<SegmentedControl ariaLabel="Período" value={period} onSelect={(id) => setPeriod(id as Period)}
       options={(Object.keys(PERIOD_LABEL) as Period[]).map((p) => ({ id: p, label: PERIOD_LABEL[p] }))} />} />
+    <PlatformAiSwitch />
     <p className="libHint">Tokens que cada cliente gastou com a IA (OpenAI) no Mugoverso: Matriz, Redação, Calendário, Campanhas, Inteligência e demais. O custo é <b>estimado</b> pela tabela de preços da OpenAI; a fatura oficial fica em platform.openai.com → Usage.</p>
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     {loading && !data ? <PageSkeleton label="Carregando o consumo de IA…" /> : null}
