@@ -1,50 +1,65 @@
-"""Interruptor geral da IA do MUGOVERSO (todas as empresas).
+"""Interruptores da IA do MUGOVERSO: geral (todas as empresas) e por empresa.
 
-Desligada: nenhuma chamada a provedores de IA sai (ai_runtime.resolve e o Claude do WhatsApp checam aqui) e as telas
-seguem no modo manual. A leitura tem cache curto para não consultar o banco a cada chamada; trocar o interruptor
-limpa o cache na hora. Se a configuração não puder ser lida (ex.: migration ainda não aplicada), a IA continua
-como estava (ligada), para o interruptor nunca derrubar a plataforma por engano.
+Desligada (no geral ou para a empresa): nenhuma chamada a provedores de IA sai para aquela empresa
+(ai_runtime.resolve e o Claude do WhatsApp checam aqui) e as telas seguem no modo manual. O geral é a chave
+mestra: desligado, vale para todas, independentemente do botão de cada empresa.
+
+Tudo fica numa linha só de `platform_settings` (key "ai"): {"enabled": bool, "disabled_clients": [ids]}.
+A leitura tem cache curto; trocar um interruptor limpa o cache na hora. Se a configuração não puder ser lida
+(ex.: migration ainda não aplicada), a IA continua ligada, para o interruptor nunca derrubar a plataforma.
 """
 from __future__ import annotations
 
 import time
 from contextvars import ContextVar
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 TABLE = "platform_settings"
 KEY = "ai"
 CACHE_SECONDS = 20.0
 DISABLED_MESSAGE = ("A IA do MUGOVERSO está desligada para todas as empresas. Siga no modo manual; "
-                    "um administrador religa em Configurações > IA da plataforma.")
+                    "um administrador religa em Configurações > Consumo de IA.")
+CLIENT_DISABLED_MESSAGE = ("A IA está desligada para esta empresa. Siga no modo manual; "
+                           "um administrador religa em Configurações > Consumo de IA.")
 
 _cache: Optional[tuple[float, Dict[str, Any]]] = None
 
 # Marca da requisição: quando ela esbarra na IA desligada, o middleware troca um eventual erro genérico da rota
 # pela mensagem do interruptor (as rotas têm mapas de erro próprios e não conhecem AI_DISABLED).
-REQUEST_HIT: ContextVar[Optional[Dict[str, bool]]] = ContextVar("platform_ai_request_hit", default=None)
+REQUEST_HIT: ContextVar[Optional[Dict[str, Any]]] = ContextVar("platform_ai_request_hit", default=None)
 
 
-def mark_hit() -> None:
+def mark_hit(message: str = DISABLED_MESSAGE) -> None:
     holder = REQUEST_HIT.get()
     if holder is not None:
         holder["hit"] = True
+        holder["message"] = message
 
 
-def disabled_error():
+def disabled_error(message: str = DISABLED_MESSAGE):
     """Erro de IA desligada, compatível com quem já trata falta de IA (AiRuntimeError) ou erro de estúdio (StudioError)."""
     from .ai_runtime import AiRuntimeError
     from .studio_calendar import StudioError
 
     class AiDisabledError(AiRuntimeError, StudioError):
         def __init__(self) -> None:
-            RuntimeError.__init__(self, DISABLED_MESSAGE)
+            RuntimeError.__init__(self, message)
             self.code = "AI_DISABLED"
-            self.message = DISABLED_MESSAGE
+            self.message = message
             self.status_code = 409
 
-    mark_hit()
+    mark_hit(message)
     return AiDisabledError()
+
+
+def _clean_ids(values: Any) -> List[str]:
+    out: List[str] = []
+    for value in values if isinstance(values, list) else []:
+        text = str(value or "").strip()
+        if text and text not in out:
+            out.append(text)
+    return out
 
 
 async def status(*, fresh: bool = False) -> Dict[str, Any]:
@@ -59,25 +74,66 @@ async def status(*, fresh: bool = False) -> Dict[str, Any]:
         rows = []
     row = rows[0] if rows else {}
     value = row.get("value") if isinstance(row.get("value"), dict) else {}
-    result = {"enabled": value.get("enabled", True) is not False, "updated_at": row.get("updated_at"),
-              "updated_by": row.get("updated_by")}
+    result = {"enabled": value.get("enabled", True) is not False, "disabled_clients": _clean_ids(value.get("disabled_clients")),
+              "updated_at": row.get("updated_at"), "updated_by": row.get("updated_by")}
     _cache = (time.monotonic(), result)
     return result
 
 
-async def enabled() -> bool:
-    return bool((await status())["enabled"])
+async def enabled(client_id: Optional[str] = None) -> bool:
+    """IA liberada no geral e, quando informada, para a empresa."""
+    return (await reason(client_id)) is None
 
 
-async def set_enabled(value: bool, *, user_id: str) -> Dict[str, Any]:
+async def reason(client_id: Optional[str] = None) -> Optional[str]:
+    """Mensagem de por que a IA está desligada (geral ou da empresa); None quando está ligada."""
+    current = await status()
+    if not current["enabled"]:
+        return DISABLED_MESSAGE
+    cid = str(client_id or "").strip()
+    if cid and cid in current["disabled_clients"]:
+        return CLIENT_DISABLED_MESSAGE
+    return None
+
+
+async def _save(value: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     global _cache
     from .ig_supabase import sb_upsert
     now = datetime.now(timezone.utc).isoformat()
-    await sb_upsert(TABLE, [{"key": KEY, "value": {"enabled": bool(value)}, "updated_at": now, "updated_by": user_id}],
-                    on_conflict="key")
+    await sb_upsert(TABLE, [{"key": KEY, "value": value, "updated_at": now, "updated_by": user_id}], on_conflict="key")
     _cache = None
-    print(f"[platform_ai] switched enabled={bool(value)} user_id={user_id}")
     return await status(fresh=True)
+
+
+async def set_enabled(value: bool, *, user_id: str) -> Dict[str, Any]:
+    current = await status(fresh=True)
+    print(f"[platform_ai] switched enabled={bool(value)} user_id={user_id}")
+    return await _save({"enabled": bool(value), "disabled_clients": current["disabled_clients"]}, user_id)
+
+
+async def set_client_enabled(client_id: str, value: bool, *, user_id: str) -> Dict[str, Any]:
+    cid = str(client_id or "").strip()
+    current = await status(fresh=True)
+    disabled = [c for c in current["disabled_clients"] if c != cid]
+    if not value:
+        disabled.append(cid)
+    print(f"[platform_ai] client_switched client_id={cid} enabled={bool(value)} user_id={user_id}")
+    return await _save({"enabled": current["enabled"], "disabled_clients": disabled}, user_id)
+
+
+async def clients_view() -> List[Dict[str, Any]]:
+    """Empresas da plataforma com o estado da IA de cada uma (para a tela de Consumo de IA)."""
+    from .ig_supabase import sb_select
+    current = await status()
+    rows = await sb_select("clients", select="id,name,trade_name,status", order="name.asc")
+    out = []
+    for row in rows:
+        cid = str(row.get("id") or "")
+        if not cid:
+            continue
+        out.append({"client_id": cid, "name": row.get("trade_name") or row.get("name") or cid,
+                    "status": row.get("status"), "enabled": cid not in current["disabled_clients"]})
+    return out
 
 
 def reset_cache() -> None:

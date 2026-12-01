@@ -342,7 +342,7 @@ async def generate_draft(client_id: str, *, user_id: str, month: Optional[str], 
     from .studio_engines import throttle
     from .studio_llm import INT, STR, arr, llm_json, obj
     from .platform_ai import enabled as platform_ai_enabled
-    ai_on = await platform_ai_enabled()
+    ai_on = await platform_ai_enabled(client_id)
     if ai_on:
         throttle(client_id)
     profile = (await load_profile(client_id))["profile"]
@@ -385,7 +385,7 @@ async def generate_draft(client_id: str, *, user_id: str, month: Optional[str], 
     data: Dict[str, Any] = {}
     manual_reason = None
     if not ai_on:
-        manual_reason = "A IA está desligada: a campanha foi criada em branco para você preencher campo por campo."
+        manual_reason = "A IA está desligada para esta empresa: a campanha foi criada em branco para você preencher campo por campo."
     else:
         try:
             data = await llm_json(client_id=client_id, instructions="Você é gestor de tráfego sênior de agência e escreve anúncios do Meta Ads.",

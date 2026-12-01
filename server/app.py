@@ -142,7 +142,7 @@ class _AiSwitchMiddleware:
         if scope.get("type") != "http":
             return await self.inner(scope, receive, send)
         from services.platform_ai import DISABLED_MESSAGE, REQUEST_HIT
-        holder: Dict[str, bool] = {}
+        holder: Dict[str, Any] = {}
         token = REQUEST_HIT.set(holder)
         state = {"replace": False}
 
@@ -150,7 +150,7 @@ class _AiSwitchMiddleware:
             if message.get("type") == "http.response.start":
                 if holder.get("hit") and int(message.get("status") or 200) >= 400:
                     state["replace"] = True
-                    body = json.dumps({"detail": {"code": "AI_DISABLED", "message": DISABLED_MESSAGE}}).encode()
+                    body = json.dumps({"detail": {"code": "AI_DISABLED", "message": holder.get("message") or DISABLED_MESSAGE}}).encode()
                     original = [(k, v) for k, v in (message.get("headers") or [])
                                 if k.lower() not in (b"content-length", b"content-type")]
                     await send({"type": "http.response.start", "status": 409, "headers": original + [
