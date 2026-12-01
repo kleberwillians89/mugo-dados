@@ -894,6 +894,9 @@ async def export_to_calendar(client_id: str, matrix_id: str, *, user_id: str, id
         if item_id:
             already += 1
             item_ids.append(item_id)
+            # Retentativas também reconstroem o vínculo se a exportação anterior
+            # terminou depois de criar a pauta, mas antes de ligar a tarefa.
+            await _link_exported_calendar(client_id, matrix_id, str(item_id), str(op["id"]), str(op.get("title") or "Post"), user_id)
             continue
         found = await _existing_item(client_id, op["id"])
         if found:
