@@ -21,7 +21,7 @@ import {
   type AppRoute, approvalTokenFromPath,
 } from "./app/routes";
 import { routeAfterInvitationAccepted, shouldOpenHomeAfterSignIn } from "./app/authNavigation";
-import { canonicalizeClientId, clearTenantBrowserState, getActiveClient, MUGO_APP_NAME, setActiveClient } from "./app/activeClient";
+import { canonicalizeClientId, clearTenantBrowserState, getActiveClient, getPreferredClient, MUGO_APP_NAME, setActiveClient } from "./app/activeClient";
 import { setActiveConnectionId } from "./app/connectionState";
 import { canViewAppRoute, OPT_IN_CODES } from "./app/teamRules";
 import { WorkContext, type WorkValue } from "./app/WorkContext";
@@ -406,7 +406,7 @@ function PrivateApp() {
         if (!isCurrent()) return;
         setPendingInvitations(pending);
 
-        const stored = getActiveClient();
+        const stored = getPreferredClient();
         // O tenant recém-entrado pelo onboarding vence o activeClient antigo,
         // mas só se a membership realmente existe na lista validada pelo
         // backend. Caso contrário, o comportamento anterior é preservado.
@@ -1016,6 +1016,7 @@ function PrivateApp() {
           <DataHealthSummary />
           <Suspense fallback={<PageLoading />}>
             <Onboarding
+              key={`integrations:${activeClientId}`}
               isAuthenticated={!!session}
               initialError={bootError}
               onLogout={handleLogout}

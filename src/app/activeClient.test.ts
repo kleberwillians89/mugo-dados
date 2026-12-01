@@ -5,6 +5,7 @@ import {
   canonicalizeClientId,
   getActiveClient,
   getActiveClientId,
+  getPreferredClient,
   setActiveClient,
 } from "./activeClient";
 
@@ -41,6 +42,18 @@ describe("estado multiempresa no navegador", () => {
     expect(getActiveClientId()).toBe("amalie");
     setActiveClient({ id: "roove", name: "Roove", role: "agency_admin" });
     expect(getActiveClient()).toEqual({ id: "roove", name: "Roove", role: "agency_admin" });
+  });
+
+  it("mantém a empresa da aba quando outra aba altera a preferência compartilhada", () => {
+    setActiveClient({ id: "curavino", name: "Curavino" });
+    window.localStorage.setItem("mugo_dados.active_client", JSON.stringify({ id: "roove", name: "Roove" }));
+
+    expect(getActiveClientId()).toBe("curavino");
+    expect(getPreferredClient()?.id).toBe("curavino");
+
+    window.sessionStorage.clear();
+    expect(getActiveClientId()).toBe("");
+    expect(getPreferredClient()?.id).toBe("roove");
   });
 
   it("logout remove empresa, conexão e caches tenant", () => {

@@ -3,7 +3,7 @@ const SELECTED_CONNECTIONS_KEY = "mugo_dados.selected_connections";
 
 export function getActiveConnectionId(): string | null {
   try {
-    const raw = localStorage.getItem(ACTIVE_CONNECTION_KEY);
+    const raw = window.sessionStorage.getItem(ACTIVE_CONNECTION_KEY);
     return raw && raw.trim() ? raw.trim() : null;
   } catch {
     return null;
@@ -14,10 +14,10 @@ export function setActiveConnectionId(connectionId: string | null | undefined): 
   try {
     const nextConnectionId = String(connectionId || "").trim();
     if (!nextConnectionId) {
-      localStorage.removeItem(ACTIVE_CONNECTION_KEY);
+      window.sessionStorage.removeItem(ACTIVE_CONNECTION_KEY);
       return;
     }
-    localStorage.setItem(ACTIVE_CONNECTION_KEY, nextConnectionId);
+    window.sessionStorage.setItem(ACTIVE_CONNECTION_KEY, nextConnectionId);
   } catch {
     // no-op
   }
