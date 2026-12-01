@@ -13,7 +13,7 @@ import {
   documentToEmail, getDocument, listDocuments, listMatrices, matrixWeeks, saveDocument, type DocAIAction, type DocAIResult, type DocKind,
   type DocSummary, type MatrixSummary, type OpportunityCreate, type Platform, type StudioDocument,
 } from "../../app/contentOps";
-import { createDocumentFromTask, linkTaskWork, type TaskContext } from "../../app/taskWork";
+import { createDocumentFromTask, linkTaskWork, listRedacaoReviewTargets, submitRedacaoReview, type RedacaoReviewTarget, type TaskContext } from "../../app/taskWork";
 import KanbanTaskStart from "../work/KanbanTaskStart";
 
 const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
@@ -175,6 +175,9 @@ function DocumentEditor({ doc, canManage, onSaved, onNotice, onArchived }: {
   onNotice: (n: string | null, link?: "calendar" | "email" | "social" | null) => void; onArchived: (id: string) => void;
 }) {
   const [toSocial, setToSocial] = useState(false);
+  const [reviewTargets, setReviewTargets] = useState<RedacaoReviewTarget[] | null>(null);
+  const [reviewSelection, setReviewSelection] = useState("");
+  const reviewAttempt = useRef<{ key: string; id: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [title, setTitle] = useState(doc.title);
   const [kind, setKind] = useState<DocKind>(doc.kind);
@@ -230,6 +233,39 @@ function DocumentEditor({ doc, canManage, onSaved, onNotice, onArchived }: {
     words: ed?.storage.characterCount?.words() ?? 0, chars: ed?.storage.characterCount?.characters() ?? 0,
   }) });
 
+  async function openReview() {
+    const client = getActiveClientId();
+    setSending(true);
+    try {
+      const result = await listRedacaoReviewTargets(doc.id);
+      if (getActiveClientId() !== client) return;
+      setReviewTargets(result.targets);
+      setReviewSelection(result.targets.length === 1 ? `${result.targets[0].task_id}:${result.targets[0].requirement_id}:${result.targets[0].link_id}` : "");
+    } catch (cause) { onNotice(message(cause, "Não foi possível carregar os entregáveis."), null); }
+    finally { setSending(false); }
+  }
+
+  async function sendReview() {
+    const client = getActiveClientId();
+    const target = reviewTargets?.find((t) => `${t.task_id}:${t.requirement_id}:${t.link_id}` === reviewSelection);
+    if (!target || !editor || saveState !== "salvo" || Object.keys(pending.current).length) return;
+    setSending(true);
+    try {
+      const saved = (await getDocument(doc.id)).document;
+      if (getActiveClientId() !== client) return;
+      if (saved.title !== title || saved.kind !== kind || saved.content_html !== editor.getHTML() || Object.keys(pending.current).length) {
+        throw new Error("Salve todas as alterações antes de enviar para aprovação.");
+      }
+      const key = `${client}:${reviewSelection}:${saved.updated_at}`;
+      if (reviewAttempt.current?.key !== key) reviewAttempt.current = { key, id: crypto.randomUUID() };
+      await submitRedacaoReview(target.task_id, { requirement_id: target.requirement_id, link_id: target.link_id,
+        document_id: doc.id, version_id: reviewAttempt.current.id, document_updated_at: saved.updated_at });
+      if (getActiveClientId() !== client) return;
+      reviewAttempt.current = null; setReviewTargets(null); onNotice("Versão enviada para aprovação interna.", null);
+    } catch (cause) { onNotice(message(cause, "Não foi possível enviar para aprovação."), null); }
+    finally { setSending(false); }
+  }
+
   async function sendToEmail() {
     if (!window.confirm("Criar um rascunho no E-mail Marketing com este texto?")) return;
     setSending(true);
@@ -277,6 +313,7 @@ function DocumentEditor({ doc, canManage, onSaved, onNotice, onArchived }: {
         {canManage ? <details className="redacaoSendTo">
           <summary className="ds-button">{sending ? "Enviando…" : "Enviar para…"}</summary>
           <div role="menu" aria-label="Enviar o texto para">
+            <button type="button" role="menuitem" disabled={sending || saveState !== "salvo"} onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement).open = false; void openReview(); }}>Aprovação interna<small>Envia a versão salva</small></button>
             <button type="button" role="menuitem" disabled={sending} onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement).open = false; void flush(); setToCalendar(true); }}>Calendário<small>Vira post em rascunho</small></button>
             <button type="button" role="menuitem" disabled={sending} onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement).open = false; void sendToEmail(); }}>E-mail Marketing<small>Vira rascunho de e-mail</small></button>
             <button type="button" role="menuitem" disabled={sending} onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement).open = false; void flush(); setToSocial(true); }}>Social Media<small>Vira pauta na Matriz de conteúdo</small></button>
@@ -286,6 +323,14 @@ function DocumentEditor({ doc, canManage, onSaved, onNotice, onArchived }: {
         {canManage ? <button type="button" className="studioLink is-danger" onClick={() => void archive()}>Arquivar</button> : null}
       </div>
     </div>
+    {reviewTargets ? <section aria-label="Enviar para aprovação interna">
+      {reviewTargets.length ? <><label>Entregável<select value={reviewSelection} onChange={(event) => setReviewSelection(event.target.value)}>
+        <option value="">Escolha um entregável</option>{reviewTargets.map((t) => <option key={`${t.task_id}:${t.requirement_id}:${t.link_id}`} value={`${t.task_id}:${t.requirement_id}:${t.link_id}`}>
+          {t.task_title} · {t.requirement_title} · {t.content_role === "final" ? "resultado final" : "intermediário"}</option>)}
+      </select></label><button type="button" className="ds-button is-primary" disabled={sending || !reviewSelection || saveState !== "salvo"} onClick={() => void sendReview()}>Enviar para aprovação interna</button></>
+        : <p>Associe este documento a um entregável no detalhe da tarefa antes de enviar.</p>}
+      <button type="button" className="ds-button" disabled={sending} onClick={() => setReviewTargets(null)}>Cancelar</button>
+    </section> : null}
     {canManage && editor ? <Toolbar editor={editor} /> : null}
     <div className={`redacaoBody${aiOpen && canManage ? " has-ai" : ""}`}>
       <div className="redacaoPaper" onClick={() => editor?.chain().focus().run()}>

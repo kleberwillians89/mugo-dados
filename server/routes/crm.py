@@ -41,6 +41,7 @@ ERRORS = {
     "FORBIDDEN": (403, "Só a equipe Mugô faz a aprovação interna."),
     "STAGE_INVALID": (409, "A tarefa mudou de etapa. Atualize a tela."),
     "TASK_DELIVERABLES_INCOMPLETE": (409, "Conclua os entregáveis obrigatórios e suas aprovações antes de concluir a tarefa."),
+    "REVIEW_PENDING": (409, "Decida as versões pendentes antes de avançar a tarefa."),
     "COMMENT_REQUIRED": (422, "Escreva o que precisa mudar."),
     "DELIVERABLE_URL_INVALID": (422, "O link da entrega precisa começar com https://"),
     "STATUS_TRANSITION_REQUIRED": (409, "Mova a tarefa usando uma ação de etapa."),

@@ -10,6 +10,8 @@ const studio = vi.hoisted(() => ({
 }));
 const crm = vi.hoisted(() => ({ listCrmTasks: vi.fn(), taskApproval: vi.fn(), taskHistory: vi.fn(), cancelTask: vi.fn() }));
 const email = vi.hoisted(() => ({ listEmailReviews: vi.fn(), decideEmailReview: vi.fn() }));
+const redacao = vi.hoisted(() => ({ listRedacaoReviews: vi.fn(), decideRedacaoReview: vi.fn() }));
+vi.mock("../app/taskWork", async (original) => ({ ...(await original<typeof import("../app/taskWork")>()), ...redacao }));
 vi.mock("../app/emailMarketing", async (original) => ({ ...(await original<typeof import("../app/emailMarketing")>()), ...email }));
 vi.mock("../app/studio", async (original) => ({ ...(await original<typeof import("../app/studio")>()), ...studio }));
 vi.mock("../app/crm", async (original) => ({ ...(await original<typeof import("../app/crm")>()), ...crm }));
@@ -38,6 +40,7 @@ describe("ApprovalWorkspace", () => {
   beforeEach(() => {
     host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
     email.listEmailReviews.mockResolvedValue({ campaigns: [] });
+    redacao.listRedacaoReviews.mockResolvedValue({ reviews: [] });
     studio.getPipeline.mockResolvedValue({ items: [item("i1", "revisao_interna", "Interna"), item("f1", "com_cliente", "Final")] });
     studio.getItemHistory.mockResolvedValue({ events: [] }); studio.updateCalendarItem.mockResolvedValue({ item: {} });
     studio.decideCalendarItem.mockResolvedValue({ item: {} }); studio.sendForApproval.mockResolvedValue({ link: "https://example.test/aprovar/token" });
@@ -58,6 +61,35 @@ describe("ApprovalWorkspace", () => {
     expect(host.textContent).toContain("Aprovação Interna"); expect(host.textContent).toContain("Interna");
     expect(host.textContent).not.toContain("Final"); expect(host.textContent).not.toContain("Abrir Editável");
     expect(host.textContent).toContain("Solicitar ajuste"); expect(host.textContent).toContain("Aprovar agora");
+  });
+
+  it("mostra o retrato submetido e decide a versão, sem aprovar o job genérico", async () => {
+    studio.getPipeline.mockResolvedValue({ items: [] });
+    crm.listCrmTasks.mockResolvedValue({ available: true, tasks: [task("t1", "Job")] });
+    redacao.listRedacaoReviews.mockResolvedValueOnce({ reviews: [{ id: "v1", task_id: "t1", version: 1,
+      snapshot: { title: "Versão enviada", content_html: "<p>Texto submetido</p>" }, history: [] }] }).mockResolvedValue({ reviews: [] });
+    redacao.decideRedacaoReview.mockResolvedValue({ version: {} });
+    await render("internal");
+    expect([...host.querySelectorAll(".approvalQueue strong")].map((el) => el.textContent)).toEqual(["Versão enviada"]);
+    expect(host.querySelector("iframe")?.getAttribute("srcdoc")).toBe("<p>Texto submetido</p>");
+    await act(async () => { [...host.querySelectorAll("button")].find((el) => el.textContent?.includes("Aprovar agora"))!.click(); await Promise.resolve(); });
+    expect(redacao.decideRedacaoReview).toHaveBeenCalledWith("t1", "v1", "approved", "");
+    expect(crm.taskApproval).not.toHaveBeenCalled();
+  });
+
+  it("solicita ajustes da versão de redação selecionada", async () => {
+    studio.getPipeline.mockResolvedValue({ items: [] });
+    redacao.listRedacaoReviews.mockResolvedValue({ reviews: [{ id: "v2", task_id: "t1", version: 2,
+      snapshot: { title: "Texto", content_html: "<p>Versão submetida</p>" }, history: [] }] });
+    await render("internal");
+    const textarea = host.querySelector<HTMLTextAreaElement>(".approvalNotes>label textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(textarea, "Revisar título");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { [...host.querySelectorAll("button")].find((el) => el.textContent?.includes("Solicitar ajuste"))!.click(); await Promise.resolve(); });
+    expect(redacao.decideRedacaoReview).toHaveBeenCalledWith("t1", "v2", "changes_requested", "Revisar título");
+    expect(crm.taskApproval).not.toHaveBeenCalled();
   });
 
   it.each(["2026-11", "2026-11-01"])("aprova internamente e normaliza o mês %s", async (itemMonth) => {

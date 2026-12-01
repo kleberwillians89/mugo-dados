@@ -361,6 +361,8 @@ async def transition_task(client_id: str, task_id: str, target: str, *, user_id:
             "p_actor_side": "mugo" if is_agency or only_user else "cliente", "p_internal": not client_view,
         })
     except Exception as exc:
+        if "REVIEW_PENDING" in str(exc):
+            raise StudioError("REVIEW_PENDING", "Decida as versões pendentes antes de avançar a tarefa.") from None
         if "TASK_DELIVERABLES_INCOMPLETE" in str(exc):
             raise StudioError("TASK_DELIVERABLES_INCOMPLETE", "Conclua os entregáveis obrigatórios e suas aprovações antes de concluir a tarefa.") from None
         if "STAGE_INVALID" in str(exc):
@@ -428,6 +430,8 @@ async def approval_action(client_id: str, task_id: str, action: str, *, comment:
             "p_internal": bool(internal),
         })
     except Exception as exc:
+        if "REVIEW_PENDING" in str(exc):
+            raise StudioError("REVIEW_PENDING", "Decida as versões pendentes antes de avançar a tarefa.") from None
         if "TASK_DELIVERABLES_INCOMPLETE" in str(exc):
             raise StudioError("TASK_DELIVERABLES_INCOMPLETE", "Conclua os entregáveis obrigatórios e suas aprovações antes de concluir a tarefa.") from None
         if "STAGE_INVALID" in str(exc):

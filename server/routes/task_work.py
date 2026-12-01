@@ -26,7 +26,9 @@ ERRORS = {"TASK_NOT_FOUND": 404, "MODULE_INVALID": 400, "MODE_INVALID": 400, "EM
           "DELIVERABLE_INVALID": 422, "DELIVERABLE_CONFLICT": 409, "DELIVERABLE_APPROVAL_REQUIRED": 409,
           "DELIVERABLE_FINAL_CONTENT_REQUIRED": 409, "TASK_ALREADY_COMPLETED": 409,
           "DELIVERABLE_CONTENT_REQUIRED": 404, "DOCUMENT_NOT_FOUND": 404, "DOCUMENT_CHANGED": 409,
-          "REVIEW_PENDING": 409, "REVIEW_CONFLICT": 409, "STAGE_INVALID": 409}
+          "REVIEW_PENDING": 409, "REVIEW_CONFLICT": 409, "STAGE_INVALID": 409, "REVIEW_NOT_FOUND": 404,
+          "REVIEW_ALREADY_DECIDED": 409, "REVIEW_DECISION_INVALID": 422, "COMMENT_REQUIRED": 422,
+          "TASK_DELIVERABLES_INCOMPLETE": 409}
 
 
 def _http(exc: StudioError) -> HTTPException:
@@ -35,6 +37,8 @@ def _http(exc: StudioError) -> HTTPException:
                 "TASK_ALREADY_COMPLETED": "Reabra a tarefa antes de alterar os entregáveis.",
                 "DOCUMENT_CHANGED": "O documento mudou. Salve e tente novamente.",
                 "REVIEW_PENDING": "Este conteúdo já aguarda decisão.",
+                "REVIEW_ALREADY_DECIDED": "Esta versão já foi decidida. Atualize a fila.",
+                "COMMENT_REQUIRED": "Descreva o ajuste necessário.",
                 "DELIVERABLE_CONFLICT": "O entregável mudou. Atualize a tela e tente novamente."}
     detail = str(exc) if str(exc) != exc.code else messages.get(exc.code, "Não foi possível agora. Tente de novo.")
     return HTTPException(status_code=ERRORS.get(exc.code, 502), detail=detail)
@@ -131,6 +135,66 @@ class RedacaoReviewSubmission(BaseModel):
     document_id: UUID
     version_id: UUID
     document_updated_at: datetime
+
+
+class RedacaoReviewDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    decision: Literal["approved", "changes_requested"]
+    comment: str = Field(default="", max_length=1000)
+
+
+@router.get("/redacao/reviews")
+async def list_redacao_reviews(client_id: str, authorization: Optional[str] = Header(None)):
+    from routes.crm import TASK_APPROVERS
+    from services.ig_supabase import sb_select
+    cid, scope = await _scope(client_id, authorization)
+    await require_client_role(cid, authorization, allowed_roles=TASK_APPROVERS)
+    if not scope.get("team"):
+        raise HTTPException(status_code=403, detail="Aprovação interna não autorizada.")
+    versions = await sb_select("studio_task_deliverable_versions", select="id,task_id,requirement_id,link_id,version,snapshot,submitted_by,submitted_at",
+        filters={"client_id": f"eq.{cid}", "status": "eq.pending"}, order="submitted_at.asc", limit=200)
+    result = []
+    for version in versions:
+        if not isinstance(version.get("snapshot"), dict) or not version["snapshot"].get("document_id"):
+            continue
+        try:
+            task = await task_context.authorized_task(cid, str(version["task_id"]), scope)
+        except StudioError as exc:
+            if exc.code == "TASK_NOT_FOUND": continue
+            raise _http(exc) from None
+        history = await sb_select("studio_task_deliverable_versions", select="id,version,status,submitted_by,submitted_at,decided_by,decided_at,decision_comment",
+            filters={"client_id": f"eq.{cid}", "task_id": f"eq.{version['task_id']}", "requirement_id": f"eq.{version['requirement_id']}", "link_id": f"eq.{version['link_id']}"}, order="version.asc", limit=200)
+        result.append({**version, "task_title": task.get("title") or "Tarefa", "history": history})
+    return {"reviews": result}
+
+
+@router.post("/tasks/{task_id}/redacao-review/{version_id}/decision")
+async def decide_redacao_review(client_id: str, task_id: UUID, version_id: UUID, body: RedacaoReviewDecision,
+                                authorization: Optional[str] = Header(None)):
+    from routes.crm import TASK_APPROVERS
+    from services.auth import get_user_from_bearer
+    from services.ig_supabase import sb_rpc
+    cid, scope = await _scope(client_id, authorization)
+    await require_client_role(cid, authorization, allowed_roles=TASK_APPROVERS)
+    if not scope.get("team"):
+        raise HTTPException(status_code=403, detail="Aprovação interna não autorizada.")
+    uid = await require_user_id(authorization)
+    user = await get_user_from_bearer(authorization) or {}
+    metadata = user.get("user_metadata") or {}
+    actor = str(metadata.get("full_name") or str(user.get("email") or "").split("@")[0] or "Aprovador")[:120]
+    try:
+        await task_context.authorized_task(cid, str(task_id), scope)
+        row = await sb_rpc("decide_redacao_deliverable_review", {"p_client_id": cid, "p_task_id": str(task_id),
+            "p_version_id": str(version_id), "p_decision": body.decision, "p_comment": body.comment,
+            "p_actor_id": uid, "p_actor_name": actor})
+        if not isinstance(row, dict) or not row.get("id"): raise StudioError("WORK_LINK_FAILED")
+        return {"version": row}
+    except StudioError as exc:
+        raise _http(exc) from None
+    except Exception as exc:
+        for code in ("TASK_NOT_FOUND", "REVIEW_NOT_FOUND", "REVIEW_ALREADY_DECIDED", "REVIEW_DECISION_INVALID", "COMMENT_REQUIRED", "DOCUMENT_CHANGED", "DELIVERABLE_CONTENT_REQUIRED", "TASK_DELIVERABLES_INCOMPLETE"):
+            if code in str(exc): raise _http(StudioError(code)) from None
+        raise
 
 
 @router.get("/redacao/{document_id}/review-targets")

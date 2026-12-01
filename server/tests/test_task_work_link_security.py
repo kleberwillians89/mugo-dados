@@ -13,6 +13,26 @@ from routes import task_work  # noqa: E402
 
 
 class WorkLinkSecurityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_review_decision_requires_team_scope_before_rpc(self):
+        task = UUID("11111111-1111-4111-8111-111111111111")
+        version = UUID("22222222-2222-4222-8222-222222222222")
+        with patch.object(task_work, "_scope", AsyncMock(return_value=("tenant-a", {"team": False}))), \
+             patch.object(task_work, "require_client_role", AsyncMock()), \
+             patch("services.ig_supabase.sb_rpc", new_callable=AsyncMock) as rpc:
+            with self.assertRaises(HTTPException) as raised:
+                await task_work.decide_redacao_review("tenant-a", task, version, task_work.RedacaoReviewDecision(decision="approved"), "Bearer fake")
+        self.assertEqual(raised.exception.status_code, 403)
+        rpc.assert_not_awaited()
+
+    async def test_review_queue_requires_team_scope_before_read(self):
+        with patch.object(task_work, "_scope", AsyncMock(return_value=("tenant-a", {"team": False}))), \
+             patch.object(task_work, "require_client_role", AsyncMock()), \
+             patch("services.ig_supabase.sb_select", new_callable=AsyncMock) as select:
+            with self.assertRaises(HTTPException) as raised:
+                await task_work.list_redacao_reviews("tenant-a", "Bearer fake")
+        self.assertEqual(raised.exception.status_code, 403)
+        select.assert_not_awaited()
+
     async def test_review_targets_skip_tasks_not_authorized_to_user(self):
         from services.studio_calendar import StudioError
         doc = UUID("33333333-3333-4333-8333-333333333333")
