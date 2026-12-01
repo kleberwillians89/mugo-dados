@@ -46,6 +46,14 @@ const open = async (title: string) => {
 const drawerButtons = () => [...host.querySelectorAll("[data-drawer] button")].map((b) => b.textContent);
 
 describe("Tarefas com aprovação", () => {
+  it("oferece as três ações de Social Media no detalhe da tarefa", async () => {
+    crm.listCrmTasks.mockResolvedValue({ available: true, tasks: [task("in_progress", { category: "Social Media" })] });
+    await show(<TaskBoard canManage isAgency />);
+    await open("Post in_progress");
+    expect(host.textContent).toContain("Criar nova Matriz");
+    expect(host.textContent).toContain("Inserir em Matriz existente");
+    expect(host.textContent).toContain("Inserir no Calendário");
+  });
   it("mostra o progresso explícito dos entregáveis obrigatórios", async () => {
     crm.listCrmTasks.mockImplementation(async (status?: string) => ({ available: true,
       tasks: status === "completed" ? [] : [task("in_progress", { deliverable_progress: { total: 2, completed: 1 } })] }));

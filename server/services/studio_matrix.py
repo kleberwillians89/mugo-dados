@@ -867,10 +867,13 @@ async def _link_exported_calendar(client_id: str, matrix_id: str, item_id: str,
     """Propaga o vínculo Matriz → tarefa para o post, sem criar uma segunda origem de trabalho."""
     try:
         from .task_context import record_link
-        source = await sb_select("task_work_links", select="task_id,brief_id", limit=20, filters={
+        source = await sb_select("task_work_links", select="task_id,brief_id,operation_key", limit=20, filters={
             "client_id": f"eq.{client_id}", "module": "eq.social_media", "record_id": f"eq.{matrix_id}",
             "link_status": "eq.linked"})
         for link in source:
+            key = str(link.get("operation_key") or "")
+            if key.startswith("social-route:") and not key.endswith(f":{opportunity_id}"):
+                continue
             await record_link(client_id, str(link["task_id"]), module="calendar", record_id=item_id,
                               deliverable=title[:160], brief_id=link.get("brief_id"), user_id=user_id,
                               operation_key=f"calendar:{opportunity_id}")

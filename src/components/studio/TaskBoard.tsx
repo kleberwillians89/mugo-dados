@@ -3,6 +3,7 @@ import { getActiveClientId, getActiveClientName } from "../../app/activeClient";
 import { CRM_UNAVAILABLE_TEXT, TASK_EVENT, TASK_PRIORITY, TASK_STATUS, cancelTask, createTask, dueInfo, listAssignees, listCrmTasks, taskApproval, taskHistory, transitionTask, updateTask, type CrmTask, type CrmUnavailable, type Person, type TaskScope, type TaskAction, type TaskEvent, type TaskInput, type TaskStatus } from "../../app/crm";
 import Drawer from "../Drawer";
 import TaskProduced from "./TaskProduced";
+import SocialTaskActions from "./SocialTaskActions";
 import { getPathForRoute } from "../../app/routes";
 import { STUDIO_FORMATS, decideCalendarItem, getPipeline, listContacts, localParts, sendForApproval, updateCalendarItem, type PipelineItem, type Stage, type StudioStatus } from "../../app/studio";
 import PostReview from "./PostReview";
@@ -385,6 +386,7 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
           <p className={`taskStage is-${current.status}`}><b>{TASK_STATUS[current.status]}</b>{current.approval_round ? ` · rodada ${current.approval_round}` : ""}</p>
           {current.deliverable_url ? <a href={current.deliverable_url} target="_blank" rel="noreferrer noopener">Abrir a entrega ↗</a> : null}
           <TaskProduced key={current.id} taskId={current.id} canComplete={canManage} onRequirementsChanged={() => void load()} />
+          {canManage && current.category?.toLowerCase() === "social media" ? <SocialTaskActions taskId={current.id} canCalendar={isAgency} /> : null}
           {current.calendar_item_id ? <p className="libHint">Ligada a um post do <b>Calendário</b>: o que fizer aqui vale lá também (e vice-versa). <a href={getPathForRoute("calendar")}>Abrir no Calendário →</a></p> : null}
           {current.calendar_item_id && isAgency ? <div className="taskApprovalActions">
             {current.status === "changes" || current.status === "in_progress" ? <>

@@ -499,6 +499,17 @@ class EditTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ExportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_export_links_only_task_for_matching_opportunity(self):
+        links = [
+            {'task_id': 't1', 'operation_key': 'social-route:existing_matrix:o1'},
+            {'task_id': 't2', 'operation_key': 'social-route:existing_matrix:o2'},
+        ]
+        with patch.object(mx, 'sb_select', AsyncMock(return_value=links)), \
+             patch('services.task_context.record_link', AsyncMock()) as record:
+            self.assertTrue(await mx._link_exported_calendar('tenant-a', 'm1', 'c1', 'o1', 'Pauta', 'user'))
+        record.assert_awaited_once()
+        self.assertEqual(record.await_args.args[:2], ('tenant-a', 't1'))
+
     def matrix(self, *ops):
         return {"id": "m1", "client_id": "ruah", "week_start": "2026-11-16", "summary": "s", "opportunities": list(ops)}
 

@@ -7,10 +7,12 @@ aparece como "removido", sem link. Nada aqui escreve.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 from typing import Any, Dict, List
 
 from .ig_supabase import sb_select
 from .task_context import authorized_task, links_for
+from .studio_calendar import SAO_PAULO
 
 MODULE_LABEL = {"email_marketing": "E-mail Marketing", "redacao": "Redação", "social_media": "Social Media",
                 "calendar": "Calendário", "midia_on": "Mídia On", "whatsapp": "WhatsApp"}
@@ -19,7 +21,7 @@ SOURCES = {
     "email_marketing": ("email_campaigns", "id,name,status", "email_marketing", "campanha"),
     "redacao": ("studio_documents", "id,title,status", "redacao", "doc"),
     "social_media": ("studio_content_matrices", "id,week_start,status", "campaigns", "matriz"),
-    "calendar": ("studio_calendar_items", "id,title,status,deleted_at", "calendar", "item"),
+    "calendar": ("studio_calendar_items", "id,title,status,deleted_at,scheduled_at", "calendar", "item"),
     "midia_on": ("studio_ad_drafts", "id,payload,status", "media", "campanha"),
     "whatsapp": ("whatsapp_campaign_drafts", "id,name,status", "whatsapp", "campanha"),
 }
@@ -67,13 +69,23 @@ async def produced(client_id: str, task_id: str, scope: Dict[str, Any]) -> Dict[
         row = (found.get(module) or {}).get(record)
         source = SOURCES.get(module)
         removed = row is None and module in SOURCES or bool((row or {}).get("deleted_at"))
+        query = f"{source[3]}={record}" if source and row and not removed else None
+        operation_key = str(link.get("operation_key") or "")
+        if query and module == "social_media" and operation_key.startswith("social-route:"):
+            query += f"&pauta={operation_key.rsplit(':', 1)[-1]}"
+        if query and module == "calendar" and (row or {}).get("scheduled_at"):
+            try:
+                scheduled = datetime.fromisoformat(str(row['scheduled_at']).replace('Z', '+00:00')).astimezone(SAO_PAULO).date().isoformat()
+                query += f"&data={scheduled}"
+            except ValueError:
+                pass
         items.append({
             "link_id": str(link.get("id") or ""), "module": module, "module_label": MODULE_LABEL.get(module, module), "record_id": record,
             "deliverable": link.get("deliverable") or "", "created_at": link.get("created_at"),
             "name": _name(module, row) if row and not removed else "Removido", "removed": removed,
             "status": STATUS.get(str((row or {}).get("status") or ""), (row or {}).get("status") or ""),
             "route": source[2] if source and row and not removed else None,
-            "query": f"{source[3]}={record}" if source and row and not removed else None,
+            "query": query,
             "completed_at": link.get("completed_at"), "completion_note": link.get("completion_note"),
         })
     return {"task_id": str(task["id"]), "items": items,

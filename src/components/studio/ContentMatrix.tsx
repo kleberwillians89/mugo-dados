@@ -111,6 +111,9 @@ export default function ContentMatrix({ canManage, canApprove = false, onOpenCal
       if (first) {
         const opened = (await getMatrix(first.id)).matrix;
         setMatrix(opened); syncBriefControls(opened);
+        const opportunityId = new URLSearchParams(window.location.search).get("pauta");
+        const opportunity = opened.opportunities.find((item) => item.id === opportunityId);
+        if (opportunity) setEditing(opportunity);
       }
     } catch (cause) { setError(message(cause, "Não foi possível carregar a matriz.")); }
     finally { setLoading(false); }

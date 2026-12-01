@@ -8,8 +8,8 @@
 from __future__ import annotations
 
 from typing import Literal, Optional
-from uuid import UUID
-from datetime import datetime
+from uuid import UUID, NAMESPACE_URL, uuid5
+from datetime import date, datetime
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -111,6 +111,42 @@ class LinkInput(BaseModel):
     module: str = Field(max_length=30)
     record_id: str = Field(min_length=1, max_length=80)
     deliverable: str = Field(default="", max_length=160)
+
+
+class SocialTaskInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["new_matrix", "existing_matrix", "calendar"]
+    operation_id: UUID
+    matrix_id: Optional[UUID] = None
+    scheduled_date: Optional[date] = None
+    new_content: bool = False
+
+
+@router.post("/tasks/{task_id}/social-route")
+async def route_social_task(client_id: str, task_id: UUID, body: SocialTaskInput,
+                            authorization: Optional[str] = Header(None)):
+    from routes.content_ops import SOCIAL_MEDIA
+    from routes.studio import WRITERS, _agency_only
+    from services.social_task_routing import route_task
+    cid, scope = await _scope(client_id, authorization)
+    if body.action == "calendar":
+        await require_client_role(cid, authorization, allowed_roles=WRITERS)
+        await _agency_only(authorization)
+    else:
+        await require_client_role(cid, authorization, allowed_roles=SOCIAL_MEDIA)
+    if body.action == "existing_matrix" and not body.matrix_id:
+        raise HTTPException(status_code=422, detail="Escolha uma matriz.")
+    if body.action == "calendar" and not body.scheduled_date:
+        raise HTTPException(status_code=422, detail="Escolha a data da pauta.")
+    uid = await require_user_id(authorization)
+    operation_id = str(body.operation_id) if body.new_content else str(uuid5(
+        NAMESPACE_URL, f"social-default:{cid}:{task_id}:{body.action}:{body.matrix_id or ''}:{body.scheduled_date or ''}"))
+    try:
+        return await route_task(cid, str(task_id), scope, user_id=uid, action=body.action,
+                                operation_id=operation_id, matrix_id=body.matrix_id,
+                                scheduled_date=body.scheduled_date)
+    except StudioError as exc:
+        raise _http(exc) from None
 
 
 class CompletionInput(BaseModel):
