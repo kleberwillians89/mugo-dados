@@ -90,6 +90,7 @@ const activeClientStore = vi.hoisted(() => ({ current: null as { id: string; nam
 vi.mock("./app/activeClient", () => ({
   MUGO_APP_NAME: "MUGOVERSO",
   canonicalizeClientId: (value: string | null | undefined) => String(value || "").trim(),
+  getPreferredClient: () => activeClientStore.current,
   getActiveClient: () => activeClientStore.current,
   getActiveClientName: () => activeClientStore.current?.name || "Cliente",
   getActiveClientId: () => activeClientStore.current?.id || "",
