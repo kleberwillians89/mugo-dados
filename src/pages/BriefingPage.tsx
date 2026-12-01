@@ -143,6 +143,10 @@ function TeamBrief({ brief, people, busy, run, onChange }: { brief: Brief; peopl
     {waiting ? <div className="ds-notice" role="status"><p className="ds-noticeTitle">Pedido do cliente: confira o briefing e aprove para distribuir.</p>
       <button type="button" className="ds-button is-primary" disabled={busy !== null} onClick={async () => { const r = await run("approve", () => approveBrief(brief.id), "Não foi possível aprovar."); if (r) onChange(r.brief); }}>Aprovar briefing</button></div> : null}
 
+    {b.manual_reason && !editing ? <div className="ds-notice" role="status"><p className="ds-noticeTitle">{b.manual_reason}</p>
+      <p>O pedido foi salvo como briefing. Complete objetivo, público e prazo e distribua normalmente.</p>
+      <button type="button" className="ds-button is-primary" onClick={() => setEditing(true)}>Completar à mão</button></div> : null}
+
     {editing ? <div className="briefEdit">
       {field("title", "Título")}{field("summary", "Resumo", true)}{field("objective", "Objetivo")}{field("key_message", "Mensagem")}
       {field("audience", "Público")}{field("deadline", "Prazo")}{field("goal", "Meta (como provamos o resultado)")}{field("client_summary", "Versão para o cliente", true)}

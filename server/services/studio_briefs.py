@@ -154,6 +154,27 @@ async def generate_brief(client_id: str, request: str, links: List[str], *, inst
     return brief
 
 
+def manual_brief(request: str, reason: str) -> Dict[str, Any]:
+    """Briefing sem IA: o pedido vira o briefing, editável, para a equipe completar e distribuir à mão."""
+    text = " ".join((request or "").split())
+    words = text.split(" ")
+    title = " ".join(words[:8]) + ("…" if len(words) > 8 else "")
+    return {**clean_brief({"titulo": title[:120], "resumo": text[:400]}), "manual": True, "manual_reason": reason}
+
+
+async def _brief_or_manual(client_id: str, request: str, links: List[str]) -> Dict[str, Any]:
+    """A IA monta o briefing; se ela falhar (desligada, sem crédito, fora do ar), o pedido é salvo assim mesmo."""
+    from .platform_ai import is_ai_failure, manual_reason, release_hit
+    try:
+        return await generate_brief(client_id, request, links)
+    except Exception as exc:  # noqa: BLE001 — só falha de IA cai no manual; o resto sobe
+        if not is_ai_failure(exc):
+            raise
+        print(f"[studio][briefs] manual_fallback client_id={client_id} code={getattr(exc, 'code', type(exc).__name__)}")
+        release_hit()
+        return manual_brief(request, manual_reason(exc))
+
+
 # ------------------------------------------------------------------ CRUD
 
 def client_view(row: Dict[str, Any], progress: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
@@ -202,7 +223,7 @@ async def get_brief(client_id: str, brief_id: str, *, team: bool) -> Dict[str, A
 async def create_brief(client_id: str, *, request: str, links: List[str], user_id: str, author: str, team: bool) -> Dict[str, Any]:
     _forget(client_id)  # o pacote da IA relê na próxima geração
     clean_links = [u.strip()[:500] for u in links if isinstance(u, str) and u.strip().startswith("https://")][:10]
-    brief = await generate_brief(client_id, request, clean_links)
+    brief = await _brief_or_manual(client_id, request, clean_links)
     row = await sb_insert(TABLE, {"client_id": client_id, "request": request.strip()[:4000], "links": clean_links, "brief": brief,
                                   "status": "pronto" if team else "aguardando_equipe", "created_by": user_id,
                                   "created_by_name": (author or "")[:120] or None, "created_side": "mugo" if team else "cliente",
@@ -233,6 +254,7 @@ async def update_brief(client_id: str, brief_id: str, patch: Dict[str, Any]) -> 
     for key, n in (("deliverables", 6), ("avoid", 4)):
         if key in patch:
             brief[key] = _items(patch[key], n)
+    brief.pop("manual_reason", None)  # a equipe já mexeu: o aviso do modo manual sai
     update: Dict[str, Any] = {"brief": brief, "updated_at": _now()}
     if patch.get("status") in ("arquivado", "pronto"):
         update["status"] = patch["status"]

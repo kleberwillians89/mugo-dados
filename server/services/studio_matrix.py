@@ -222,6 +222,37 @@ def cap_to_plan(items: List[Dict[str, Any]], request: Dict[str, Any]) -> List[Di
     return out[:MAX_OPPORTUNITIES]
 
 
+MANUAL_TITLE = "Pauta a definir"
+MANUAL_RATIONALE = "Criada sem IA: escreva o tema, o gancho e a legenda à mão."
+_WEEKDAYS = (1, 3, 5, 2, 4, 6, 0)
+
+
+def blank_plan(req: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Grade da Matriz sem IA: o ritmo do Perfil (plataforma × pilar × semana) com pautas em branco para preencher.
+
+    Respeita as cotas por rede e o total por semana (cap_to_plan); pilares e dias se revezam."""
+    platforms = list(req["platforms"])
+    pillars = list(req["pillars"]) or ["Geral"]
+    quotas = {p: int(q) for p, q in (req.get("platform_quotas") or {}).items() if p in platforms}
+    per_week = int(req["posts_per_week"])
+    out: List[Dict[str, Any]] = []
+    pillar_turn = 0
+    for week in range(1, int(req.get("weeks") or WEEKS) + 1):
+        order = [p for p in platforms for _ in range(quotas.get(p, 0))]
+        free = [p for p in platforms if p not in quotas] or platforms
+        i = 0
+        while len(order) < per_week:
+            order.append(free[i % len(free)])
+            i += 1
+        for slot, platform in enumerate(order[:per_week]):
+            pillar = pillars[pillar_turn % len(pillars)]
+            pillar_turn += 1
+            out.append({"platform": platform, "pillar": pillar, "week": week, "weekday": _WEEKDAYS[slot % len(_WEEKDAYS)],
+                        "format": PLATFORM_FORMATS[platform][0], "title": f"{MANUAL_TITLE}: {pillar}"[:LIMITS["title"]],
+                        "hook": None, "angle": None, "caption_draft": None, "rationale": MANUAL_RATIONALE})
+    return cap_to_plan(out, req)
+
+
 def build_prompt(req: Dict[str, Any], profile: Dict[str, Any], intel: Dict[str, Any], recent: Optional[List[Dict[str, Any]]] = None) -> str:
     start: date = req["week_start"]
     total_weeks = int(req.get("weeks") or WEEKS)
@@ -313,11 +344,9 @@ async def generate(client_id: str, data: Dict[str, Any], *, user_id: str, today:
                           "deadline": content.get("deadline"), "goal": content.get("goal"),
                           "deliverables": content.get("deliverables") or [], "avoid": content.get("avoid") or []}
     req = normalize_request(data, profile, today=today)
-    throttle(client_id)
-    intel = await build_content_intelligence(client_id)
-    from .content_variety import recent_content
-    prompt = build_prompt(req, profile, intel, recent=await recent_content(client_id))
     expected = req["posts_per_week"] * req["weeks"]
+    intel: Dict[str, Any] = {}
+    manual: Optional[str] = None
 
     async def attempt(attempt_prompt: str) -> tuple:
         raw = await llm_json(client_id=client_id, instructions=ROLE, prompt=attempt_prompt,
@@ -328,9 +357,24 @@ async def generate(client_id: str, data: Dict[str, Any], *, user_id: str, today:
 
     # A IA raramente acerta a contagem exata (ou erra um pilar/semana): antes a matriz inteira era recusada.
     # Agora tenta de novo uma vez e, se ainda faltar, salva o que veio e avisa o que falta.
-    raw, cleaned, items = await attempt(prompt)
+    from .platform_ai import is_ai_failure, manual_reason, release_hit
+    try:
+        throttle(client_id)
+        intel = await build_content_intelligence(client_id)
+        from .content_variety import recent_content
+        prompt = build_prompt(req, profile, intel, recent=await recent_content(client_id))
+        raw, cleaned, items = await attempt(prompt)
+        if not items:
+            raise StudioError("AI_INVALID_OUTPUT")
+    except Exception as exc:  # noqa: BLE001 — sem IA, a matriz nasce em branco no ritmo do Perfil
+        if not is_ai_failure(exc):
+            raise
+        print(f"[studio][matrix] manual_fallback client_id={client_id} code={getattr(exc, 'code', type(exc).__name__)}")
+        release_hit()
+        manual = manual_reason(exc)
+        raw, cleaned, items = {}, [], blank_plan(req)
     discarded_total = len(raw.get("oportunidades") or []) - len(cleaned)
-    if len(items) < expected:
+    if len(items) < expected and not manual:
         try:
             missing_count = expected - len(items)
             retry_prompt = (prompt + f"\n\nCOMPLEMENTO: já existem {len(items)} pautas válidas. Gere somente {missing_count} novas pautas "
@@ -354,13 +398,13 @@ async def generate(client_id: str, data: Dict[str, Any], *, user_id: str, today:
             pass
     if not items:
         raise StudioError("AI_INVALID_OUTPUT")
-    notes: List[str] = []
+    notes: List[str] = [f"{manual} A grade tem {len(items)} pautas em branco no ritmo do Perfil."] if manual else []
     if len(items) < expected:
         notes.append(f"A IA sugeriu {len(items)} de {expected} pautas planejadas. Faltam {expected - len(items)}; use Gerar pautas restantes ou complete à mão.")
     if discarded_total > 0:
         notes.append(f"{discarded_total} sugestão(ões) da IA fora da plataforma, do pilar, da semana ou repetidas foram descartadas.")
     missing = [p for p in req["platforms"] if not any(i["platform"] == p for i in items)]
-    if missing:
+    if missing and not manual:
         notes.append(f"A IA não sugeriu nada para {', '.join(CHANNEL_LABELS[p] for p in missing)}. Gere de novo ou crie à mão.")
     pillars = [p for p in profile.get("pillars") or [] if p.get("name") in req["pillars"]]
     matrix = await sb_insert(MATRICES, {
@@ -395,28 +439,41 @@ async def complete(client_id: str, matrix_id: str) -> Dict[str, Any]:
     req["pillars"] = _pillar_names({"pillars": matrix.get("pillars") or []})
     req["posts_per_week"] = max(1, (int(matrix.get("target_count") or 1) + int(matrix.get("weeks") or WEEKS) - 1)
                                 // int(matrix.get("weeks") or WEEKS))
-    throttle(client_id)
-    intel = await build_content_intelligence(client_id)
-    existing = [{k: op.get(k) for k in ("platform", "pillar", "week", "weekday", "format", "title", "hook", "angle")}
-                for op in matrix.get("opportunities") or []]
-    prompt = (build_prompt(req, profile, intel, recent=existing)
-              + f"\n\nCOMPLEMENTO DA MATRIZ {matrix_id}: gere somente {missing} pautas novas. "
-                "Não reescreva nem repita nenhuma pauta existente. Responda apenas com as pautas restantes.")
-    raw = await llm_json(client_id=client_id, instructions=ROLE, prompt=prompt,
-                         schema_name="studio_content_matrix_complete", schema=MATRIX_SCHEMA, temperature=0.7, timeout=150)
-    candidates = [c for c in (clean_opportunity(r, platforms=req["platforms"], pillars=req["pillars"], weeks=req["weeks"])
-                              for r in raw.get("oportunidades") or [] if isinstance(r, dict)) if c]
-    existing_keys = {_clip(op.get("title"), 200).lower() for op in matrix.get("opportunities") or []}
-    additions: List[Dict[str, Any]] = []
-    for candidate in candidates:
-        key = _clip(candidate.get("title"), 200).lower()
-        if key not in existing_keys:
-            existing_keys.add(key)
-            additions.append(candidate)
-        if len(additions) >= missing:
-            break
-    if not additions:
-        raise StudioError("AI_INVALID_OUTPUT")
+    intel: Dict[str, Any] = {}
+    from .platform_ai import is_ai_failure, release_hit
+    try:
+        throttle(client_id)
+        intel = await build_content_intelligence(client_id)
+        existing = [{k: op.get(k) for k in ("platform", "pillar", "week", "weekday", "format", "title", "hook", "angle")}
+                    for op in matrix.get("opportunities") or []]
+        prompt = (build_prompt(req, profile, intel, recent=existing)
+                  + f"\n\nCOMPLEMENTO DA MATRIZ {matrix_id}: gere somente {missing} pautas novas. "
+                    "Não reescreva nem repita nenhuma pauta existente. Responda apenas com as pautas restantes.")
+        raw = await llm_json(client_id=client_id, instructions=ROLE, prompt=prompt,
+                             schema_name="studio_content_matrix_complete", schema=MATRIX_SCHEMA, temperature=0.7, timeout=150)
+        candidates = [c for c in (clean_opportunity(r, platforms=req["platforms"], pillars=req["pillars"], weeks=req["weeks"])
+                                  for r in raw.get("oportunidades") or [] if isinstance(r, dict)) if c]
+        existing_keys = {_clip(op.get("title"), 200).lower() for op in matrix.get("opportunities") or []}
+        additions: List[Dict[str, Any]] = []
+        for candidate in candidates:
+            key = _clip(candidate.get("title"), 200).lower()
+            if key not in existing_keys:
+                existing_keys.add(key)
+                additions.append(candidate)
+            if len(additions) >= missing:
+                break
+        if not additions:
+            raise StudioError("AI_INVALID_OUTPUT")
+    except Exception as exc:  # noqa: BLE001 — sem IA, entram pautas em branco nas semanas que faltam
+        if not is_ai_failure(exc):
+            raise
+        print(f"[studio][matrix] manual_complete client_id={client_id} code={getattr(exc, 'code', type(exc).__name__)}")
+        release_hit()
+        current = [{k: op.get(k) for k in ("platform", "week")} for op in matrix.get("opportunities") or []
+                   if op.get("status") != "descartada"]
+        additions = [it for it in cap_to_plan(current + blank_plan(req), req) if it.get("rationale") == MANUAL_RATIONALE][:missing]
+        if not additions:
+            raise StudioError("MATRIX_COMPLETE_NOTHING", "Não há espaço no ritmo do Perfil para novas pautas.") from None
     avoid = list(profile.get("keywords_avoid") or [])
     context = _guard_context(profile, intel, str(matrix.get("focus") or ""))
     position = max((int(op.get("position") or 0) for op in matrix.get("opportunities") or []), default=-1) + 1
@@ -704,12 +761,27 @@ CONTENT_SCHEMA = obj({"gancho": STR, "legenda": STR, "roteiro": STR, "ideia_imag
 
 
 async def create_content(client_id: str, opportunity_id: str, *, instruction: Optional[str] = None,
-                         throttle_calls: bool = True) -> Dict[str, Any]:
+                         throttle_calls: bool = True, manual_fallback: bool = True) -> Dict[str, Any]:
     """A IA cria o conteúdo da pauta: gancho, legenda, roteiro (cenas/slides/telas) e ideia de imagem.
-    ``throttle_calls=False``: a esteira de agentes controla o ritmo dela (2 por vez)."""
+    ``throttle_calls=False``: a esteira de agentes controla o ritmo dela (2 por vez).
+    Sem IA, devolve a pauta como está com ``manual_reason`` (a tela abre para escrever à mão);
+    ``manual_fallback=False`` (esteira de agentes) mantém o erro, porque ali não há ninguém para escrever."""
     current = await _opportunity(client_id, opportunity_id)
     if current.get("status") == "exportada":
         raise StudioError("OPPORTUNITY_EXPORTED")
+    try:
+        return await _create_content_ai(client_id, opportunity_id, current, instruction=instruction, throttle_calls=throttle_calls)
+    except Exception as exc:  # noqa: BLE001 — sem IA, a pauta abre para a equipe escrever à mão
+        from .platform_ai import is_ai_failure, manual_reason, release_hit
+        if not manual_fallback or not is_ai_failure(exc):
+            raise
+        print(f"[studio][matrix] manual_content client_id={client_id} code={getattr(exc, 'code', type(exc).__name__)}")
+        release_hit()
+        return {**current, "manual": True, "manual_reason": manual_reason(exc)}
+
+
+async def _create_content_ai(client_id: str, opportunity_id: str, current: Dict[str, Any], *,
+                             instruction: Optional[str], throttle_calls: bool) -> Dict[str, Any]:
     if throttle_calls:
         throttle(client_id)
     profile = (await load_profile(client_id))["profile"]
