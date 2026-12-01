@@ -334,7 +334,7 @@ async def execute(client_id: str, run: Dict[str, Any], *, user_id: str, phase: i
             nonlocal failed
             async with gate:
                 try:
-                    written[op["id"]] = await matrix.create_content(client_id, op["id"], throttle_calls=False)
+                    written[op["id"]] = await matrix.create_content(client_id, op["id"], throttle_calls=False, manual_fallback=False)
                 except Exception as exc:  # noqa: BLE001 — uma pauta que falhou não derruba a esteira
                     failed += 1
                     print(f"[studio][agents] client_id={client_id} content_failed={type(exc).__name__}")

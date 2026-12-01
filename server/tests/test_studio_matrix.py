@@ -162,16 +162,102 @@ class GenerateTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(r["client_id"] == "ruah" and r["matrix_id"] == "m1" and r["status"] == "sugerida" for r in rows))
         self.assertIn("Bastidores", llm.await_args.kwargs["prompt"])
 
-    async def test_nothing_valid_from_ai_is_an_error_and_nothing_is_saved(self):
-        insert = AsyncMock()
+    async def test_nothing_valid_from_ai_falls_back_to_blank_grid(self):
+        insert, many = AsyncMock(return_value={"id": "m1"}), AsyncMock()
         with patch.object(mx, "load_profile", AsyncMock(return_value={"profile": PROFILE})), \
              patch.object(mx, "build_content_intelligence", AsyncMock(return_value={})), patch.object(mx, "throttle"), \
              patch.object(mx, "llm_json", AsyncMock(return_value={"oportunidades": [op(plataforma="orkut")]})), \
-             patch.object(mx, "sb_insert", insert):
+             patch.object(mx, "sb_insert", insert), patch.object(mx, "sb_insert_many", many), \
+             patch.object(mx, "get_matrix", AsyncMock(return_value={"id": "m1"})), redirect_stdout(io.StringIO()):
+            await mx.generate("ruah", {}, user_id="u1", today=date(2026, 11, 9))
+        self.assertIn("modo manual", insert.await_args.args[1]["notes"][0])
+        self.assertEqual(len(many.await_args.args[1]), 4)  # 1 por semana × 4 semanas
+
+
+class AiNeverBlocksMatrixTests(unittest.IsolatedAsyncioTestCase):
+    """IA desligada, sem crédito ou fora do ar: a Matriz segue no modo manual."""
+
+    def base_patches(self, llm):
+        return [patch.object(mx, "load_profile", AsyncMock(return_value={"profile": PROFILE})),
+                patch.object(mx, "build_content_intelligence", AsyncMock(return_value={})), patch.object(mx, "throttle"),
+                patch.object(mx, "llm_json", llm)]
+
+    async def test_generate_without_ai_creates_blank_grid_in_profile_rhythm(self):
+        from contextlib import ExitStack
+        profile = {**PROFILE, "posts_per_week": 3, "posts_per_week_by_platform": {"tiktok": 1}}
+        insert, many = AsyncMock(return_value={"id": "m1"}), AsyncMock()
+        with ExitStack() as stack:
+            for p in self.base_patches(AsyncMock(side_effect=StudioError("AI_PROVIDER_QUOTA"))):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(mx, "load_profile", AsyncMock(return_value={"profile": profile})))
+            stack.enter_context(patch.object(mx, "sb_insert", insert))
+            stack.enter_context(patch.object(mx, "sb_insert_many", many))
+            stack.enter_context(patch.object(mx, "get_matrix", AsyncMock(return_value={"id": "m1"})))
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            await mx.generate("ruah", {"weeks": 2}, user_id="u1", today=date(2026, 11, 9))
+        rows = many.await_args.args[1]
+        self.assertEqual(len(rows), 6)  # 3 por semana × 2 semanas
+        self.assertEqual(sum(1 for r in rows if r["platform"] == "tiktok" and r["week"] == 1), 1)  # cota da rede respeitada
+        self.assertEqual({r["pillar"] for r in rows}, {"Bastidores", "Produto"})  # pilares se revezam
+        self.assertTrue(all(r["title"].startswith(mx.MANUAL_TITLE) and r["status"] == "sugerida" for r in rows))
+        self.assertIn("modo manual", insert.await_args.args[1]["notes"][0])
+
+    async def test_generate_with_ai_switched_off_never_calls_provider(self):
+        from services.platform_ai import disabled_error
+        from contextlib import ExitStack
+        llm = AsyncMock(side_effect=disabled_error())
+        many = AsyncMock()
+        with ExitStack() as stack:
+            for p in self.base_patches(llm):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(mx, "sb_insert", AsyncMock(return_value={"id": "m1"})))
+            stack.enter_context(patch.object(mx, "sb_insert_many", many))
+            stack.enter_context(patch.object(mx, "get_matrix", AsyncMock(return_value={"id": "m1"})))
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            await mx.generate("ruah", {}, user_id="u1", today=date(2026, 11, 9))
+        self.assertEqual(llm.await_count, 1)  # não fica tentando de novo
+        many.assert_awaited_once()
+
+    async def test_business_errors_still_raise(self):
+        with patch.object(mx, "load_profile", AsyncMock(return_value={"profile": {**PROFILE, "pillars": []}})):
             with self.assertRaises(StudioError) as ctx:
                 await mx.generate("ruah", {}, user_id="u1", today=date(2026, 11, 9))
-        self.assertEqual(ctx.exception.code, "AI_INVALID_OUTPUT")
-        insert.assert_not_awaited()
+        self.assertEqual(ctx.exception.code, "MATRIX_PILLARS_REQUIRED")
+
+    async def test_complete_without_ai_adds_blank_slots_only_where_missing(self):
+        from contextlib import ExitStack
+        matrix = {"id": "m1", "weeks": 2, "week_start": "2026-11-16", "platforms": ["instagram", "tiktok"],
+                  "pillars": PROFILE["pillars"], "target_count": 2, "missing_count": 1, "focus": "",
+                  "opportunities": [{"platform": "instagram", "week": 1, "position": 0, "title": "Já existe", "status": "sugerida"}]}
+        many = AsyncMock()
+        with ExitStack() as stack:
+            for p in self.base_patches(AsyncMock(side_effect=StudioError("AI_PROVIDER_TIMEOUT"))):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(mx, "get_matrix", AsyncMock(return_value=matrix)))
+            stack.enter_context(patch.object(mx, "sb_insert_many", many))
+            stack.enter_context(patch.object(mx, "_mark_changed", AsyncMock()))
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            await mx.complete("ruah", "m1")
+        rows = many.await_args.args[1]
+        self.assertEqual([(r["week"], r["position"]) for r in rows], [(2, 1)])  # só a semana 2, depois da pauta existente
+
+    async def test_create_content_without_ai_returns_pauta_for_manual_writing(self):
+        current = {"id": "o1", "matrix_id": "m1", "platform": "instagram", "format": "carrossel", "title": "Tema", "status": "sugerida"}
+        update = AsyncMock()
+        with patch.object(mx, "_opportunity", AsyncMock(return_value=current)), patch.object(mx, "throttle"), \
+             patch.object(mx, "load_profile", AsyncMock(side_effect=StudioError("AI_DISABLED", "IA desligada"))), \
+             patch.object(mx, "sb_update", update), redirect_stdout(io.StringIO()):
+            out = await mx.create_content("ruah", "o1")
+        self.assertTrue(out["manual"])
+        self.assertEqual(out["manual_reason"], "IA desligada")
+        update.assert_not_awaited()  # nada é sobrescrito
+
+    async def test_agent_pipeline_keeps_the_error(self):
+        current = {"id": "o1", "matrix_id": "m1", "platform": "instagram", "format": "carrossel", "title": "Tema", "status": "sugerida"}
+        with patch.object(mx, "_opportunity", AsyncMock(return_value=current)), \
+             patch.object(mx, "load_profile", AsyncMock(side_effect=StudioError("AI_PROVIDER_QUOTA"))):
+            with self.assertRaises(StudioError):
+                await mx.create_content("ruah", "o1", throttle_calls=False, manual_fallback=False)
 
 
 class PartialGenerateTests(unittest.IsolatedAsyncioTestCase):

@@ -118,3 +118,46 @@ class MoneyTests(unittest.TestCase):
     def test_brazilian_amounts(self):
         for raw, expected in (("R$ 3.000", 3000.0), ("3000", 3000.0), ("3.000,50", 3000.5), ("3 mil", 3000.0), ("", None), ("1.5", 1.5)):
             self.assertEqual(sb.parse_brl(raw), expected, raw)
+
+
+class AiNeverBlocksBriefTests(unittest.IsolatedAsyncioTestCase):
+    """Sem IA (desligada, sem crédito, fora do ar), o pedido vira briefing manual em vez de erro."""
+
+    async def create(self, error):
+        import io
+        from contextlib import redirect_stdout
+        with patch.object(sb, "generate_brief", AsyncMock(side_effect=error)), \
+             patch.object(sb, "sb_insert", AsyncMock(side_effect=lambda t, row: {**row, "id": "b9", "created_at": "x"})) as insert, \
+             redirect_stdout(io.StringIO()):
+            await sb.create_brief("ruah", request="Campanha de Natal para os decants com frete grátis até dia 20",
+                                  links=[], user_id="u", author="Kleber", team=True)
+        return insert.await_args.args[1]
+
+    async def test_quota_error_saves_request_as_manual_brief(self):
+        row = await self.create(StudioError("AI_PROVIDER_QUOTA"))
+        brief = row["brief"]
+        self.assertTrue(brief["manual"])
+        self.assertEqual(brief["title"], "Campanha de Natal para os decants com frete…")
+        self.assertIn("frete grátis até dia 20", brief["summary"])
+        self.assertEqual(brief["destinations"], [])
+        self.assertIn("modo manual", brief["manual_reason"])
+        self.assertEqual(row["status"], "pronto")
+
+    async def test_switched_off_uses_switch_message(self):
+        from services.platform_ai import CLIENT_DISABLED_MESSAGE, disabled_error
+        row = await self.create(disabled_error(CLIENT_DISABLED_MESSAGE))
+        self.assertEqual(row["brief"]["manual_reason"], CLIENT_DISABLED_MESSAGE)
+
+    async def test_non_ai_errors_still_raise(self):
+        with patch.object(sb, "generate_brief", AsyncMock(side_effect=StudioError("BRIEF_SAVE_FAILED"))):
+            with self.assertRaises(StudioError):
+                await sb.create_brief("ruah", request="x", links=[], user_id="u", author="K", team=True)
+
+    async def test_editing_clears_the_manual_notice(self):
+        current = {**ROW, "brief": {**ROW["brief"], "manual": True, "manual_reason": "aviso"}}
+        with patch.object(sb, "get_brief", AsyncMock(return_value=current)), \
+             patch.object(sb, "sb_update", AsyncMock(side_effect=lambda t, filters, patch: [{**current, **patch}])), \
+             patch.object(sb, "_forget", lambda cid: None):
+            out = await sb.update_brief("ruah", "b1", {"objective": "Vender 100 decants"})
+        self.assertNotIn("manual_reason", out["brief"])
+        self.assertTrue(out["brief"]["manual"])

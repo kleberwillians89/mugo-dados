@@ -139,8 +139,38 @@ async def _context(client_id: str) -> Dict[str, Any]:
             "sales": {k: sales.get(k) for k in ("revenue", "orders", "top_campaign", "channels")} if sales else {}}
 
 
+EMPTY_PIECES: Dict[str, Any] = {
+    "meta_ads": [{"angulo": "", "texto_principal": "", "titulo": "", "descricao": "", "cta": ""}],
+    "google_ads": {"titulos": [], "descricoes": []},
+    "post": {"legenda": "", "cta": "", "ideia_visual": ""},
+    "reels": {"duracao_segundos": 15, "gancho": "", "texto_capa": "", "cenas": [], "cta": ""},
+    "stories": [{"quadro": 1, "texto": "", "visual": "", "acao": ""}],
+    "whatsapp": {"mensagem": ""},
+    "email": {"assunto": "", "preheader": "", "corpo": ""},
+}
+
+
 async def generate(client_id: str, briefing: Dict[str, Any], *, user_id: str) -> Dict[str, Any]:
+    """A IA escreve conceito e peças. Sem IA (desligada, sem crédito, fora do ar), a campanha é criada com as peças
+    em branco para a equipe escrever à mão (PUT da peça); o aviso vai em ``package.manual_reason``."""
     brief = normalize_briefing(briefing)
+    from .platform_ai import is_ai_failure, manual_reason, release_hit
+    try:
+        package = await _generate_package(client_id, brief)
+    except Exception as exc:  # noqa: BLE001 — só falha de IA cai no manual
+        if not is_ai_failure(exc):
+            raise
+        print(f"[studio][campaigns] manual_fallback client_id={client_id} code={getattr(exc, 'code', type(exc).__name__)}")
+        release_hit()
+        package = {"concept": {}, "titles": [], "manual": True, "manual_reason": manual_reason(exc),
+                   "pieces": {c: _piece(c, json.loads(json.dumps(EMPTY_PIECES[c])), []) for c in brief["channels"]},
+                   "generated_at": datetime.now(timezone.utc).isoformat()}
+    row = await sb_insert(CAMPAIGNS, {"client_id": client_id, "name": brief["name"], "briefing": brief, "package": package,
+                                      "created_by": user_id})
+    return row or {"briefing": brief, "package": package}
+
+
+async def _generate_package(client_id: str, brief: Dict[str, Any]) -> Dict[str, Any]:
     throttle(client_id)
     ctx = await _context(client_id)
     channels = brief["channels"]
@@ -156,9 +186,7 @@ async def generate(client_id: str, briefing: Dict[str, Any], *, user_id: str) ->
     package = {"concept": data.get("conceito") or {}, "titles": (data.get("titulos") or [])[:3],
                "pieces": {c: _piece(c, data.get(c), ctx["avoid"], _guard_context(brief, ctx)) for c in channels},
                "generated_at": datetime.now(timezone.utc).isoformat()}
-    row = await sb_insert(CAMPAIGNS, {"client_id": client_id, "name": brief["name"], "briefing": brief, "package": package,
-                                      "created_by": user_id})
-    return row or {"briefing": brief, "package": package}
+    return package
 
 
 async def regenerate_piece(client_id: str, campaign_id: str, channel: str, *, instruction: Optional[str]) -> Dict[str, Any]:
@@ -212,7 +240,8 @@ async def edit_piece(client_id: str, campaign_id: str, channel: str, content: An
     profile = (await load_profile(client_id))["profile"]
     context = json.dumps({"briefing": campaign.get("briefing"), "marca": profile}, ensure_ascii=False, default=str)
     pieces[channel] = {**_piece(channel, _clean(content), list(profile.get("keywords_avoid") or []), context), "edited": True}
-    return await _save_package(client_id, campaign_id, {**campaign["package"], "pieces": pieces})
+    package = {k: v for k, v in campaign["package"].items() if k != "manual_reason"}  # já escreveram: sai o aviso do manual
+    return await _save_package(client_id, campaign_id, {**package, "pieces": pieces})
 
 
 async def set_status(client_id: str, campaign_id: str, status: str) -> Dict[str, Any]:

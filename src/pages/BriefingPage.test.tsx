@@ -109,4 +109,15 @@ describe("Briefing", () => {
     expect(host.querySelector(".briefDestinations")).toBeNull();
     expect(btn("Enviar pedido")).toBeTruthy();
   });
+  it("sem IA, o pedido vira briefing manual com aviso e botão para completar", async () => {
+    const manual = { ...BRIEF, brief: { title: "BF de decant com 3 mil", summary: "BF de decant com 3 mil", destinations: [], roles: [],
+      manual: true, manual_reason: "A IA está desligada para esta empresa. Siga no modo manual." } };
+    api.listBriefs.mockResolvedValue({ briefs: [manual], team: true, destinations: {}, roles: {} });
+    await show();
+    expect(host.textContent).toContain("A IA está desligada para esta empresa");
+    expect(host.textContent).toContain("O pedido foi salvo como briefing");
+    await act(async () => { btn("Completar à mão").click(); });
+    expect(host.querySelector(".briefEdit")).not.toBeNull();
+    expect(host.textContent).not.toContain("O pedido foi salvo como briefing");
+  });
 });

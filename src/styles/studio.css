@@ -2040,3 +2040,17 @@
 .redacaoSendTo>div button{display:grid;gap:2px;padding:8px 10px;border:0;border-radius:8px;background:none;text-align:left;font:inherit;font-weight:600;color:inherit;cursor:pointer}
 .redacaoSendTo>div button:hover{background:var(--surface-muted,#f4f4f5)}
 .redacaoSendTo>div small{font-weight:400;font-size:12px;color:var(--text-muted,#6b7280)}
+
+/* Interruptor geral da IA (Consumo de IA) */
+.platformAiSwitch{padding:16px 18px;margin:8px 0 16px;border:1px solid #d6e4ea;border-radius:12px;background:#f3f8fa}
+.platformAiSwitchHead{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.platformAiClients{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+.platformAiClients li{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid #d6e4ea;border-radius:10px;background:#fff}
+.platformAiClients li span{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.platformAiClients li small{color:#2f6f4e;font-size:12px;white-space:nowrap}
+.platformAiClients li.is-off{background:#fdf6ec;border-color:#e7c9a5}
+.platformAiClients li.is-off small{color:#9a5b13}
+.platformAiClients .ds-button{min-height:30px;padding:4px 12px}
+.platformAiSwitch h2{margin:0 0 4px;font-size:16px}
+.platformAiSwitch p{margin:0;font-size:13px;color:#4a5560}
+.platformAiSwitch.is-off{border-color:#e7c9a5;background:#fdf6ec}

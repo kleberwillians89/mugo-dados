@@ -9,6 +9,8 @@ export type BriefContent = {
   deliverables?: string[]; avoid?: string[]; goal?: string; client_summary?: string;
   destinations?: { key: BriefDestination; why: string }[]; roles?: { role: BriefingRole; what: string }[];
   media?: { objective: string | null; budget: number | null }; clipping_terms?: string[]; creators_type?: string | null;
+  /** Briefing montado sem IA (desligada, sem crédito, fora do ar): o pedido virou o briefing; o aviso some ao editar. */
+  manual?: boolean; manual_reason?: string;
 };
 export type BriefSent = { status: "feito" | "falhou"; detail: string; at: string; ref?: Record<string, unknown> };
 export type Brief = {

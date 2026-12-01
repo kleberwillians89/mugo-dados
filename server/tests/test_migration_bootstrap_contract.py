@@ -16,6 +16,17 @@ KNOWN_LOGICAL_COLLISIONS = {
     ],
 }
 KNOWN_UNPUBLISHED_NUMBERS = set(range(123, 130))
+# PR #611 owns this block. While it is outside main, 000179 can follow 000172.
+BRIEFING_MIGRATIONS = (
+    "20270201000100_000173_brief_redacao_link.sql",
+    "20270201000200_000174_atomic_task_transition.sql",
+    "20270201000300_000175_task_deliverable_requirements.sql",
+    "20270201000400_000176_task_requirement_write.sql",
+    "20270201000500_000177_redacao_review_submit.sql",
+    "20270201000600_000178_redacao_review_decision.sql",
+)
+TIKTOK_SCHEDULE_MIGRATION = "20270201000700_000179_tiktok_direct_schedule.sql"
+
 
 
 def historical_migration_names() -> list[str]:
@@ -29,11 +40,21 @@ def historical_migration_names() -> list[str]:
 def assert_migration_sequence(test: unittest.TestCase, names: list[str]) -> None:
     test.assertEqual(len(names), len(set(names)), "Migration filenames must be unique")
     logical_numbers = [int(name.split("_", 2)[1]) for name in names]
+    excluded_numbers = KNOWN_UNPUBLISHED_NUMBERS.copy()
+    briefing_numbers = {int(name.split("_", 2)[1]) for name in BRIEFING_MIGRATIONS}
+    briefing_names = [
+        name for name in names if int(name.split("_", 2)[1]) in briefing_numbers
+    ]
+    if briefing_names:
+        test.assertEqual(sorted(briefing_names), list(BRIEFING_MIGRATIONS))
+    elif TIKTOK_SCHEDULE_MIGRATION in names:
+        excluded_numbers.update(briefing_numbers)
+
     unique_numbers = sorted(set(logical_numbers))
     expected = [
         number
         for number in range(1, max(unique_numbers) + 1)
-        if number not in KNOWN_UNPUBLISHED_NUMBERS
+        if number not in excluded_numbers
     ]
     test.assertEqual(unique_numbers, expected)
 
@@ -56,7 +77,7 @@ def assert_migration_sequence(test: unittest.TestCase, names: list[str]) -> None
         [
             number
             for number in range(HISTORICAL_LAST_NUMBER + 1, max(unique_numbers) + 1)
-            if number not in KNOWN_UNPUBLISHED_NUMBERS
+            if number not in excluded_numbers
         ],
     )
 

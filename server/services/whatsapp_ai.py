@@ -213,8 +213,14 @@ ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 
 
 async def _claude(api_key: str, *, model: str, system: str, prompt: str, schema: Dict[str, Any],
-                  max_tokens: int = 900, temperature: float = 0.5, timeout: float = 25) -> Dict[str, Any]:
+                  max_tokens: int = 900, temperature: float = 0.5, timeout: float = 25,
+                  client_id: Optional[str] = None) -> Dict[str, Any]:
     """Resposta estruturada do Claude (ferramenta obrigatória com o mesmo schema da resposta)."""
+    from .platform_ai import mark_hit, reason as platform_ai_reason
+    off = await platform_ai_reason(client_id)
+    if off:
+        mark_hit(off)
+        raise WhatsAppAiError("AI_DISABLED", off)
     body = {"model": model, "max_tokens": max_tokens, "temperature": temperature, "system": system,
             "messages": [{"role": "user", "content": prompt}],
             "tools": [{"name": "responder", "description": "Resposta da marca para a cliente no WhatsApp.", "input_schema": schema}],
@@ -655,7 +661,7 @@ async def decide(client_id: str, *, settings: Dict[str, Any], catalog: Optional[
         try:
             from .crypto import decrypt_secret
             raw = await _claude(plain or decrypt_secret(secret), model=settings.get("claude_model") or "claude-sonnet-5-5",
-                                system=BASE_RULES, prompt=prompt, schema=_schema())
+                                system=BASE_RULES, prompt=prompt, schema=_schema(), client_id=client_id)
         except Exception as exc:  # noqa: BLE001 — Claude fora do ar ou sem crédito: a IA da plataforma responde
             print(f"[whatsapp_ai] claude_fallback client_id={client_id} {type(exc).__name__}:{getattr(exc, 'message', '')[:60]}")
     if raw is None:

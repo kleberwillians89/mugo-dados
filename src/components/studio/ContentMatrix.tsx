@@ -130,6 +130,12 @@ export default function ContentMatrix({ canManage, canApprove = false, onOpenCal
 
   async function createContent(op: Opportunity, instruction?: string) {
     const r = await run(`c:${op.id}`, () => createOpportunityContent(op.matrix_id, op.id, instruction), "Não foi possível criar o conteúdo.");
+    if (r && r.opportunity.manual_reason) {
+      // Sem IA: nada foi alterado; a pauta abre para escrever gancho, legenda e roteiro à mão.
+      const plain = { ...r.opportunity, manual: undefined, manual_reason: undefined };
+      setEditing(plain); setNotice(`${r.opportunity.manual_reason} Escreva o conteúdo desta pauta no editor.`);
+      return;
+    }
     if (r) { replace(r.opportunity); setEditing((current) => (current && current.id === op.id ? r.opportunity : current)); }
   }
   const replace = (op: Opportunity) => setMatrix((m) => (m ? { ...m, opportunities: m.opportunities.map((o) => (o.id === op.id ? op : o)) } : m));

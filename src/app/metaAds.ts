@@ -99,6 +99,8 @@ export type AdDraft = {
   id: string; month: string | null; source_campaign: string | null; status: "rascunho" | "publicando" | "publicada" | "erro";
   payload: AdPayload; missing: string[]; meta_ids: Record<string, string>; ads_manager_url: string | null; error: string | null; joined?: boolean;
   published_at: string | null; updated_at: string | null;
+  /** Presente quando a campanha foi criada em branco (IA desligada ou sem resposta). */
+  manual_reason?: string;
 };
 export type AudienceRef = { id: string; name: string };
 /** Público que já existe na conta de anúncios do cliente. ready=false: o Meta não entrega (pequeno ou preparando). */

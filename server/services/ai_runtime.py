@@ -114,6 +114,10 @@ async def resolve(client_id: str | None, requested_model: str | None = None) -> 
         if environment in {"production", "prod"}:
             raise AiRuntimeError("AI_TENANT_REQUIRED", "Empresa nao identificada.", 400)
         cid = "local-test"
+    from .platform_ai import disabled_error, reason as platform_ai_reason
+    off = await platform_ai_reason(cid)
+    if off:
+        raise disabled_error(off)
     row = await _row(cid)
     mode = str((row or {}).get("mode") or "platform_managed")
     configured_model = str((row or {}).get("model") or os.getenv("OPENAI_MODEL") or DEFAULT_MODEL)
