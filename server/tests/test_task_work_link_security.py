@@ -12,6 +12,28 @@ from routes import task_work  # noqa: E402
 
 
 class WorkLinkSecurityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_completion_requires_manager_and_never_calls_rpc_if_denied(self):
+        task = UUID("33333333-3333-4333-8333-333333333333")
+        requirement = UUID("11111111-1111-4111-8111-111111111111")
+        with patch.object(task_work, "_scope", AsyncMock(return_value=("tenant-a", {}))), \
+             patch.object(task_work, "require_client_role", AsyncMock(side_effect=HTTPException(status_code=403))), \
+             patch("services.ig_supabase.sb_rpc", new_callable=AsyncMock) as rpc:
+            with self.assertRaises(HTTPException) as raised:
+                await task_work.complete_deliverable("tenant-a", task, requirement, task_work.CompletionInput(), "Bearer fake")
+        self.assertEqual(raised.exception.status_code, 403)
+        rpc.assert_not_awaited()
+
+    async def test_requirement_list_rejects_cross_tenant_task_before_select(self):
+        from services.studio_calendar import StudioError
+        task = UUID("33333333-3333-4333-8333-333333333333")
+        with patch.object(task_work, "_scope", AsyncMock(return_value=("tenant-b", {}))), \
+             patch.object(task_work.task_context, "authorized_task", AsyncMock(side_effect=StudioError("TASK_NOT_FOUND"))), \
+             patch("services.ig_supabase.sb_select", new_callable=AsyncMock) as select:
+            with self.assertRaises(HTTPException) as raised:
+                await task_work.list_deliverables("tenant-b", task, "Bearer fake")
+        self.assertEqual(raised.exception.status_code, 404)
+        select.assert_not_awaited()
+
     async def test_requirement_requires_authorized_manager(self):
         body = task_work.DeliverableAssignment(requirement_id=UUID("11111111-1111-4111-8111-111111111111"),
             link_id=UUID("22222222-2222-4222-8222-222222222222"), title="Post", content_role="final")

@@ -22,11 +22,16 @@ EMAIL_WRITERS = ("agency_admin", "client_admin")
 ERRORS = {"TASK_NOT_FOUND": 404, "MODULE_INVALID": 400, "MODE_INVALID": 400, "EMAIL_OFFER_OVER_LIMIT": 422,
           "AI_TENANT_LEAK": 422, "WORK_IN_PROGRESS": 409, "WORK_ALREADY_LINKED": 409,
           "WORK_LINK_FAILED": 503, "WORK_LINK_NOT_FOUND": 404, "DELIVERABLE_NOT_FOUND": 404,
-          "DELIVERABLE_INVALID": 422, "DELIVERABLE_CONFLICT": 409}
+          "DELIVERABLE_INVALID": 422, "DELIVERABLE_CONFLICT": 409, "DELIVERABLE_APPROVAL_REQUIRED": 409,
+          "DELIVERABLE_FINAL_CONTENT_REQUIRED": 409, "TASK_ALREADY_COMPLETED": 409}
 
 
 def _http(exc: StudioError) -> HTTPException:
-    detail = str(exc) if str(exc) != exc.code else "Não foi possível agora. Tente de novo."
+    messages = {"DELIVERABLE_APPROVAL_REQUIRED": "Aprove a versão atual antes de concluir o entregável.",
+                "DELIVERABLE_FINAL_CONTENT_REQUIRED": "Associe o conteúdo final antes de concluir o entregável.",
+                "TASK_ALREADY_COMPLETED": "Reabra a tarefa antes de alterar os entregáveis.",
+                "DELIVERABLE_CONFLICT": "O entregável mudou. Atualize a tela e tente novamente."}
+    detail = str(exc) if str(exc) != exc.code else messages.get(exc.code, "Não foi possível agora. Tente de novo.")
     return HTTPException(status_code=ERRORS.get(exc.code, 502), detail=detail)
 
 
@@ -114,6 +119,19 @@ class DeliverableAssignment(BaseModel):
     content_role: Literal["final", "intermediate"]
 
 
+@router.get("/tasks/{task_id}/deliverables")
+async def list_deliverables(client_id: str, task_id: UUID, authorization: Optional[str] = Header(None)):
+    from services.ig_supabase import sb_select
+    cid, scope = await _scope(client_id, authorization)
+    try:
+        await task_context.authorized_task(cid, str(task_id), scope)
+        rows = await sb_select("studio_task_deliverable_requirements", select="id,title,approval_required,completed_at",
+                               filters={"client_id": f"eq.{cid}", "task_id": f"eq.{task_id}"}, order="created_at.asc", limit=200)
+        return {"requirements": rows}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
 @router.post("/tasks/{task_id}/deliverables")
 async def assign_deliverable(client_id: str, task_id: UUID, body: DeliverableAssignment,
                              authorization: Optional[str] = Header(None)):
@@ -135,7 +153,33 @@ async def assign_deliverable(client_id: str, task_id: UUID, body: DeliverableAss
     except StudioError as exc:
         raise _http(exc) from None
     except Exception as exc:
-        for code in ("TASK_NOT_FOUND", "WORK_LINK_NOT_FOUND", "DELIVERABLE_NOT_FOUND", "DELIVERABLE_INVALID", "DELIVERABLE_CONFLICT"):
+        for code in ("TASK_NOT_FOUND", "WORK_LINK_NOT_FOUND", "DELIVERABLE_NOT_FOUND", "DELIVERABLE_INVALID", "DELIVERABLE_CONFLICT", "TASK_ALREADY_COMPLETED"):
+            if code in str(exc):
+                raise _http(StudioError(code)) from None
+        raise
+
+
+@router.post("/tasks/{task_id}/deliverables/{requirement_id}/completion")
+async def complete_deliverable(client_id: str, task_id: UUID, requirement_id: UUID, body: CompletionInput,
+                               authorization: Optional[str] = Header(None)):
+    from routes.crm import TASK_MANAGERS
+    from services.ig_supabase import sb_rpc
+    cid, scope = await _scope(client_id, authorization)
+    await require_client_role(cid, authorization, allowed_roles=TASK_MANAGERS)
+    uid = await require_user_id(authorization)
+    try:
+        await task_context.authorized_task(cid, str(task_id), scope)
+        row = await sb_rpc("set_task_requirement_completion", {
+            "p_client_id": cid, "p_task_id": str(task_id), "p_requirement_id": str(requirement_id),
+            "p_completed": body.completed, "p_actor_id": uid,
+        })
+        if not isinstance(row, dict) or not row.get("id"):
+            raise StudioError("WORK_LINK_FAILED")
+        return {"requirement": row}
+    except StudioError as exc:
+        raise _http(exc) from None
+    except Exception as exc:
+        for code in ("TASK_NOT_FOUND", "DELIVERABLE_NOT_FOUND", "DELIVERABLE_APPROVAL_REQUIRED", "DELIVERABLE_FINAL_CONTENT_REQUIRED", "TASK_ALREADY_COMPLETED"):
             if code in str(exc):
                 raise _http(StudioError(code)) from None
         raise

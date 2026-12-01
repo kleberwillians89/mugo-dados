@@ -49,6 +49,14 @@ export const createDocumentFromTask = (taskId: string, input: { mode: "ia" | "br
 export const linkTaskWork = (taskId: string, input: { module: WorkModule; record_id: string; deliverable?: string }) =>
   http<{ ok: true }>(base(`/tasks/${encodeURIComponent(taskId)}/links`), json("POST", input));
 
+export type TaskRequirement = { id: string; title: string; approval_required: boolean; completed_at: string | null };
+export const listTaskRequirements = (taskId: string) =>
+  http<{ requirements: TaskRequirement[] }>(base(`/tasks/${encodeURIComponent(taskId)}/deliverables`));
+export const assignTaskDeliverable = (taskId: string, input: { requirement_id: string; link_id: string; title: string; approval_required: boolean; content_role: "final" | "intermediate" }) =>
+  http<{ requirement: TaskRequirement }>(base(`/tasks/${encodeURIComponent(taskId)}/deliverables`), json("POST", input));
+export const setTaskRequirementCompletion = (taskId: string, requirementId: string, completed: boolean) =>
+  http<{ requirement: TaskRequirement }>(base(`/tasks/${encodeURIComponent(taskId)}/deliverables/${encodeURIComponent(requirementId)}/completion`), json("POST", { completed }));
+
 /** Texto da tarefa para orientar a IA (quando a tarefa não veio de um briefing cadastrado). */
 export function taskDirection(ctx: TaskContext, deliverable: string): string {
   const c = ctx.context;

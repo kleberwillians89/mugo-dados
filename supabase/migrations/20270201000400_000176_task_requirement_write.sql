@@ -33,4 +33,35 @@ begin
 end $$;
 revoke all on function public.assign_task_deliverable_content(text,uuid,uuid,uuid,text,boolean,text,uuid) from public, anon, authenticated;
 grant execute on function public.assign_task_deliverable_content(text,uuid,uuid,uuid,text,boolean,text,uuid) to service_role;
+
+create function public.set_task_requirement_completion(
+  p_client_id text, p_task_id uuid, p_requirement_id uuid, p_completed boolean, p_actor_id uuid
+) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_requirement public.studio_task_deliverable_requirements;
+declare v_version public.studio_task_deliverable_versions;
+begin
+  perform 1 from public.studio_tasks where client_id = p_client_id and id = p_task_id for update;
+  if not found then raise exception 'TASK_NOT_FOUND'; end if;
+  select * into v_requirement from public.studio_task_deliverable_requirements
+    where client_id = p_client_id and task_id = p_task_id and id = p_requirement_id for update;
+  if not found then raise exception 'DELIVERABLE_NOT_FOUND'; end if;
+  if p_completed and not exists(select 1 from public.studio_task_deliverable_content
+    where client_id = p_client_id and task_id = p_task_id and requirement_id = p_requirement_id and content_role = 'final') then
+    raise exception 'DELIVERABLE_FINAL_CONTENT_REQUIRED';
+  end if;
+  if p_completed and v_requirement.approval_required then
+    select * into v_version from public.studio_task_deliverable_versions
+      where client_id = p_client_id and task_id = p_task_id and requirement_id = p_requirement_id
+      order by version desc limit 1;
+    if not found or v_version.status <> 'approved' then raise exception 'DELIVERABLE_APPROVAL_REQUIRED'; end if;
+  end if;
+  update public.studio_task_deliverable_requirements set
+    completed_at = case when p_completed then coalesce(completed_at, now()) else null end,
+    completed_by = case when p_completed then p_actor_id else null end,
+    completed_version_id = case when p_completed and approval_required then v_version.id else null end
+    where client_id = p_client_id and task_id = p_task_id and id = p_requirement_id returning * into v_requirement;
+  return to_jsonb(v_requirement);
+end $$;
+revoke all on function public.set_task_requirement_completion(text,uuid,uuid,boolean,uuid) from public, anon, authenticated;
+grant execute on function public.set_task_requirement_completion(text,uuid,uuid,boolean,uuid) to service_role;
 notify pgrst, 'reload schema';

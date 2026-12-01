@@ -10,8 +10,8 @@ select public.assign_task_deliverable_content('tenant-a','11111111-1111-4111-811
 select public.assign_task_deliverable_content('tenant-a','11111111-1111-4111-8111-111111111111',
   '55555555-5555-4555-8555-555555555555','33333333-3333-4333-8333-333333333333','Post',true,'final',null);
 do $$ begin
-  if (select count(*) from public.studio_task_deliverable_requirements) <> 1 or
-     (select count(*) from public.studio_task_deliverable_content) <> 1 then
+  if (select count(*) from public.studio_task_deliverable_requirements where client_id='tenant-a') <> 1 or
+     (select count(*) from public.studio_task_deliverable_content where client_id='tenant-a') <> 1 then
     raise exception 'repetição duplicou registros';
   end if;
   begin
@@ -24,5 +24,26 @@ do $$ begin
       '55555555-5555-4555-8555-555555555555','33333333-3333-4333-8333-333333333333','Post',true,'intermediate',null);
     raise exception 'classificação conflitante aceita';
   exception when raise_exception then if sqlerrm <> 'DELIVERABLE_CONFLICT' then raise; end if; end;
+end $$;
+do $$ begin
+  begin
+    perform public.set_task_requirement_completion('tenant-a','11111111-1111-4111-8111-111111111111',
+      '55555555-5555-4555-8555-555555555555',true,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    raise exception 'conclusão sem aprovação aceita';
+  exception when raise_exception then if sqlerrm <> 'DELIVERABLE_APPROVAL_REQUIRED' then raise; end if; end;
+end $$;
+insert into public.studio_task_deliverable_versions(id,client_id,task_id,requirement_id,link_id,version,snapshot,submitted_by)
+values ('77777777-7777-4777-8777-777777777777','tenant-a','11111111-1111-4111-8111-111111111111',
+  '55555555-5555-4555-8555-555555555555','33333333-3333-4333-8333-333333333333',1,'{"text":"revisão"}',
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+update public.studio_task_deliverable_versions set status='approved',decided_at=now(),decided_by='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+where id='77777777-7777-4777-8777-777777777777';
+select public.set_task_requirement_completion('tenant-a','11111111-1111-4111-8111-111111111111',
+  '55555555-5555-4555-8555-555555555555',true,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+do $$ begin
+  if not exists(select 1 from public.studio_task_deliverable_requirements where id='55555555-5555-4555-8555-555555555555'
+    and completed_at is not null and completed_version_id='77777777-7777-4777-8777-777777777777') then
+    raise exception 'versão aprovada não vinculada à conclusão';
+  end if;
 end $$;
 rollback;
