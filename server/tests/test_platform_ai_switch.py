@@ -13,8 +13,9 @@ from services import ai_runtime  # noqa: E402
 from services.studio_calendar import StudioError  # noqa: E402
 
 
-def _rows(enabled):
-    return [{"value": {"enabled": enabled}, "updated_at": "2026-12-01T12:00:00+00:00", "updated_by": "u1"}]
+def _rows(enabled, disabled_clients=None):
+    return [{"value": {"enabled": enabled, "disabled_clients": disabled_clients or []},
+             "updated_at": "2026-12-01T12:00:00+00:00", "updated_by": "u1"}]
 
 
 class SwitchStatusTests(unittest.IsolatedAsyncioTestCase):
@@ -36,13 +37,54 @@ class SwitchStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(select.await_count, 1)
 
     async def test_switching_clears_cache(self):
-        with patch("services.ig_supabase.sb_select", AsyncMock(side_effect=[_rows(True), _rows(False)])), \
+        with patch("services.ig_supabase.sb_select", AsyncMock(side_effect=[_rows(True), _rows(True), _rows(False)])), \
                 patch("services.ig_supabase.sb_upsert", AsyncMock()) as upsert:
             self.assertTrue(await platform_ai.enabled())
             out = await platform_ai.set_enabled(False, user_id="u1")
         self.assertFalse(out["enabled"])
         row = upsert.await_args.args[1][0]
-        self.assertEqual((row["key"], row["value"]), ("ai", {"enabled": False}))
+        self.assertEqual((row["key"], row["value"]), ("ai", {"enabled": False, "disabled_clients": []}))
+
+
+class ClientSwitchTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        platform_ai.reset_cache()
+
+    def tearDown(self):
+        platform_ai.reset_cache()
+
+    async def test_client_off_only_blocks_that_client(self):
+        with patch("services.ig_supabase.sb_select", AsyncMock(return_value=_rows(True, ["ruah"]))):
+            self.assertFalse(await platform_ai.enabled("ruah"))
+            self.assertTrue(await platform_ai.enabled("roove"))
+            self.assertEqual(await platform_ai.reason("ruah"), platform_ai.CLIENT_DISABLED_MESSAGE)
+
+    async def test_global_off_wins_over_client_on(self):
+        with patch("services.ig_supabase.sb_select", AsyncMock(return_value=_rows(False, []))):
+            self.assertFalse(await platform_ai.enabled("roove"))
+            self.assertEqual(await platform_ai.reason("roove"), platform_ai.DISABLED_MESSAGE)
+
+    async def test_set_client_keeps_global_and_others(self):
+        with patch("services.ig_supabase.sb_select", AsyncMock(return_value=_rows(True, ["curavino"]))), \
+                patch("services.ig_supabase.sb_upsert", AsyncMock()) as upsert:
+            await platform_ai.set_client_enabled("ruah", False, user_id="u1")
+            off_value = upsert.await_args.args[1][0]["value"]
+            await platform_ai.set_client_enabled("curavino", True, user_id="u1")
+            on_value = upsert.await_args.args[1][0]["value"]
+        self.assertEqual(off_value, {"enabled": True, "disabled_clients": ["curavino", "ruah"]})
+        self.assertEqual(on_value, {"enabled": True, "disabled_clients": []})
+
+    async def test_global_switch_keeps_client_list(self):
+        with patch("services.ig_supabase.sb_select", AsyncMock(return_value=_rows(True, ["ruah"]))), \
+                patch("services.ig_supabase.sb_upsert", AsyncMock()) as upsert:
+            await platform_ai.set_enabled(False, user_id="u1")
+        self.assertEqual(upsert.await_args.args[1][0]["value"], {"enabled": False, "disabled_clients": ["ruah"]})
+
+    async def test_resolve_blocks_disabled_client_with_client_message(self):
+        with patch("services.ig_supabase.sb_select", AsyncMock(return_value=_rows(True, ["ruah"]))):
+            with self.assertRaises(ai_runtime.AiRuntimeError) as ctx:
+                await ai_runtime.resolve("ruah")
+        self.assertEqual(ctx.exception.message, platform_ai.CLIENT_DISABLED_MESSAGE)
 
 
 class RuntimeGateTests(unittest.IsolatedAsyncioTestCase):
@@ -68,7 +110,7 @@ class RuntimeGateTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_whatsapp_claude_refuses_when_disabled(self):
         from services import whatsapp_ai
-        with patch.object(platform_ai, "enabled", AsyncMock(return_value=False)):
+        with patch.object(platform_ai, "reason", AsyncMock(return_value=platform_ai.DISABLED_MESSAGE)):
             with self.assertRaises(whatsapp_ai.WhatsAppAiError) as ctx:
                 await whatsapp_ai._claude("sk-ant-x", model="m", system="s", prompt="p", schema={})
         self.assertEqual(ctx.exception.code, "AI_DISABLED")

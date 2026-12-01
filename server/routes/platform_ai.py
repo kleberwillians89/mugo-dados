@@ -1,7 +1,7 @@
-"""Interruptor geral da IA do MUGOVERSO (Configurações > IA da plataforma)."""
+"""Interruptores da IA do MUGOVERSO: geral e por empresa (Configurações > Consumo de IA)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from services import platform_ai
@@ -16,19 +16,40 @@ class SwitchInput(BaseModel):
     enabled: bool
 
 
-@router.get("")
-async def get_switch(authorization: str | None = Header(default=None)):
-    """Qualquer pessoa logada vê se a IA está ligada (as telas escondem/avisam os botões de IA)."""
-    await require_user_id(authorization)
-    current = await platform_ai.status()
+def _public(current: dict) -> dict:
     return {"enabled": current["enabled"], "updated_at": current.get("updated_at"),
             "message": None if current["enabled"] else platform_ai.DISABLED_MESSAGE}
+
+
+@router.get("")
+async def get_switch(authorization: str | None = Header(default=None)):
+    """Qualquer pessoa logada vê se a IA geral está ligada."""
+    await require_user_id(authorization)
+    return _public(await platform_ai.status())
 
 
 @router.put("")
 async def put_switch(body: SwitchInput, authorization: str | None = Header(default=None)):
-    """Só o administrador da plataforma (e a equipe da agência) liga ou desliga a IA de todas as empresas."""
+    """Chave mestra: desligada, a IA para em todas as empresas. Só admin da plataforma e equipe da agência."""
     user_id = await require_platform_admin(authorization)
-    current = await platform_ai.set_enabled(body.enabled, user_id=user_id)
-    return {"enabled": current["enabled"], "updated_at": current.get("updated_at"),
-            "message": None if current["enabled"] else platform_ai.DISABLED_MESSAGE}
+    return _public(await platform_ai.set_enabled(body.enabled, user_id=user_id))
+
+
+@router.get("/clients")
+async def list_client_switches(authorization: str | None = Header(default=None)):
+    """Estado da IA de cada empresa."""
+    await require_platform_admin(authorization)
+    current = await platform_ai.status()
+    return {**_public(current), "clients": await platform_ai.clients_view()}
+
+
+@router.put("/clients/{client_id}")
+async def put_client_switch(client_id: str, body: SwitchInput, authorization: str | None = Header(default=None)):
+    """Liga/desliga a IA de uma empresa (o geral continua valendo por cima)."""
+    user_id = await require_platform_admin(authorization)
+    cid = str(client_id or "").strip()
+    known = {c["client_id"] for c in await platform_ai.clients_view()}
+    if cid not in known:
+        raise HTTPException(status_code=404, detail="Empresa não encontrada.")
+    current = await platform_ai.set_client_enabled(cid, body.enabled, user_id=user_id)
+    return {**_public(current), "client_id": cid, "client_enabled": cid not in current["disabled_clients"]}
