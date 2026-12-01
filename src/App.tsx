@@ -940,6 +940,8 @@ function PrivateApp() {
     route, clientId: activeClientId, userId: session?.user?.id || null,
     mode: !canView("tasks") ? null : teamHere || canEdit("tasks") ? "team" : "client",
     canManage: teamHere || canEdit("tasks"), isAgency: teamHere,
+    canRouteSocial: can("social_media.view") && canEdit("social_media"),
+    canRouteCalendar: teamHere && can("calendar.view") && canEdit("calendar"),
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [route, activeClientId, session?.user?.id, teamHere, accessForClient, activeClientRole, localMode]);
 

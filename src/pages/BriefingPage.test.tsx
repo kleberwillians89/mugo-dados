@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../app/WorkContext", () => ({ useWork: () => ({ clientId: "ruah", canRouteSocial: true, canRouteCalendar: true }) }));
 
 const api = vi.hoisted(() => ({ listBriefs: vi.fn(), createBrief: vi.fn(), sendBrief: vi.fn(), briefTask: vi.fn(), forwardBriefToRedacao: vi.fn(), approveBrief: vi.fn(),
   updateBrief: vi.fn(), regenerateBrief: vi.fn() }));

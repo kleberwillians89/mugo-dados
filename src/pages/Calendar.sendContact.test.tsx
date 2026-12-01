@@ -3,7 +3,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const s = vi.hoisted(() => ({ contacts: [] as { id: string; name: string; phone: string; role: null; receives: string[]; is_primary: boolean }[], createContact: vi.fn(), sendForApproval: vi.fn() }));
+const s = vi.hoisted(() => ({ contacts: [] as { id: string; name: string; phone: string; role: null; receives: string[]; is_primary: boolean }[], createContact: vi.fn(), sendForApproval: vi.fn(), updateItem: vi.fn() }));
 vi.mock("../app/activeClient", () => ({ getActiveClientId: () => "c1", getActiveClientName: () => "Origami" }));
 vi.mock("../components/Shell", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("../components/studio/MeetingsStrip", () => ({ default: () => null }));
@@ -17,18 +17,18 @@ vi.mock("../app/studio", async (o) => {
     getCalendar: () => Promise.resolve({ items: [item] }), getBrandProfile: () => Promise.resolve({ profile: null }),
     getProfileSuggestion: () => Promise.resolve({ suggestion: null }),
     listContacts: () => Promise.resolve({ contacts: s.contacts, whatsapp_channel: "mugozap" }),
-    createContact: s.createContact, sendForApproval: s.sendForApproval };
+    createContact: s.createContact, sendForApproval: s.sendForApproval, updateCalendarItem: s.updateItem };
 });
 import Calendar from "./Calendar";
 
 let root: ReturnType<typeof createRoot>, node: HTMLDivElement;
 beforeEach(() => {
-  s.contacts = []; s.createContact.mockReset(); s.sendForApproval.mockReset();
+  s.contacts = []; s.createContact.mockReset(); s.sendForApproval.mockReset(); s.updateItem.mockReset();
   s.createContact.mockResolvedValue({ contact: { id: "new", name: "Kleber", phone: "5511972769605", role: null, receives: ["conteudo"], is_primary: true } });
   s.sendForApproval.mockResolvedValue({ request_id: "r1", link: "https://x/aprovar/t", whatsapp_url: "https://wa.me/x", whatsapp_text: "oi", whatsapp: { status: "enviado", text: "oi" } });
   node = document.createElement("div"); document.body.append(node); root = createRoot(node);
 });
-afterEach(() => { act(() => root.unmount()); node.remove(); });
+afterEach(() => { act(() => root.unmount()); node.remove(); window.history.replaceState({}, "", "/"); });
 
 const btn = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!;
 function type(label: string, value: string) {
@@ -55,4 +55,17 @@ test("número que já é contato não duplica", async () => {
   await openAndSend("Kleber", "(11) 97276-9605");
   expect(s.createContact).not.toHaveBeenCalled();
   expect(s.sendForApproval).toHaveBeenCalledWith(expect.objectContaining({ contact_id: "old", send_whatsapp: true }));
+});
+
+test("abre pauta pelo link direto e permite salvar plataforma e formato", async () => {
+  window.history.replaceState({}, "", "/calendario?item=i1&data=2027-01-10");
+  s.updateItem.mockResolvedValue({ item: { id: "i1", title: "Bastidores", channel: "linkedin", format: "carrossel", status: "rascunho", month: "2027-01-01", scheduled_at: "2027-01-10T12:00:00-03:00" } });
+  await act(async () => { root.render(<Calendar canManage isAgency />); await Promise.resolve(); });
+  const platform = document.querySelector<HTMLInputElement>('input[name="post-primary-platform"][value="linkedin"]')!;
+  expect(platform).toBeTruthy();
+  await act(async () => platform.click());
+  const format = [...document.querySelectorAll("label")].find((x) => x.textContent?.startsWith("Formato"))!.querySelector("select")!;
+  await act(async () => { format.value = "carrossel"; format.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => { btn("Salvar alterações").click(); await Promise.resolve(); });
+  expect(s.updateItem).toHaveBeenCalledWith("i1", expect.objectContaining({ channel: "linkedin", format: "carrossel" }));
 });

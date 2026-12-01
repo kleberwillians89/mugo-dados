@@ -281,7 +281,7 @@ function Forwarding({ brief, people, busy, disabled, run, onChange }: { brief: B
           {sent.status === "falhou" && d.key === "redacao" ? <small>Para tentar novamente, escolha Redação e a função em Encaminhamento.</small> : null}
         </li>;
       })}
-      {tasks.map((t) => <li key={t.task_id} className="is-done"><div><b>{BRIEFING_ROLES[t.role] || t.role}</b><small className="studioOk">✓ Tarefa de {t.name}</small>{t.role === "social_media" ? <SocialTaskActions taskId={t.task_id} canCalendar /> : null}</div></li>)}
+      {tasks.map((t) => <li key={t.task_id} className="is-done"><div><b>{BRIEFING_ROLES[t.role] || t.role}</b><small className="studioOk">✓ Tarefa de {t.name}</small>{t.role === "social_media" ? <SocialTaskActions taskId={t.task_id} /> : null}</div></li>)}
     </ul> : null}
   </section>;
 }

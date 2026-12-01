@@ -499,6 +499,18 @@ class EditTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ExportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_export_links_all_tasks_beyond_twenty_and_page_boundary(self):
+        links = [{'id': f'{i:04}', 'task_id': f't{i}', 'operation_key': 'legacy'} for i in range(125)]
+        async def select(table, **kwargs):
+            self.assertEqual(kwargs['filters']['client_id'], 'eq.tenant-a')
+            after = kwargs['filters'].get('id', 'gt.')[3:]
+            return [link for link in links if link['id'] > after][:kwargs['limit']]
+        with patch.object(mx, 'sb_select', side_effect=select), \
+             patch('services.task_context.record_link', AsyncMock()) as record:
+            self.assertTrue(await mx._link_exported_calendar('tenant-a', 'm1', 'c1', 'o1', 'Pauta', 'user'))
+        self.assertEqual(record.await_count, 125)
+        self.assertEqual({call.args[1] for call in record.await_args_list}, {f't{i}' for i in range(125)})
+
     async def test_export_links_only_task_for_matching_opportunity(self):
         links = [
             {'task_id': 't1', 'operation_key': 'social-route:existing_matrix:o1'},

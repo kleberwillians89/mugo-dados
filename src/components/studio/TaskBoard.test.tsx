@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../app/WorkContext", () => ({ useWork: () => ({ clientId: "ruah", canRouteSocial: true, canRouteCalendar: true }) }));
 
 const crm = vi.hoisted(() => ({ listCrmTasks: vi.fn(), taskApproval: vi.fn(), taskHistory: vi.fn(), updateTask: vi.fn(), createTask: vi.fn(), transitionTask: vi.fn(), cancelTask: vi.fn(),
   listAssignees: vi.fn(async () => ({ available: true, people: [{ user_id: "u-liliu", name: "Liliu" }, { user_id: "u-maria", name: "Maria Eduarda" }] })) }));

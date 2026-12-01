@@ -14,6 +14,8 @@ export type WorkValue = {
   mode: "team" | "client" | null;
   canManage: boolean;
   isAgency: boolean;
+  canRouteSocial?: boolean;
+  canRouteCalendar?: boolean;
 };
 
 export const WorkContext = createContext<WorkValue | null>(null);
