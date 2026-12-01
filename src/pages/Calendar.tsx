@@ -45,7 +45,10 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
   // /aprovacao (endereço antigo) abre direto o Fluxo de aprovação.
   const [view, setView] = useState<ViewMode>(() => (typeof window !== "undefined" && window.location.pathname.startsWith("/aprovacao") ? "fluxo" : isMobile ? "semana" : "mes"));
   // No celular abre na 1ª semana cheia do próximo mês (a semana do dia 1º costuma ser quase toda do mês anterior).
-  const [cursor, setCursor] = useState(() => (isMobile ? mondayOf(todayKey()) : firstOfThisMonth()));
+  const [cursor, setCursor] = useState(() => {
+    const requested = new URLSearchParams(window.location.search).get("data") || "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(requested) ? requested : (isMobile ? mondayOf(todayKey()) : firstOfThisMonth());
+  });
   const month = monthOf(cursor);
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -146,6 +149,15 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
     : dayLabel(cursor);
 
   function openItem(item: CalendarItem) { setError(null); setModal({ item: withBoost(item), draft: draftFrom(item) }); }
+  useEffect(() => {
+    const itemId = new URLSearchParams(window.location.search).get("item");
+    const item = itemId && items.find((candidate) => candidate.id === itemId);
+    if (item) {
+      setModal({ item: withBoost(item), draft: draftFrom(item) });
+      const url = new URL(window.location.href); url.searchParams.delete("item"); url.searchParams.delete("data");
+      window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, [items]);
   function openNew(at: string) {
     setError(null);
     const [date, time] = at.includes("T") ? at.split("T") : [at, "19:00"];

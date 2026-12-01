@@ -21,6 +21,10 @@ export type LinkedCampaign = { id: string; name: string; subject: string; status
 const base = (path: string) => clientClientPath(`/crm/work${path}`);
 const json = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) });
 
+export type SocialTaskAction = "new_matrix" | "existing_matrix" | "calendar";
+export const routeSocialTask = (taskId: string, input: { action: SocialTaskAction; operation_id: string; matrix_id?: string; scheduled_date?: string; new_content?: boolean }) =>
+  http<{ id: string; action: SocialTaskAction; existing: boolean; opportunity_id?: string }>(base(`/tasks/${encodeURIComponent(taskId)}/social-route`), json("POST", input));
+
 export const listWorkTasks = (q = "") =>
   http<{ available: boolean; client_name: string; tasks: PickableTask[] }>(base(`/tasks${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`));
 export const getTaskContext = (taskId: string, module: WorkModule) =>

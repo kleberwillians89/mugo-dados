@@ -499,6 +499,29 @@ class EditTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ExportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_export_links_all_tasks_beyond_twenty_and_page_boundary(self):
+        links = [{'id': f'{i:04}', 'task_id': f't{i}', 'operation_key': 'legacy'} for i in range(125)]
+        async def select(table, **kwargs):
+            self.assertEqual(kwargs['filters']['client_id'], 'eq.tenant-a')
+            after = kwargs['filters'].get('id', 'gt.')[3:]
+            return [link for link in links if link['id'] > after][:kwargs['limit']]
+        with patch.object(mx, 'sb_select', side_effect=select), \
+             patch('services.task_context.record_link', AsyncMock()) as record:
+            self.assertTrue(await mx._link_exported_calendar('tenant-a', 'm1', 'c1', 'o1', 'Pauta', 'user'))
+        self.assertEqual(record.await_count, 125)
+        self.assertEqual({call.args[1] for call in record.await_args_list}, {f't{i}' for i in range(125)})
+
+    async def test_export_links_only_task_for_matching_opportunity(self):
+        links = [
+            {'task_id': 't1', 'operation_key': 'social-route:existing_matrix:o1'},
+            {'task_id': 't2', 'operation_key': 'social-route:existing_matrix:o2'},
+        ]
+        with patch.object(mx, 'sb_select', AsyncMock(return_value=links)), \
+             patch('services.task_context.record_link', AsyncMock()) as record:
+            self.assertTrue(await mx._link_exported_calendar('tenant-a', 'm1', 'c1', 'o1', 'Pauta', 'user'))
+        record.assert_awaited_once()
+        self.assertEqual(record.await_args.args[:2], ('tenant-a', 't1'))
+
     def matrix(self, *ops):
         return {"id": "m1", "client_id": "ruah", "week_start": "2026-11-16", "summary": "s", "opportunities": list(ops)}
 
@@ -532,6 +555,21 @@ class ExportTests(unittest.IsolatedAsyncioTestCase):
                                                ids=["a", "b"], existing=AsyncMock(return_value={"id": "i2"}))
         create.assert_not_awaited()  # "a" já tinha pauta; "b" já existia no Calendário (índice único)
         self.assertEqual((out["created"], out["already"], out["calendar_item_ids"]), (0, 2, ["i1", "i2"]))
+
+    async def test_retry_repairs_link_for_already_exported_opportunity(self):
+        link = AsyncMock(return_value=True)
+        with patch.object(mx, "_link_exported_calendar", link):
+            out, create, _ = await self.run_export(self.matrix(self.opp("a", status="exportada", calendar_item_id="i1")), ids=["a"])
+        create.assert_not_awaited()
+        self.assertEqual(out["already"], 1)
+        self.assertEqual(out["pending_links"], [])
+        link.assert_awaited_once_with("ruah", "m1", "i1", "a", "Pauta a", "u1")
+
+    async def test_failed_link_is_reported_without_duplicate_calendar_item(self):
+        with patch.object(mx, "_link_exported_calendar", AsyncMock(return_value=False)):
+            out, create, _ = await self.run_export(self.matrix(self.opp("a", status="exportada", calendar_item_id="i1")), ids=["a"])
+        create.assert_not_awaited()
+        self.assertEqual(out["pending_links"], ["a"])
 
     async def test_race_on_unique_index_reuses_existing_item(self):
         conflict = httpx.HTTPStatusError("409", request=httpx.Request("POST", "http://x"), response=httpx.Response(409))

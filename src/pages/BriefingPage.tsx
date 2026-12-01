@@ -7,6 +7,7 @@ import { approveBrief, briefTask, createBrief, forwardBriefToRedacao, listBriefs
   type Brief, type BriefDestination, type BriefPatch } from "../app/briefs";
 import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
+import SocialTaskActions from "../components/studio/SocialTaskActions";
 import "../styles/studio.css";
 
 const DESTINATIONS: { key: BriefDestination; label: string; route: AppRoute; hint: string }[] = [
@@ -220,7 +221,8 @@ function Forwarding({ brief, people, busy, disabled, run, onChange }: { brief: B
         steps.push("Redação", `tarefa de ${person?.name || BRIEFING_ROLES[role]}`);
         return true;
       }
-      if (dest) {
+      // Briefing manual segue para a tarefa sem exigir a esteira de IA.
+      if (dest && !(dest === "social_media" && role === "social_media" && brief.brief.manual)) {
         const sent = (await sendBrief(brief.id, dest)).brief;
         latest = sent;
         const label = DESTINATIONS.find((d) => d.key === dest)?.label || dest;
@@ -279,7 +281,7 @@ function Forwarding({ brief, people, busy, disabled, run, onChange }: { brief: B
           {sent.status === "falhou" && d.key === "redacao" ? <small>Para tentar novamente, escolha Redação e a função em Encaminhamento.</small> : null}
         </li>;
       })}
-      {tasks.map((t) => <li key={t.task_id} className="is-done"><div><b>{BRIEFING_ROLES[t.role] || t.role}</b><small className="studioOk">✓ Tarefa de {t.name}</small></div></li>)}
+      {tasks.map((t) => <li key={t.task_id} className="is-done"><div><b>{BRIEFING_ROLES[t.role] || t.role}</b><small className="studioOk">✓ Tarefa de {t.name}</small>{t.role === "social_media" ? <SocialTaskActions taskId={t.task_id} /> : null}</div></li>)}
     </ul> : null}
   </section>;
 }

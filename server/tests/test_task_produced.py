@@ -18,6 +18,21 @@ LINKS = [
 
 
 class ProducedTests(unittest.IsolatedAsyncioTestCase):
+    async def test_direct_links_include_opportunity_and_calendar_date(self):
+        links = [
+            {"module": "social_media", "record_id": "m1", "operation_key": "social-route:existing_matrix:op1"},
+            {"module": "calendar", "record_id": "c1"},
+        ]
+        async def select(table, **_):
+            if table == "studio_content_matrices":
+                return [{"id": "m1", "week_start": "2027-01-01", "status": "ativa"}]
+            return [{"id": "c1", "title": "Post", "status": "rascunho", "scheduled_at": "2027-01-04T01:00:00Z"}]
+        with patch.object(tp, "authorized_task", AsyncMock(return_value={"id": "t1"})), \
+             patch.object(tp, "links_for", AsyncMock(return_value=links)), patch.object(tp, "sb_select", select):
+            result = await tp.produced("ruah", "t1", {})
+        self.assertEqual(result["items"][0]["query"], "matriz=m1&pauta=op1")
+        self.assertEqual(result["items"][1]["query"], "item=c1&data=2027-01-03")
+
     async def test_items_with_current_names_status_and_where_to_open(self):
         async def select(table, **kw):
             self.assertEqual(kw["filters"]["client_id"], "eq.ruah")  # sempre na mesma empresa

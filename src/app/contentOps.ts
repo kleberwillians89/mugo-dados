@@ -210,7 +210,7 @@ export function setOpportunitiesStatus(matrixId: string, ids: string[], status: 
   return http<{ updated: number; matrix: ContentMatrix }>(mx(`/${encodeURIComponent(matrixId)}/status`), { method: "POST", body: JSON.stringify({ ids, status }) });
 }
 export function matrixToCalendar(matrixId: string, ids?: string[]) {
-  return http<{ created: number; already: number; calendar_item_ids: string[]; matrix: ContentMatrix }>(
+  return http<{ created: number; already: number; calendar_item_ids: string[]; pending_links?: string[]; matrix: ContentMatrix }>(
     mx(`/${encodeURIComponent(matrixId)}/calendar`), { method: "POST", body: JSON.stringify(ids?.length ? { ids } : {}), timeoutMs: 120_000 });
 }
 export function submitMatrixApproval(matrixId: string) {

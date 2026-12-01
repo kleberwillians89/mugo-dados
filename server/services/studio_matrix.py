@@ -863,19 +863,32 @@ async def _existing_item(client_id: str, opportunity_id: str) -> Optional[Dict[s
 
 
 async def _link_exported_calendar(client_id: str, matrix_id: str, item_id: str,
-                                  opportunity_id: str, title: str, user_id: str) -> None:
+                                  opportunity_id: str, title: str, user_id: str) -> bool:
     """Propaga o vínculo Matriz → tarefa para o post, sem criar uma segunda origem de trabalho."""
     try:
         from .task_context import record_link
-        source = await sb_select("task_work_links", select="task_id,brief_id", limit=20, filters={
-            "client_id": f"eq.{client_id}", "module": "eq.social_media", "record_id": f"eq.{matrix_id}",
-            "link_status": "eq.linked"})
-        for link in source:
-            await record_link(client_id, str(link["task_id"]), module="calendar", record_id=item_id,
-                              deliverable=title[:160], brief_id=link.get("brief_id"), user_id=user_id,
-                              operation_key=f"calendar:{opportunity_id}")
+        last_id = None
+        while True:
+            filters = {"client_id": f"eq.{client_id}", "module": "eq.social_media", "record_id": f"eq.{matrix_id}",
+                       "link_status": "eq.linked"}
+            if last_id:
+                filters["id"] = f"gt.{last_id}"
+            source = await sb_select("task_work_links", select="id,task_id,brief_id,operation_key", limit=100,
+                                     order="id.asc", filters=filters)
+            for link in source:
+                key = str(link.get("operation_key") or "")
+                if key.startswith("social-route:") and not key.endswith(f":{opportunity_id}"):
+                    continue
+                await record_link(client_id, str(link["task_id"]), module="calendar", record_id=item_id,
+                                  deliverable=title[:160], brief_id=link.get("brief_id"), user_id=user_id,
+                                  operation_key=f"calendar:{opportunity_id}")
+            if len(source) < 100:
+                break
+            last_id = str(source[-1]["id"])
+        return True
     except Exception as exc:  # noqa: BLE001 - exportacao confirmada nao e desfeita por vinculo complementar
         print(f"[studio_matrix] calendar_task_link_deferred client_id={client_id} error_type={type(exc).__name__}")
+        return False
 
 
 async def export_to_calendar(client_id: str, matrix_id: str, *, user_id: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:
@@ -889,11 +902,16 @@ async def export_to_calendar(client_id: str, matrix_id: str, *, user_id: str, id
     week_start = date.fromisoformat(str(matrix["week_start"])[:10])
     best = await _posting_times(client_id)
     created, already, item_ids, created_ids = 0, 0, [], []
+    pending_links: List[str] = []
     for op in targets:
         item_id = op.get("calendar_item_id")
         if item_id:
             already += 1
             item_ids.append(item_id)
+            # Retentativas também reconstroem o vínculo se a exportação anterior
+            # terminou depois de criar a pauta, mas antes de ligar a tarefa.
+            if not await _link_exported_calendar(client_id, matrix_id, str(item_id), str(op["id"]), str(op.get("title") or "Post"), user_id):
+                pending_links.append(str(op["id"]))
             continue
         found = await _existing_item(client_id, op["id"])
         if found:
@@ -913,10 +931,11 @@ async def export_to_calendar(client_id: str, matrix_id: str, *, user_id: str, id
         if not found or not found.get("id"):
             raise StudioError("CREATE_FAILED")
         item_ids.append(found["id"])
-        await _link_exported_calendar(client_id, matrix_id, str(found["id"]), str(op["id"]), str(op.get("title") or "Post"), user_id)
+        if not await _link_exported_calendar(client_id, matrix_id, str(found["id"]), str(op["id"]), str(op.get("title") or "Post"), user_id):
+            pending_links.append(str(op["id"]))
         await sb_update(OPPORTUNITIES, filters={"client_id": f"eq.{client_id}", "id": f"eq.{op['id']}"},
                         patch={"status": "exportada", "calendar_item_id": found["id"], "updated_at": _now().isoformat()})
-    return {"created": created, "already": already, "calendar_item_ids": item_ids, "created_ids": [i for i in created_ids if i],
+    return {"created": created, "already": already, "calendar_item_ids": item_ids, "created_ids": [i for i in created_ids if i], "pending_links": pending_links,
             "matrix": await get_matrix(client_id, matrix_id)}
 
 

@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../app/WorkContext", () => ({ useWork: () => ({ clientId: "ruah", canRouteSocial: true, canRouteCalendar: true }) }));
 
 const api = vi.hoisted(() => ({ listBriefs: vi.fn(), createBrief: vi.fn(), sendBrief: vi.fn(), briefTask: vi.fn(), forwardBriefToRedacao: vi.fn(), approveBrief: vi.fn(),
   updateBrief: vi.fn(), regenerateBrief: vi.fn() }));
@@ -29,6 +30,24 @@ const btn = (label: string) => [...host.querySelectorAll("button")].find((b) => 
 const show = async () => { await act(async () => { root.render(<BriefingPage />); }); await act(async () => {}); };
 
 describe("Briefing", () => {
+  it("encaminha briefing manual para tarefa de Social Media sem acionar IA e oferece as três ações", async () => {
+    const manual = { ...BRIEF, brief: { ...BRIEF.brief, manual: true, destinations: [], roles: [] } };
+    api.listBriefs.mockResolvedValue({ briefs: [manual], team: true, destinations: {}, roles: {} });
+    api.briefTask.mockResolvedValue({ brief: { ...manual, tasks: [{ task_id: "t1", role: "social_media", name: "Liliu", at: "x" }] } });
+    await show();
+    const form = host.querySelector("[aria-label='Encaminhamento']")!;
+    const [dest, role] = [...form.querySelectorAll("select")] as HTMLSelectElement[];
+    await act(async () => { dest.value = "social_media"; dest.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { role.value = "social_media"; role.dispatchEvent(new Event("change", { bubbles: true })); });
+    const person = form.querySelector("select[aria-label='Responsável']") as HTMLSelectElement;
+    await act(async () => { person.value = "u-liliu"; person.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { btn("Confirmar encaminhamento").click(); });
+    expect(api.sendBrief).not.toHaveBeenCalled();
+    expect(api.briefTask).toHaveBeenCalled();
+    expect(host.textContent).toContain("Criar nova Matriz");
+    expect(host.textContent).toContain("Inserir em Matriz existente");
+    expect(host.textContent).toContain("Inserir no Calendário");
+  });
   it("equipe monta, leva para a Social Media e cria a tarefa da designer", async () => {
     api.listBriefs.mockResolvedValue({ briefs: [], team: true, destinations: {}, roles: {} });
     api.createBrief.mockResolvedValue({ brief: BRIEF });
