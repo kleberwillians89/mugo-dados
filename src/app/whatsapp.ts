@@ -155,9 +155,10 @@ export type WaTemplate = {
   /** Topo do modelo: IMAGE/VIDEO/DOCUMENT pedem o arquivo no disparo. */
   header?: "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT" | null; header_variables?: number;
 };
+export type WaTemplateLinkButton = { text: string; url: string };
 export type WaTemplateInput = {
   number_id?: string | null; name: string; category: "MARKETING" | "UTILITY";
-  language: "pt_BR" | "en_US" | "es_ES"; body: string; footer?: string; examples: string[];
+  language: "pt_BR" | "en_US" | "es_ES"; body: string; footer?: string; examples: string[]; buttons?: WaTemplateLinkButton[];
 };
 export function listWhatsAppTemplates(numberId?: string | null) {
   const suffix = numberId ? `?number_id=${encodeURIComponent(numberId)}` : "";

@@ -19,3 +19,9 @@
 @media(max-width:720px){.waTemplateGrid{grid-template-columns:1fr}.waTemplateItem{flex-direction:column}.waTemplateActions{width:100%}.waTemplateActions button{flex:1}}
 
 .waTemplatePresets{display:flex;gap:8px;flex-wrap:wrap}.waTemplatePresets button{white-space:normal;text-align:center}
+
+.waTemplateButtons{margin:0;padding:12px;min-width:0;border:1px solid var(--ds-border,#e4e7eb);border-radius:10px}
+.waTemplateButtons legend{padding:0 5px;font-weight:600}
+.waTemplateButtons .waTemplateGrid{margin-bottom:10px}
+.waTemplatePreviewButtons{margin:10px 0 0;padding:0;list-style:none}
+.waTemplatePreviewButtons li{padding:8px;text-align:center;border-top:1px solid var(--ds-border,#e4e7eb);font-weight:600}
