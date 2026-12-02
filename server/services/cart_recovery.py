@@ -216,9 +216,20 @@ async def upsert_checkout(client_id: str, data: Dict[str, Any]) -> Dict[str, Any
             content[key] = data[key]
     if rows:
         current = rows[0]
-        if current["status"] != "aberto":
-            content.pop("contact_enc", None)  # já encerrado: não volta a guardar contato
-        await sb_update(CARTS, filters={"client_id": f"eq.{client_id}", "checkout_id": f"eq.{checkout_id}"}, patch=content, returning="minimal")
+        filters = {"client_id": f"eq.{client_id}", "checkout_id": f"eq.{checkout_id}",
+                   "status": f"eq.{current['status']}"}
+        if current["status"] == "sem_contato" and data.get("completed_at"):
+            content.update(status="comprou_sem_contato", contact_enc=None, next_step_at=None)
+        elif current["status"] == "sem_contato" and data.get("contact_enc"):
+            settings = await get_settings(client_id)
+            created = _dt(data.get("created_at")) or _now()
+            if _now() - created <= timedelta(days=EXPIRE_DAYS):
+                content.update(status="aberto", next_step_at=first_due(created, settings["steps"], 0))
+            else:
+                content.update(status="expirado", contact_enc=None, next_step_at=None)
+        elif current["status"] != "aberto":
+            content.pop("contact_enc", None)
+        await sb_update(CARTS, filters=filters, patch=content, returning="minimal")
         return {"updated": True}
     has_contact = bool(data.get("email_hash") or data.get("phone_key"))
     if data.get("completed_at"):
