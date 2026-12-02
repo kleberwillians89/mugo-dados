@@ -198,12 +198,20 @@ class ProviderSettings(unittest.IsolatedAsyncioTestCase):
             client.post.assert_not_awaited()
             self.assertNotIn("fixture-key", client.get.await_args.args[0])
 
-    async def test_openai_specific_web_research_is_not_called_for_other_providers(self):
+    async def test_other_providers_search_with_their_own_tool_never_openai(self):
+        # Gemini/Claude com chave própria pesquisam pela ferramenta do próprio provedor (tenant_ai), nunca pela OpenAI.
         from services import web_research
+        from services.external_intel import tenant_ai
         web_research._CACHE.clear()
         runtime = ai_runtime.AiRuntime("a", "byok", "google", MODELS["google"], "fixture")
+        own = AsyncMock(return_value=("resposta", [{"title": "A", "url": "https://a.com/x"}]))
         with patch.object(ai_runtime, "resolve", AsyncMock(return_value=runtime)), \
              patch.object(web_research, "enabled", return_value=True), \
-             patch.object(httpx, "AsyncClient") as factory:
-            self.assertEqual(await web_research.research("a", "question", feature="fixture"), "")
-        factory.assert_not_called()
+             patch.object(tenant_ai, "_call", own), \
+             patch.object(web_research.httpx, "AsyncClient") as openai_factory:
+            text = await web_research.research("a", "question", feature="fixture")
+        self.assertIn("https://a.com/x", text)
+        own.assert_awaited_once()
+        self.assertIs(own.await_args.args[0], runtime)
+        openai_factory.assert_not_called()
+        web_research._CACHE.clear()

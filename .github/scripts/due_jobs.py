@@ -40,6 +40,7 @@ SCHEDULE: List[Tuple[str, str]] = [
     ("4-59/5 * * * *", "ig-publish-due"),
     ("2 19 * * *", "ig-ai-replies"),
     ("40 10 * * *", "studio-clipping"),
+    ("7 9 * * *", "intel-quota-sync"),  # 06:07 em SP: saldo dos fornecedores de pesquisa (não consome busca)
     ("55 6 * * *", "customer-journey"),  # 03:55 em São Paulo: jornada do cliente remontada com o dia anterior
     ("1-59/5 * * * *", "cart-recovery"),
     ("17 * * * *", "commercial-flows"),

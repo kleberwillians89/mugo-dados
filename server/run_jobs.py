@@ -149,6 +149,12 @@ async def _run(args: argparse.Namespace) -> Any:
     if args.command == "studio-clipping":
         from services.studio_clipping import refresh_all
         return await refresh_all()
+    if args.command == "intel-quota-sync":
+        from services.external_intel.config import engine_enabled
+        if not engine_enabled():
+            return {"skipped": "EXTERNAL_INTEL_ENGINE desligado"}
+        from services.external_intel.store import sync_quotas
+        return await sync_quotas()
     if args.command == "whatsapp-bulk-due":
         from services.whatsapp_campaign_send import process_due
         return await process_due()
@@ -361,6 +367,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("email-campaigns", help="E-mail marketing: envia campanhas agendadas pelo Resend (lotes de 100).")
     sub.add_parser("customer-journey", help="Jornada do cliente: une pedidos e conversas por pessoa (cadastro, e-mail, telefone).")
     sub.add_parser("brand-health", help="Saúde da marca: sentimento de comentários/Direct pela IA e alertas de termos sensíveis.")
+    sub.add_parser("intel-quota-sync", help="Inteligência externa: lê saldo/franquia de cada fornecedor (sem gastar busca).")
     sub.add_parser("studio-clipping", help="Busca diária de notícias (Google Notícias) das marcas com clipping configurado.")
     sub.add_parser("whatsapp-bulk-due", help="Disparo em massa: envia as campanhas da fila (agora ou agendadas) e retoma as que pararam.")
     sub.add_parser("brand-learnings", help="Ciclo fechado da IA: o que cada post e anúncio rendeu contra a média vira aprendizado.")
