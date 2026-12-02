@@ -101,9 +101,6 @@ export default function UserMenu({ name, email, roleLabel, onLogout }: Props) {
             {email && email !== name ? <span className="userMenuIdentityDetail">{email}</span> : null}
             {roleLabel ? <span className="userMenuIdentityDetail">{roleLabel}</span> : null}
           </div>
-          {supabase ? <button type="button" role="menuitem" className="userMenuItem" onClick={() => { setOpen(false); setChangingPassword(true); setPasswordMessage(""); }}>
-            Alterar minha senha
-          </button> : null}
           <button
             type="button"
             role="menuitem"
@@ -115,6 +112,9 @@ export default function UserMenu({ name, email, roleLabel, onLogout }: Props) {
           >
             Sair
           </button>
+          {supabase ? <button type="button" role="menuitem" className="userMenuItem" onClick={() => { setOpen(false); setChangingPassword(true); setPasswordMessage(""); }}>
+            Alterar minha senha
+          </button> : null}
           <a href="/conectar-claude" role="menuitem" className="userMenuItem">Conectar ao Claude</a>
         </div>
       ) : null}
