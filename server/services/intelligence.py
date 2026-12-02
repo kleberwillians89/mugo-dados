@@ -2206,6 +2206,9 @@ async def _call_provider(
             }
         },
     }
+    from .studio_llm import _accepts_temperature
+    if not _accepts_temperature(model):
+        body.pop("temperature", None)
     body["max_output_tokens"] = bounded_output_tokens("summary", max_output_tokens, model)
     # Só metadados da chamada: nem prompt, nem payload, nem chave.
     log_stage_completed(

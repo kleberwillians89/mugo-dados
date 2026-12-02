@@ -34,4 +34,31 @@ describe("AiSettingsPanel", () => {
     expect(host.textContent).toContain("Carregando configuração");
     root.unmount();
   });
+  it("revokes BYOK without suggesting platform fallback", async () => {
+    api.getAiSettings.mockResolvedValue({ settings: { ...settings(), mode: "byok", has_credential: true, credential_status: "valid" }, models: [] });
+    api.revokeAiCredential.mockResolvedValue({ settings: { ...settings(), mode: "byok", credential_status: "missing" } });
+    const host = document.createElement("div"); const root = createRoot(host);
+    await act(async () => { root.render(<AiSettingsPanel />); });
+    await act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent === "Revogar chave")!.click(); });
+    expect(host.textContent).toContain("Cadastre outra chave");
+    expect(host.textContent).not.toContain("voltou ao modo gerenciado");
+    expect(api.revokeAiCredential).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it("ignores an old tenant save failure after switching companies", async () => {
+    api.getAiSettings.mockImplementation(async () => ({ settings: settings(), models: [] }));
+    let reject!: (cause: Error) => void;
+    api.saveAiSettings.mockReturnValue(new Promise((_, fail) => { reject = fail; }));
+    const host = document.createElement("div"); const root = createRoot(host);
+    await act(async () => { root.render(<AiSettingsPanel />); });
+    await act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent === "Salvar configuração")!.click(); });
+    tenant = "tenant-b";
+    await act(async () => { root.render(<AiSettingsPanel />); });
+    await act(async () => { reject(new Error("Erro de tenant-a")); });
+    expect(host.textContent).not.toContain("Erro de tenant-a");
+    expect(host.textContent).not.toContain("Validando");
+    await act(async () => root.unmount());
+  });
+
 });

@@ -6,7 +6,7 @@ Em ``byok`` a chave global nunca e consultada.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict
 
@@ -48,7 +48,7 @@ class AiRuntime:
     mode: str
     provider: str
     model: str
-    api_key: str
+    api_key: str = field(repr=False)
 
 
 def model_catalog() -> list[Dict[str, Any]]:
@@ -76,6 +76,8 @@ async def _row(client_id: str) -> Dict[str, Any] | None:
     # Testes/unitarios e ferramentas locais sem Supabase preservam o modo legado.
     # Em producao SUPABASE_URL e obrigatoria e a consulta continua fail-closed.
     if not (os.getenv("SUPABASE_URL") or "").strip():
+        if (os.getenv("APP_ENV") or "").strip().lower() in {"prod", "production"}:
+            raise AiRuntimeError("AI_SETTINGS_UNAVAILABLE", "Nao foi possivel verificar a configuracao de IA da empresa.", 503)
         return None
     return await sb_get_one_by(TABLE, filters={"client_id": f"eq.{client_id}"})
 
@@ -159,6 +161,8 @@ async def validate_openai_key(api_key: str, model: str, *, timeout: float = 15) 
         raise AiRuntimeError("AI_PROVIDER_PERMISSION", "A chave nao possui acesso ao modelo selecionado.", 422)
     if response.status_code == 404:
         raise AiRuntimeError("AI_MODEL_UNAVAILABLE", "O modelo selecionado nao esta disponivel para esta chave.", 422)
+    if response.status_code == 429:
+        raise AiRuntimeError("AI_PROVIDER_RATE", "A OpenAI limitou as consultas. Aguarde e tente novamente.", 429)
     if response.status_code >= 400:
         raise AiRuntimeError("AI_PROVIDER_ERROR", "A OpenAI recusou a validacao da chave.", 502)
 
@@ -207,7 +211,10 @@ async def revoke_credential(*, client_id: str, user_id: str) -> Dict[str, Any]:
         return await public_settings(client_id)
     now = datetime.now(timezone.utc).isoformat()
     await sb_update(TABLE, filters={"client_id": f"eq.{client_id}"}, patch={
-        "mode": "platform_managed", "encrypted_api_key": None, "credential_status": "missing",
+        # Preserva a escolha BYOK: revogar nunca autoriza usar a chave global.
+        # O schema legado exige NOT NULL em BYOK; vazio não contém credencial.
+        "mode": current.get("mode") or "platform_managed",
+        "encrypted_api_key": "" if current.get("mode") == "byok" else None, "credential_status": "missing",
         "credential_updated_at": now, "validated_at": None, "updated_by": user_id, "updated_at": now,
     }, returning="minimal")
     return await public_settings(client_id)

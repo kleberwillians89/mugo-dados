@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, getAiSettings, revokeAiCredential, saveAiSettings, type AiModelOption, type AiSettings } from "../app/api";
 import { getActiveClientId } from "../app/activeClient";
 
@@ -9,6 +9,7 @@ function errorMessage(error: unknown): string {
 
 export default function AiSettingsPanel() {
   const clientId = getActiveClientId();
+  const epoch = useRef(0);
   const [settings, setSettings] = useState<AiSettings | null>(null);
   const [models, setModels] = useState<AiModelOption[]>([]);
   const [mode, setMode] = useState<AiSettings["mode"]>("platform_managed");
@@ -20,6 +21,8 @@ export default function AiSettingsPanel() {
 
   useEffect(() => {
     let active = true;
+    epoch.current += 1;
+    setBusy(false);
     setSettings(null); setError(""); setNotice(""); setKey("");
     getAiSettings().then((out) => {
       if (!active || out.settings.client_id !== getActiveClientId()) return;
@@ -29,24 +32,26 @@ export default function AiSettingsPanel() {
   }, [clientId]);
 
   async function save() {
+    const attempt = epoch.current;
     setBusy(true); setError(""); setNotice("");
     try {
       const out = await saveAiSettings({ mode, model, ...(key.trim() ? { api_key: key.trim() } : {}) });
-      if (out.settings.client_id !== getActiveClientId()) return;
+      if (attempt !== epoch.current || out.settings.client_id !== getActiveClientId()) return;
       setSettings(out.settings); setKey(""); setNotice("Configuração de IA salva.");
-    } catch (cause) { setError(errorMessage(cause)); }
-    finally { setBusy(false); }
+    } catch (cause) { if (attempt === epoch.current && clientId === getActiveClientId()) setError(errorMessage(cause)); }
+    finally { if (attempt === epoch.current && clientId === getActiveClientId()) setBusy(false); }
   }
 
   async function revoke() {
+    const attempt = epoch.current;
     setBusy(true); setError(""); setNotice("");
     try {
       const out = await revokeAiCredential();
-      if (out.settings.client_id !== getActiveClientId()) return;
+      if (attempt !== epoch.current || out.settings.client_id !== getActiveClientId()) return;
       setSettings(out.settings); setMode(out.settings.mode); setKey("");
-      setNotice("Chave removida. A IA voltou ao modo gerenciado pela Mugô.");
-    } catch (cause) { setError(errorMessage(cause)); }
-    finally { setBusy(false); }
+      setNotice(out.settings.mode === "byok" ? "Chave removida. Cadastre outra chave para voltar a usar a IA desta empresa." : "Chave removida.");
+    } catch (cause) { if (attempt === epoch.current && clientId === getActiveClientId()) setError(errorMessage(cause)); }
+    finally { if (attempt === epoch.current && clientId === getActiveClientId()) setBusy(false); }
   }
 
   return <section className="card cardWide" aria-labelledby="ai-settings-title">

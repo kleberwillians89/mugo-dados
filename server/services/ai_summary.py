@@ -93,6 +93,10 @@ async def _call_openai_json(prompt: str, client_id: str) -> Dict[str, Any]:
         },
     }
 
+    from .studio_llm import _accepts_temperature
+    if not _accepts_temperature(model):
+        payload.pop("temperature", None)
+
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",

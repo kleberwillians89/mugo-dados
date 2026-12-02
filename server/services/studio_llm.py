@@ -176,6 +176,10 @@ def provider_error_code(detail: str) -> str:
         return "AI_PROVIDER_QUOTA"
     if detail.startswith("http_401") or "invalid_api_key" in detail:
         return "AI_PROVIDER_AUTH"
+    if detail.startswith("http_403"):
+        return "AI_PROVIDER_PERMISSION"
+    if detail.startswith("http_404") or "model_not_found" in detail:
+        return "AI_MODEL_UNAVAILABLE"
     if detail.startswith("http_429"):
         return "AI_PROVIDER_RATE"
     if detail.startswith("http_400") or detail.startswith("http_404"):
