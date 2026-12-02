@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { isDynamicImportError, requestVersionUpdate } from "../../app/chunkRecovery";
 
 type Props = {
   children: ReactNode;
@@ -6,13 +7,14 @@ type Props = {
 
 type State = {
   hasError: boolean;
+  versionMismatch: boolean;
 };
 
 export default class DashboardErrorBoundary extends Component<Props, State> {
-  state: State = { hasError: false };
+  state: State = { hasError: false, versionMismatch: false };
 
-  static getDerivedStateFromError(): State {
-    return { hasError: true };
+  static getDerivedStateFromError(error: unknown): State {
+    return { hasError: true, versionMismatch: isDynamicImportError(error) };
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
@@ -33,10 +35,11 @@ export default class DashboardErrorBoundary extends Component<Props, State> {
           }}
         >
           <div style={{ maxWidth: 560, textAlign: "center" }}>
-            <h2 style={{ marginBottom: 8 }}>O dashboard encontrou um erro</h2>
+            <h2 style={{ marginBottom: 8 }}>{this.state.versionMismatch ? "Uma nova versão está disponível" : "O Mugoverso encontrou um erro"}</h2>
             <p style={{ color: "rgba(10,13,16,.70)" }}>
-              Atualize a página. Se o problema continuar, revise a integração do cliente ativo na tela de configuração.
+              {this.state.versionMismatch ? "Salve ou copie qualquer conteúdo pendente e atualize para continuar." : "Tente novamente. Se o problema continuar, entre em contato com a equipe Mugô."}
             </p>
+            {this.state.versionMismatch ? <button type="button" className="ds-button is-primary" onClick={requestVersionUpdate}>Atualizar agora</button> : null}
           </div>
         </div>
       );
