@@ -1,11 +1,12 @@
 import { clientClientPath, http } from "./api";
 
 /** Inteligência externa nos módulos: recomendações com fontes numeradas; rascunho até aprovação da equipe. */
-export type IntelModule = "midia_on" | "social_media" | "prospeccao" | "ecommerce";
+export type IntelModule = "midia_on" | "social_media" | "prospeccao" | "ecommerce" | "eventos";
 export type IntelSource = { n: number; title: string; url: string; source_name: string | null; author: string | null; published_at: string | null; collected_at: string | null; provider: string | null };
 export type IntelRecommendation = {
   title: string; kind: string; description: string; why: string; action: string; sources: number[]; evidence: string;
   hook?: string; caption?: string; script?: string; format?: string;
+  event_date?: string;
   company?: string; website?: string; location?: string; fit_score?: number;
   draft?: { kind: "briefing" | "calendario" | "prospeccao"; id: string | null; duplicate?: boolean };
 };
@@ -29,12 +30,14 @@ export function recommendationToDraft(insightId: string, index: number) {
 }
 
 export const KIND_LABEL: Record<string, string> = {
+  evento: "Evento",
   criativo: "Criativo", palavra_chave: "Palavra-chave", posicionamento: "Posicionamento", teste: "Teste", landing_page: "Landing page",
   tendencia: "Tendência", pauta: "Pauta", roteiro: "Roteiro", legenda: "Legenda", formato: "Formato",
   produto: "Produto", preco: "Preço", colecao: "Coleção", oportunidade: "Oportunidade", benchmarking: "Benchmarking", empresa: "Empresa",
 };
 export const DRAFT_LABEL: Record<IntelModule, string> = {
   midia_on: "Criar briefing (rascunho)", ecommerce: "Criar briefing (rascunho)", social_media: "Mandar ao Calendário (rascunho)",
+  eventos: "Mandar ao Calendário (rascunho)",
   prospeccao: "Salvar em oportunidades",
 };
 

@@ -10,6 +10,7 @@ import GoalsPanel from "../components/goals/GoalsPanel";
 import EditableStrategy from "../components/projects/EditableStrategy";
 import ProjectVersions from "../components/projects/ProjectVersions";
 import Shell from "../components/Shell";
+import IntelInsightsPanel from "../components/intel/IntelInsightsPanel";
 import EventRadar from "../components/projects/EventRadar";
 import { EventSuppliers, SupplierBook } from "../components/projects/Suppliers";
 import PageHeader from "../components/data/PageHeader";
@@ -32,7 +33,7 @@ type Run = <T>(key: string, fn: () => Promise<T>, fallback: string) => Promise<T
 
 
 /** Planejamento (CSO) e Evento (produção RTV e eventos), trazidos da iAgência no layout do MUGOVERSO. Só a equipe. */
-export default function ProjectsPage({ kind, goals = null, tools = [], onOpen }: { kind: ProjectKind;
+export default function ProjectsPage({ kind, canGenerateIntel = false, goals = null, tools = [], onOpen }: { kind: ProjectKind; canGenerateIntel?: boolean;
   /** Planejamento: seção Metas (mesmos registros de /metas). null = a pessoa não vê Metas. */
   goals?: { canManage: boolean } | null;
   /** Planejamento: "Explorar ferramentas" (só as que a pessoa pode abrir). */
@@ -86,6 +87,9 @@ export default function ProjectsPage({ kind, goals = null, tools = [], onOpen }:
     </div> : null}
     {error ? <div className="ds-notice is-negative" role="alert"><p className="ds-noticeTitle">{error}</p></div> : null}
     {kind === "evento" && pageTab === "fornecedores" ? <SupplierBook busy={busy} run={run} /> : <>
+    {kind === "evento" ? <IntelInsightsPanel module="eventos" title="Radar de eventos"
+      description="Datas comerciais, feiras, shows e eventos relevantes para os próximos 90 dias."
+      canGenerate={canGenerateIntel} askCity /> : null}
     {creating ? <NewProject kind={kind} formats={formats} busy={busy} run={run} onCancel={() => setCreating(false)}
       onCreated={(p) => { replace(p); setCreating(false); setOpenId(p.id); }} /> : null}
 

@@ -271,3 +271,41 @@ async def refresh(client_id: str, project_id: str) -> Dict[str, Any]:
     rows = await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{project_id}"}, patch={"radar": radar})
     return rows[0] if rows else {**project, "radar": radar}
 
+
+
+def planning_searches(segment: str, city: str, *, today: Optional[date] = None) -> List[Dict[str, Any]]:
+    """Consultas públicas de Planejamento, independentes do radar de um projeto."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+
+    start = today or datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+    end = start + timedelta(days=90)
+    return [
+        {"need": need, "query": f"{topic} {segment} {city} entre {start.isoformat()} e {end.isoformat()}",
+         "route": ["tavily", "serpapi", "brave"], "freshness_days": 90}
+        for need, topic in (("trends", "datas comerciais calendário"), ("news", "agenda feiras shows eventos"))
+    ]
+
+
+def sourced_event_date(value: Any, refs: List[int], items: List[Dict[str, Any]]) -> str:
+    """Exige uma data absoluta em uma das fontes citadas, dentro do recorte."""
+    import re
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return "data a confirmar"
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return "data a confirmar"
+    today = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+    if not today <= day <= today + timedelta(days=90):
+        return "data a confirmar"
+    months = ("janeiro", "fevereiro", "março", "abril", "maio", "junho",
+              "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+    forms = (value, day.strftime("%d/%m/%Y"), f"{day.day} de {months[day.month - 1]} de {day.year}")
+    return value if any(
+        re.search(rf"(?<!\d){re.escape(form)}(?!\d)", str(items[n - 1].get(key) or ""), re.I)
+        for n in refs for key in ("title", "snippet", "content") for form in forms
+    ) else "data a confirmar"
