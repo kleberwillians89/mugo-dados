@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Mail, MessageCircle, Plus, Trash2 } from "lucide-react";
 import { formatDateTimeSaoPaulo } from "../../app/dataFormat";
 import {
-  CART_STATUS_LABEL, CART_VARIABLE_HINT, delayLabel, getCartRecovery, getWaTemplates, previewCartEmail, registerCartWebhooks, saveCartSettings,
+  CART_STATUS_LABEL, CART_VARIABLE_HINT, delayLabel, getCartRecovery, getWaTemplates, importShopifyCarts, previewCartEmail, registerCartWebhooks, saveCartSettings,
   type CartOverview, type CartStatus, type CartSettings, type CartStep, type HtmlReport, type WaNumber, type WaTemplate,
 } from "../../app/emailMarketing";
 import BlockEditor from "./BlockEditor";
@@ -225,6 +225,13 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
       <section className="emCard">
         <div className="emCardHead">
           <h2>Últimos carrinhos</h2>
+          {shopify && canEdit && <button className="ds-button" type="button" disabled={!!busy}
+            onClick={() => void run("import", async () => {
+              const result = await importShopifyCarts();
+              await load();
+              setCartStatus("todos");
+              setMessage(`${result.imported} importados para revisão · ${result.existing} já cadastrados.`);
+            })}>{busy === "import" ? "Importando…" : "Importar carrinhos da Shopify"}</button>}
           {onOpenLists && <button className="ds-button" type="button" onClick={onOpenLists}>Listas de clientes</button>}
         </div>
         <label className="emField">Filtrar por situação

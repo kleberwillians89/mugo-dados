@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import email_builder, email_marketing, email_resend
-from .ig_supabase import sb_select, sb_update, sb_upsert
+from .ig_supabase import sb_insert, sb_select, sb_update, sb_upsert
 
 SETTINGS = "cart_recovery_settings"
 CARTS = "abandoned_carts"
@@ -604,4 +604,79 @@ async def register_webhooks(client_id: str) -> Dict[str, Any]:
                 result["failed"].append({"topic": topic, "status": resp.status_code})
     if not result["failed"]:
         await sb_upsert(SETTINGS, [{"client_id": client_id, "webhooks_registered_at": _now().isoformat()}], on_conflict="client_id")
+    return result
+
+
+async def import_shopify_checkouts(client_id: str) -> Dict[str, int]:
+    """Importa checkouts recentes para revisão, sem enfileirar mensagens."""
+    import httpx
+    from .shopify_config import shopify_admin_url
+    from .shopify_oauth import resolve_shopify_connection_context
+
+    context = await resolve_shopify_connection_context(client_id, required_scopes=("read_orders",))
+    cutoff = _now() - timedelta(days=30)
+    query = """
+      query CartRecoveryImport($after: String, $filter: String!) {
+        abandonedCheckouts(first: 50, after: $after, sortKey: CREATED_AT, reverse: true, query: $filter) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            id createdAt updatedAt completedAt abandonedCheckoutUrl
+            totalPriceSet { shopMoney { amount currencyCode } }
+            customer { firstName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } }
+          }
+        }
+      }
+    """
+    result = {"imported": 0, "existing": 0, "skipped": 0}
+    cursor = None
+    async with httpx.AsyncClient(timeout=20) as http:
+        for _ in range(3):
+            try:
+                response = await http.post(
+                    shopify_admin_url(context.shop_domain, "graphql.json"),
+                    headers={"X-Shopify-Access-Token": context.access_token},
+                    json={"query": query, "variables": {"after": cursor, "filter": f"created_at:>='{cutoff.isoformat()}'"}},
+                )
+                response.raise_for_status()
+                payload = response.json()
+                page = (payload.get("data") or {}).get("abandonedCheckouts")
+            except (httpx.HTTPError, ValueError, AttributeError) as exc:
+                raise CartError("SHOPIFY_CART_IMPORT_FAILED", "A Shopify recusou a consulta de carrinhos.", 502) from exc
+            if payload.get("errors") or not isinstance(page, dict):
+                raise CartError("SHOPIFY_CART_IMPORT_FAILED", "A Shopify não retornou os carrinhos. Confira o acesso a pedidos e dados de clientes.", 502)
+            for checkout in page["nodes"]:
+                checkout_id = str(checkout.get("id") or "").rsplit("/", 1)[-1]
+                created = _dt(checkout.get("createdAt"))
+                if not checkout_id.isdecimal() or checkout.get("completedAt") or not created or created < cutoff:
+                    result["skipped"] += 1
+                    continue
+                customer = checkout.get("customer") or {}
+                money = (checkout.get("totalPriceSet") or {}).get("shopMoney") or {}
+                data = minimize({
+                    "id": checkout_id,
+                    "email": (customer.get("defaultEmailAddress") or {}).get("emailAddress"),
+                    "phone": (customer.get("defaultPhoneNumber") or {}).get("phoneNumber"),
+                    "customer": {"first_name": customer.get("firstName")},
+                    "total_price": money.get("amount"),
+                    "currency": money.get("currencyCode"),
+                    "abandoned_checkout_url": checkout.get("abandonedCheckoutUrl"),
+                })
+                try:
+                    await sb_insert(CARTS, {
+                        "client_id": client_id, "checkout_id": checkout_id, "status": "pausado",
+                        "created_at_shop": created.isoformat(), "updated_at_shop": checkout.get("updatedAt"),
+                        "value": data["total_price"], "currency": data["currency"],
+                        "recovery_url": data["abandoned_checkout_url"], "contact_enc": data["contact_enc"],
+                        "email_hash": data["email_hash"], "phone_key": data["phone_key"],
+                    }, returning="minimal")
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code != 409 or exc.response.json().get("code") != "23505":
+                        raise
+                    result["existing"] += 1
+                else:
+                    result["imported"] += 1
+            info = page["pageInfo"]
+            if not info["hasNextPage"]:
+                break
+            cursor = info["endCursor"]
     return result

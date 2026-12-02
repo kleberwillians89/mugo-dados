@@ -480,6 +480,16 @@ async def cart_register_webhooks(client_id: str | None = Query(default=None), x_
         raise _fail(exc) from exc
 
 
+@router.post("/api/cart-recovery/shopify/import")
+async def cart_import_shopify(client_id: str | None = Query(default=None), x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
+                              authorization: str | None = Header(default=None)):
+    cid = await require_client_role(client_id or x_client_id, authorization, allowed_roles=WRITERS)
+    try:
+        return {"ok": True, **await cart_recovery.import_shopify_checkouts(cid)}
+    except Exception as exc:
+        raise _fail(exc) from exc
+
+
 @router.get("/api/cart-recovery/whatsapp-templates")
 async def cart_templates(client_id: str | None = Query(default=None), x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
                          authorization: str | None = Header(default=None)):
