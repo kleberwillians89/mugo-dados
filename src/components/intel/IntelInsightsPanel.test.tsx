@@ -58,6 +58,19 @@ describe("IntelInsightsPanel", () => {
     expect([...viewer.querySelectorAll("button")].length).toBe(0);
   });
 
+  it("mostra evento com a cidade, data a confirmar e fonte, sem pesquisar ao abrir", async () => {
+    const saved = insight();
+    saved.module = "eventos";
+    saved.recommendations = [{ ...saved.recommendations[0], kind: "evento", title: "Feira de corrida", event_date: "data a confirmar", location: "Campinas" }];
+    api.getInsights.mockResolvedValue({ items: [saved] });
+    const host = await mount({ module: "eventos", askCity: true });
+    expect(api.getInsights).toHaveBeenCalledWith("eventos");
+    expect(api.generateInsights).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("data a confirmar · Campinas");
+    expect(host.textContent).toContain("Mandar ao Calendário (rascunho)");
+    expect(host.querySelector(".intelRecSources a")?.getAttribute("href")).toBe("https://news.com/alo");
+  });
+
   it("limite esgotado mostra a mensagem do servidor", async () => {
     api.getInsights.mockResolvedValue({ items: [] });
     api.generateInsights.mockRejectedValue(new Error("O limite gratuito desta ação no período acabou."));

@@ -23,12 +23,14 @@ from .ig_supabase import sb_insert, sb_select, sb_update
 from .studio_calendar import StudioError
 
 TABLE = "intel_insights"
-MODULES = ("midia_on", "social_media", "prospeccao", "ecommerce")
+MODULES = ("midia_on", "social_media", "prospeccao", "ecommerce", "eventos")
+SOURCED_MODULES = ("eventos",)
+CALENDAR_MODULES = ("social_media", "eventos")
 MAX_SOURCES = 12
 
 # Ação do limite gratuito consumida por geração (ver store.LIMIT_KEYS).
 LIMIT_ACTION = {"midia_on": "recomendacoes", "social_media": "recomendacoes", "ecommerce": "concorrentes",
-                "prospeccao": "pesquisa_manual"}
+                "prospeccao": "pesquisa_manual", "eventos": "recomendacoes"}
 SECTIONS = {
     "midia_on": ["marca", "negocio", "campanhas_ativas", "criativos_pagos", "kpis", "campanhas_que_mais_venderam",
                  "vendas_por_origem", "plano_de_midia", "concorrentes", "funil_do_site"],
@@ -36,14 +38,20 @@ SECTIONS = {
                      "calendario_do_mes", "concorrentes"],
     "ecommerce": ["marca", "negocio", "produtos_mais_vendidos", "vendas_por_origem", "kpis", "concorrentes"],
     "prospeccao": ["marca", "negocio"],
+    "eventos": ["marca", "negocio", "calendario_do_mes"],
 }
 KIND_ENUM = {
     "midia_on": ["criativo", "palavra_chave", "posicionamento", "teste", "landing_page"],
     "social_media": ["tendencia", "pauta", "roteiro", "legenda", "formato"],
     "ecommerce": ["produto", "preco", "colecao", "oportunidade", "benchmarking"],
     "prospeccao": ["empresa"],
+    "eventos": ["evento"],
 }
 ROLE = {
+    "eventos": ("Identifique datas comerciais, feiras, shows e eventos relevantes para a marca nos próximos 90 dias. "
+                "Cada título identifica um evento real documentado. Informe a cidade se documentada e a data em "
+                "AAAA-MM-DD somente se o texto da fonte citar a data do próprio evento com ano. Caso contrário, "
+                "use data a confirmar. Descreva por que importa e proponha uma ação. Cada evento exige fonte."),
     "midia_on": ("Você é estrategista de mídia paga de uma agência. Cruze o desempenho real das campanhas com o que "
                  "o mercado e os concorrentes estão fazendo e sugira oportunidades de criativos, palavras-chave, "
                  "posicionamento, testes A/B e melhorias de landing page. Nunca sugira mudar orçamento automaticamente."),
@@ -66,6 +74,7 @@ def _segment_terms(package: Dict[str, Any], client_name: str) -> Dict[str, str]:
     competitors = package.get("concorrentes") or {}
     names = [n for n in (competitors.get("cadastrados") or []) if isinstance(n, str)] if isinstance(competitors, dict) else []
     return {"segment": segment, "brand": _clean(client_name, 80),
+            "city": _clean(business.get("city") or business.get("cidade"), 80),
             "competitors": " OR ".join(f'"{_clean(n, 60)}"' for n in names[:3] if n)}
 
 
@@ -91,6 +100,9 @@ def plan_searches(module: str, terms: Dict[str, str], extra: Optional[Dict[str, 
             plan.append({"need": NEED_TRENDS, "query": f"produtos em alta {seg} Brasil"})
         if comp:
             plan.append({"need": NEED_COMPETITORS, "query": f"{comp} lançamento coleção preço"})
+    elif module == "eventos":
+        from .event_radar import planning_searches
+        plan = planning_searches(seg or terms.get("brand", ""), (extra or {}).get("location") or terms.get("city", ""))
     elif module == "prospeccao":
         category, location = (extra or {}).get("category", ""), (extra or {}).get("location", "")
         if category:
@@ -103,12 +115,19 @@ async def _research(client_id: str, module: str, plan: List[Dict[str, Any]]) -> 
     from .external_intel import engine
     from .external_intel.dedupe import merge
     from .external_intel.models import IntelQuery
+    from .external_intel.safety import UnsafeQuery, public_query, safe_https_url
     groups, statuses = [], []
     for spec in plan:
-        result = await engine.search(IntelQuery(need=spec["need"], query=spec["query"], client_id=client_id,
-                                                feature=f"modulo_{module}", max_results=6, freshness_days=30))
+        try:
+            query = public_query(spec["query"])
+        except UnsafeQuery:
+            continue
+        result = await engine.search(IntelQuery(need=spec["need"], query=query, client_id=client_id,
+                                                feature=f"modulo_{module}", max_results=6,
+                                                freshness_days=spec.get("freshness_days", 30),
+                                                extra={"route": spec["route"]} if spec.get("route") else {}))
         statuses.append(result["status"])
-        groups.append(result.get("items") or [])
+        groups.append([item for item in result.get("items") or [] if safe_https_url(item.get("url"))])
     items = merge(*groups, limit=MAX_SOURCES)
     status = "ok" if items else ("blocked" if "blocked" in statuses else ("disabled" if "disabled" in statuses else
                                                                           "no_results" if statuses else "no_queries"))
@@ -126,7 +145,7 @@ def public_sources(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
              "provider": it.get("provider")} for i, it in enumerate(items)]
 
 
-def validate_recommendations(module: str, rows: Any, n_sources: int) -> List[Dict[str, Any]]:
+def validate_recommendations(module: str, rows: Any, n_sources: int, *, items: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Mantém só recomendação com tipo válido; fontes = índices que existem. Nenhuma URL vem da IA."""
     kinds = KIND_ENUM[module]
     out: List[Dict[str, Any]] = []
@@ -136,10 +155,16 @@ def validate_recommendations(module: str, rows: Any, n_sources: int) -> List[Dic
         title = _clean(row.get("titulo"), 160)
         if not title:
             continue
-        refs = sorted({int(x) for x in (row.get("fontes") or []) if isinstance(x, int) and 1 <= x <= n_sources})
+        refs = sorted({int(x) for x in (row.get("fontes") or []) if type(x) is int and 1 <= x <= n_sources})
         rec = {"title": title, "kind": row["tipo"], "description": _clean(row.get("descricao"), 600),
                "why": _clean(row.get("por_que"), 400), "action": _clean(row.get("acao"), 300),
                "sources": refs, "evidence": "fontes externas" if refs else "dados internos da marca"}
+        if module in SOURCED_MODULES and not refs:
+            continue
+        if module == "eventos":
+            from .event_radar import sourced_event_date
+            rec.update({"event_date": sourced_event_date(row.get("data_evento"), refs, items) if items else "data a confirmar",
+                        "location": _clean(row.get("cidade"), 120)})
         if module == "social_media":
             rec.update({"hook": _clean(row.get("gancho"), 200), "caption": _clean(row.get("legenda"), 1500),
                         "script": _clean(row.get("roteiro"), 1500), "format": _clean(row.get("formato"), 30)})
@@ -160,6 +185,8 @@ def _schema(module: str) -> Dict[str, Any]:
                               "por_que": STR, "acao": STR, "fontes": arr(INT)}
     if module == "social_media":
         fields.update({"gancho": STR, "legenda": STR, "roteiro": STR, "formato": STR})
+    if module == "eventos":
+        fields.update({"data_evento": STR, "cidade": STR})
     if module == "prospeccao":
         fields.update({"empresa": STR, "site": STR, "cidade": STR, "nota": INT})
     return obj({"resumo": STR, "recomendacoes": arr(obj(fields))})
@@ -172,6 +199,13 @@ async def generate(client_id: str, module: str, *, user_id: Optional[str], extra
     from .studio_intelligence import build_content_intelligence, to_prompt
     from .studio_llm import llm_json
     from .studio_messages import _client_name
+    if module in SOURCED_MODULES:
+        from .external_intel.config import engine_enabled
+        from .platform_ai import enabled
+        if not engine_enabled():
+            raise StudioError("INTEL_UNAVAILABLE")
+        if not await enabled(client_id):
+            raise StudioError("AI_DISABLED")
     claim = await store.claim_feature(client_id, LIMIT_ACTION[module], ref=module)
     if not claim.get("ok"):
         raise StudioError("INTEL_LIMIT" if claim.get("reason") == "tenant_limit" else "INTEL_UNAVAILABLE")
@@ -179,6 +213,8 @@ async def generate(client_id: str, module: str, *, user_id: Optional[str], extra
     name = await _client_name(client_id)
     research = await _research(client_id, module, plan_searches(module, _segment_terms(package, name), extra))
     items = research["items"]
+    if module in SOURCED_MODULES and not items:
+        raise StudioError("INTEL_UNAVAILABLE")
     internal = to_prompt(package, sections=SECTIONS[module], limit=9000)
     asked = ""
     if module == "prospeccao" and extra:
@@ -191,11 +227,18 @@ async def generate(client_id: str, module: str, *, user_id: Optional[str], extra
     data = await llm_json(client_id=client_id, leak_check=False, instructions=instructions,
                           prompt=f"DADOS DA MARCA {name}:\n{internal}{asked}\n\n{sources_block(items) or 'PESQUISA PÚBLICA: nenhuma disponível agora.'}",
                           schema_name=f"intel_{module}", schema=_schema(module), temperature=0.3, timeout=120)
-    recs = validate_recommendations(module, data.get("recomendacoes"), len(items))
+    recs = validate_recommendations(module, data.get("recomendacoes"), len(items), items=items)
     row = {"client_id": client_id, "module": module, "summary": _clean(data.get("resumo"), 1200) or None,
            "recommendations": recs, "sources": public_sources(items), "search_status": research["status"],
            "created_by": user_id}
-    saved = await sb_insert(TABLE, row)
+    try:
+        saved = await sb_insert(TABLE, row)
+    except Exception as exc:
+        from httpx import HTTPStatusError
+        if module in SOURCED_MODULES and isinstance(exc, HTTPStatusError) and exc.response.status_code in {400, 404, 409}:
+            if exc.response.json().get("code") in {"23514", "42P01", "PGRST205"}:
+                raise StudioError("INTEL_UNAVAILABLE") from exc
+        raise
     return {**(saved or row), "remaining": claim.get("remaining")}
 
 
@@ -219,8 +262,9 @@ async def _insight(client_id: str, insight_id: str) -> Dict[str, Any]:
 
 
 def _links(insight: Dict[str, Any], rec: Dict[str, Any]) -> List[str]:
-    by_n = {s.get("n"): s for s in insight.get("sources") or []}
-    return [by_n[n]["url"] for n in rec.get("sources") or [] if n in by_n and str(by_n[n].get("url") or "").startswith("https://")]
+    from .external_intel.safety import safe_https_url
+    by_n = {s.get("n"): safe_https_url(s.get("url")) for s in insight.get("sources") or []}
+    return [by_n[n] for n in rec.get("sources") or [] if by_n.get(n)]
 
 
 async def to_draft(client_id: str, insight_id: str, index: int, *, user_id: str, author: str) -> Dict[str, Any]:
@@ -236,7 +280,7 @@ async def to_draft(client_id: str, insight_id: str, index: int, *, user_id: str,
         return {**rec["draft"], "already": True}
     links = _links(insight, rec)
     module = insight["module"]
-    if module == "social_media":
+    if module in CALENDAR_MODULES:
         from datetime import timedelta
         from zoneinfo import ZoneInfo
         from .studio_calendar import create_item
@@ -246,6 +290,9 @@ async def to_draft(client_id: str, insight_id: str, index: int, *, user_id: str,
             "scheduled_at": f"{day}T19:00:00-03:00", "format": fmt, "pillar": None, "title": rec["title"][:200],
             "hook": rec.get("hook") or None, "caption_draft": rec.get("caption") or None,
             "rationale": (f"{rec.get('description') or ''} Por quê: {rec.get('why') or ''} "
+                          f"{'Evento: ' + rec['event_date'] + ' ' if rec.get('event_date') else ''}"
+                          f"{'Cidade: ' + rec['location'] + ' ' if rec.get('location') else ''}"
+                          f"{'Ação: ' + rec['action'] + ' ' if rec.get('action') and module in SOURCED_MODULES else ''}"
                           f"{'Roteiro: ' + rec['script'] + ' ' if rec.get('script') else ''}"
                           f"Fontes: {' '.join(links) or 'dados internos da marca'}")[:1200],
         }, user_id=user_id)

@@ -8,6 +8,7 @@ type Props = {
   module: IntelModule; title: string; description: string; canGenerate: boolean;
   /** Prospecção pede segmento e cidade das empresas. */
   askTarget?: boolean;
+  askCity?: boolean;
 };
 
 const day = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }) : "");
@@ -19,7 +20,7 @@ const DONE_LABEL: Record<string, string> = { briefing: "Virou briefing", calenda
  * Cada recomendação mostra as fontes pelo número; vira rascunho só quando a equipe pede. Nada é publicado
  * nem alterado em campanha. Abre com a última recomendação guardada (sem nova pesquisa).
  */
-export default function IntelInsightsPanel({ module, title, description, canGenerate, askTarget = false }: Props) {
+export default function IntelInsightsPanel({ module, title, description, canGenerate, askTarget = false, askCity = false }: Props) {
   const [insight, setInsight] = useState<IntelInsight | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -38,7 +39,7 @@ export default function IntelInsightsPanel({ module, title, description, canGene
     event?.preventDefault();
     setBusy("generate"); setError(null); setNotice(null);
     try {
-      const fresh = await generateInsights(module, askTarget ? { category: category.trim(), location: location.trim() } : {});
+      const fresh = await generateInsights(module, askTarget ? { category: category.trim(), location: location.trim() } : askCity ? { location: location.trim() } : {});
       setInsight(fresh);
       setNotice(fresh.search_status === "ok" ? "Recomendações novas com pesquisa de mercado." : "Recomendações geradas só com os dados da marca: a pesquisa externa não estava disponível agora.");
     } catch (cause) { setError(message(cause, "Não foi possível gerar agora.")); } finally { setBusy(null); }
@@ -59,9 +60,13 @@ export default function IntelInsightsPanel({ module, title, description, canGene
   return <section className="intelPanel" aria-labelledby={`intel-${module}`}>
     <header className="intelPanelHead">
       <div><h3 id={`intel-${module}`}>{title}</h3><p className="libHint">{description}</p></div>
-      {canGenerate && !askTarget ? <button type="button" className="ds-button is-primary" disabled={Boolean(busy)} onClick={() => void generate()}>
+      {canGenerate && !askTarget && !askCity ? <button type="button" className="ds-button is-primary" disabled={Boolean(busy)} onClick={() => void generate()}>
         {busy === "generate" ? "Pesquisando e analisando…" : insight ? "Atualizar recomendações" : "Gerar recomendações"}</button> : null}
     </header>
+    {canGenerate && askCity ? <form className="intelPanelAsk" onSubmit={generate}>
+      <label>Cidade da marca<input value={location} maxLength={100} placeholder="Ex.: Campinas" onChange={(e) => setLocation(e.target.value)} /></label>
+      <button type="submit" className="ds-button is-primary" disabled={Boolean(busy)}>{busy === "generate" ? "Pesquisando…" : "Pesquisar eventos"}</button>
+    </form> : null}
     {canGenerate && askTarget ? <form className="intelPanelAsk" onSubmit={generate}>
       <label>Segmento das empresas<input value={category} required minLength={2} maxLength={100} placeholder="ex.: clínicas odontológicas" onChange={(e) => setCategory(e.target.value)} /></label>
       <label>Cidade ou região<input value={location} maxLength={100} placeholder="ex.: Campinas" onChange={(e) => setLocation(e.target.value)} /></label>
@@ -77,6 +82,7 @@ export default function IntelInsightsPanel({ module, title, description, canGene
           {rec.fit_score != null ? <span className="mlChip is-neu">Aderência {rec.fit_score}</span> : null}
           <span className="libHint">{rec.evidence}</span></div>
         <h4>{rec.company || rec.title}</h4>
+        {rec.event_date ? <p>{[rec.event_date, rec.location].filter(Boolean).join(" · ")}</p> : null}
         {rec.description ? <p>{rec.description}</p> : null}
         {rec.why ? <p><b>Por quê:</b> {rec.why}</p> : null}
         {rec.action ? <p className="newsAction"><b>Ação:</b> {rec.action}</p> : null}

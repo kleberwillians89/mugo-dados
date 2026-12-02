@@ -1124,7 +1124,7 @@ function PrivateApp() {
         <ProjectsPage key={`planning:${activeClientId}`} kind="planejamento" goals={canView("goals") ? { canManage: canEdit("central") } : null}
           tools={PLANNING_TOOLS.filter((route) => canView(route))} onOpen={openRoute} />
       ) : route === "production" ? (
-        <ProjectsPage key={`production:${activeClientId}`} kind="evento" />
+        <ProjectsPage key={`production:${activeClientId}`} kind="evento" canGenerateIntel={canEdit("central")} />
       ) : route === "tasks" ? (
         teamHere || canEdit("tasks")
           ? <Tasks key={`tasks:${activeClientId}`} canManage={teamHere || canEdit("tasks")} isAgency={teamHere}
