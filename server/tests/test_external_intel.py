@@ -18,7 +18,7 @@ from services.external_intel.providers.base import AUTH, FetchResult, Provider, 
 from services.external_intel.safety import (UnsafeQuery, canonical_url, looks_like_injection, neutralize, parse_date,
                                             prompt_block, public_query, safe_https_url)
 
-ON = {"EXTERNAL_INTEL_ENGINE": "on"}
+ON = {"EXTERNAL_INTEL_ENGINE": "on", "EXTERNAL_INTEL_BUDGET": "memory"}
 
 
 class ConfigTests(unittest.TestCase):
@@ -28,16 +28,18 @@ class ConfigTests(unittest.TestCase):
         with patch.dict(os.environ, env):
             self.assertEqual(config.credential("apify"), "x")
             self.assertEqual(config.credential_source("apify"), "APIFY_TOKEN")
-            self.assertEqual(config.enabled_providers(), ["tavily"])  # Apify só entra por opt-in
-        with patch.dict(os.environ, {**env, "EXTERNAL_INTEL_PROVIDERS": "tavily,apify"}):
-            self.assertEqual(config.enabled_providers(), ["tavily", "apify"])
+            self.assertEqual(config.enabled_providers(), ["tavily", "apify"])  # quem limita é a tabela
+        with patch.dict(os.environ, {**env, "EXTERNAL_INTEL_PROVIDERS": "tavily"}):
+            self.assertEqual(config.enabled_providers(), ["tavily"])
 
     def test_describe_never_leaks_secret(self):
         with patch.dict(os.environ, {"TAVILY_API_KEY": "tvly-super-secret"}):
             self.assertNotIn("tvly-super-secret", json.dumps(config.describe()))
 
-    def test_engine_off_by_default(self):
+    def test_engine_on_by_default_and_off_switch(self):
         with patch.dict(os.environ, {"EXTERNAL_INTEL_ENGINE": ""}):
+            self.assertTrue(config.engine_enabled())
+        with patch.dict(os.environ, {"EXTERNAL_INTEL_ENGINE": "off"}):
             self.assertFalse(config.engine_enabled())
 
 
