@@ -15,6 +15,19 @@ const settings = (client_id = tenant) => ({ client_id, mode: "platform_managed",
 describe("AiSettingsPanel", () => {
   beforeEach(() => { tenant = "tenant-a"; api.getAiSettings.mockReset(); api.saveAiSettings.mockReset(); api.revokeAiCredential.mockReset(); });
 
+  it("recupera falha de leitura sem spinner permanente nem chamadas de gravação", async () => {
+    api.getAiSettings.mockRejectedValueOnce(new Error("Failed to fetch")).mockResolvedValue({ settings: settings(), models: [] });
+    const host = document.createElement("div"); const root = createRoot(host);
+    await act(async () => { root.render(<AiSettingsPanel />); });
+    expect(host.textContent).toContain("Não foi possível carregar a configuração de IA.");
+    expect(host.textContent).not.toContain("Carregando configuração");
+    await act(async () => { host.querySelector("button")!.click(); });
+    expect(host.textContent).toContain("Gerenciada pela Mugô");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(api.saveAiSettings).not.toHaveBeenCalled(); expect(api.revokeAiCredential).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
   it("does not render or return a full credential", async () => {
     api.getAiSettings.mockResolvedValue({ settings: settings(), models: [{ provider: "openai", model: "gpt-4.1-mini", max_output_tokens: 32768 }] });
     const host = document.createElement("div"); const root = createRoot(host);

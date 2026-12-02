@@ -27,6 +27,7 @@ describe("DashboardHeader refresh runtime", () => {
         statusChips={[]}
         periodPreset="30d"
         refreshing={refreshing}
+        backgroundRefreshing
         onRefresh={onRefresh}
         onLogout={() => undefined}
       />
@@ -42,5 +43,6 @@ describe("DashboardHeader refresh runtime", () => {
     const loadingButton = [...container.querySelectorAll("button")].find((item) => item.textContent === "Atualizando...");
     expect(loadingButton).toBeTruthy();
     expect(loadingButton?.disabled).toBe(true);
+    expect(container.textContent).not.toContain("Atualizando em segundo plano");
   });
 });
