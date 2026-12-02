@@ -275,6 +275,11 @@ async def whatsapp_meta_registration(client_id: str, number_id: str, payload: Ro
 TEMPLATE_ROLES = ("agency_admin", "client_admin")
 
 
+class TemplateLinkButton(BaseModel):
+    text: str = Field(min_length=1, max_length=25)
+    url: str = Field(min_length=1, max_length=2000)
+
+
 class TemplateIn(BaseModel):
     number_id: Optional[str] = Field(default=None, max_length=50)
     name: str = Field(min_length=3, max_length=81)
@@ -283,6 +288,7 @@ class TemplateIn(BaseModel):
     body: str = Field(min_length=1, max_length=1024)
     footer: str = Field(default="", max_length=60)
     examples: list[str] = Field(default_factory=list, max_length=5)
+    buttons: list[TemplateLinkButton] = Field(default_factory=list, max_length=2)
 
 
 @router.get("/templates")
@@ -319,7 +325,8 @@ async def submit_whatsapp_template(client_id: str, payload: TemplateIn,
         if payload.number_id or await active_number_ids(cid):
             template = await create_template(cid, number_id=payload.number_id, name=payload.name,
                                              category=payload.category, language=payload.language,
-                                             body=payload.body, examples=payload.examples, footer=payload.footer)
+                                             body=payload.body, examples=payload.examples, footer=payload.footer,
+                                             buttons=[button.model_dump() for button in payload.buttons] or None)
         else:
             if bridge_for(cid):
                 template = await brand_whatsapp_templates.create_template(cid, payload=payload.model_dump())

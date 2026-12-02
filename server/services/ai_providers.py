@@ -12,6 +12,50 @@ from .ai_runtime import AiRuntime, AiRuntimeError, bounded_output_tokens
 from .ai_usage import track
 
 
+_SECRETS = re.compile(r"(sk-[A-Za-z0-9_\-]{6,}|AIza[0-9A-Za-z_\-]{10,}|[A-Za-z0-9_\-]{32,})")
+
+
+def provider_error_detail(response: Any) -> str:
+    """Tipo + trecho curto da mensagem de erro do provedor, sem nada que pareça chave. Só para log do servidor."""
+    try:
+        error = response.json().get("error") or {}
+    except (ValueError, TypeError, AttributeError):
+        return "-"
+    if not isinstance(error, dict):
+        return "-"
+    kind = str(error.get("type") or error.get("status") or error.get("code") or "-")[:60]
+    message = _SECRETS.sub("[redacted]", str(error.get("message") or ""))
+    message = re.sub(r"\s+", " ", message).strip()[:200]
+    return f"{kind}: {message}" if message else kind
+
+
+# Modelos do Claude que recusam tool_choice "tool"/"any" (aprendido na primeira recusa, por processo).
+_AUTO_TOOL_MODELS: set[str] = set()
+_AUTO_TOOL_NOTE = ("\n\nResponda obrigatoriamente chamando a ferramenta submit_result uma única vez, com o resultado "
+                   "completo no formato pedido. Não escreva texto fora da ferramenta.")
+
+
+def _rejects_forced_tool(response: Any) -> bool:
+    if getattr(response, "status_code", 0) != 400:
+        return False
+    detail = provider_error_detail(response).lower()
+    return "tool_choice" in detail and "not supported" in detail
+
+
+def _auto_tool(payload: dict[str, Any]) -> dict[str, Any]:
+    system = str(payload.get("system") or "")
+    return {**payload, "tool_choice": {"type": "auto", "disable_parallel_tool_use": True},
+            "system": system if system.endswith(_AUTO_TOOL_NOTE) else system + _AUTO_TOOL_NOTE}
+
+
+def _json_from_text(text: str) -> Any:
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", (text or "").strip())
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("no json object")
+    return json.loads(cleaned[start:end + 1])
+
+
 def _image(value: str) -> tuple[str, str]:
     match = re.fullmatch(r"data:(image/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/=\s]+)", str(value))
     if not match:
@@ -52,9 +96,16 @@ async def structured_json(runtime: AiRuntime, *, instructions: str, prompt: str,
     def record(error: str | None = None):
         track(client_id=runtime.client_id, feature=feature, model=runtime.model,
               credential_mode=runtime.mode, body={"usage": usage}, error_code=error)
+    if runtime.provider == "anthropic" and runtime.model in _AUTO_TOOL_MODELS:
+        payload = _auto_tool(payload)
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(url, headers=headers, json=payload)
+            if runtime.provider == "anthropic" and _rejects_forced_tool(response):
+                # Modelos novos do Claude não aceitam forçar a ferramenta: pede a mesma ferramenta em modo "auto".
+                _AUTO_TOOL_MODELS.add(runtime.model)
+                payload = _auto_tool(payload)
+                response = await client.post(url, headers=headers, json=payload)
     except httpx.TimeoutException:
         record("timeout")
         raise AiRuntimeError("AI_PROVIDER_TIMEOUT", "O provedor demorou para responder.", 504) from None
@@ -73,7 +124,10 @@ async def structured_json(runtime: AiRuntime, *, instructions: str, prompt: str,
                 code = "AI_PROVIDER_AUTH"
         except (ValueError, TypeError, AttributeError):
             pass
-        # A mensagem do provedor pode ecoar chave/prompt; nunca propagá-la.
+        # A mensagem do provedor pode ecoar chave/prompt; nunca propagá-la ao usuário. No log do servidor vai só o
+        # tipo do erro e um trecho curto, com qualquer coisa parecida com chave removida, para diagnóstico.
+        print(f"[ai_provider] provider={runtime.provider} model={runtime.model} feature={feature} "
+              f"status={response.status_code} code={code} detail={provider_error_detail(response)}")
         record(code)
         status = 503 if code == "AI_PROVIDER_QUOTA" else 429 if response.status_code == 429 else 403 if response.status_code == 403 else 422 if response.status_code < 500 else 502
         raise AiRuntimeError(code, "O provedor recusou a solicitacao. Confira a chave, o modelo e os limites.", status)
@@ -84,13 +138,16 @@ async def structured_json(runtime: AiRuntime, *, instructions: str, prompt: str,
             inp = sum(int(source.get(key) or 0) for key in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
             out = int(source.get("output_tokens") or 0)
             usage = {"input_tokens": inp, "output_tokens": out, "total_tokens": inp + out}
-            if body.get("stop_reason") != "tool_use":
-                raise ValueError("incomplete or refused")
             blocks = [part for part in body.get("content", [])
                       if part.get("type") == "tool_use" and part.get("name") == "submit_result"]
-            if len(blocks) != 1:
-                raise ValueError("unexpected tool response")
-            result = blocks[0]["input"]
+            if body.get("stop_reason") == "tool_use" and len(blocks) == 1:
+                result = blocks[0]["input"]
+            elif body.get("stop_reason") == "end_turn" and not blocks:
+                # Modo "auto": se o modelo respondeu em texto, aceita só um objeto JSON válido pelo mesmo schema.
+                result = _json_from_text("".join(part.get("text", "") for part in body.get("content", [])
+                                                 if part.get("type") == "text"))
+            else:
+                raise ValueError("incomplete, refused or unexpected tool response")
         else:
             source = body.get("usageMetadata") or {}
             inp = int(source.get("promptTokenCount") or 0)

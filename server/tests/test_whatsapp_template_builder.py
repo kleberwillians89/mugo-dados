@@ -49,3 +49,26 @@ def test_create_template_uses_the_owning_waba_only(monkeypatch):
     assert result["waba_id"] == "987654321"
     assert calls[0][0:3] == ("POST", "987654321/message_templates", "secret")
     assert calls[0][3]["json_body"]["category"] == "MARKETING"
+
+
+def test_submit_preserves_static_button_for_tenant_waba(monkeypatch):
+    from routes import whatsapp
+
+    monkeypatch.setattr(whatsapp, "require_client_role", AsyncMock(return_value="ruah"))
+    monkeypatch.setattr(wa, "active_number_ids", AsyncMock(return_value=["number"]))
+    monkeypatch.setattr(wa, "_active_number", AsyncMock(return_value={"waba_id": "123", "access_token": "fixture"}))
+    graph = AsyncMock(return_value={"id": "456", "status": "PENDING"})
+    monkeypatch.setattr(wa, "_graph", graph)
+    result = asyncio.run(whatsapp.submit_whatsapp_template(
+        "ruah", whatsapp.TemplateIn(
+            name="ruah_descontos", category="MARKETING", body="Conheça nossa seleção.",
+            buttons=[{"text": "Ver perfumes", "url": "https://example.com/perfumes"}],
+        ), authorization="fixture",
+    ))
+    assert result["template"]["status"] == "PENDING"
+    graph.assert_awaited_once()
+    assert graph.await_args.args[:2] == ("POST", "123/message_templates")
+    assert graph.await_args.kwargs["json_body"]["components"][-1] == {
+        "type": "BUTTONS",
+        "buttons": [{"type": "URL", "text": "Ver perfumes", "url": "https://example.com/perfumes"}],
+    }

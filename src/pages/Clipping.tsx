@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import BrandContextPanel from "../components/studio/BrandContextPanel";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
-  CRITICALITY_LABEL, KIND_LABEL, RADAR_FIELDS, SENTIMENT_LABEL, clippingToCalendar, exportClipping, suggestClippingSettings, getClipping, getClippingInsights,
+  CATEGORY_LABEL, CRITICALITY_LABEL, KIND_LABEL, RADAR_FIELDS, SENTIMENT_LABEL, clippingToCalendar, exportClipping, suggestClippingSettings, getClipping, getClippingInsights,
   getClippingReport, refreshClipping, saveClippingSettings, setClippingStatus,
-  type Clipping as Item, type ClippingInsights, type ClippingReport, type ClippingView, type Count, type Sentiment,
+  type Clipping as Item, type ClippingCategory, type ClippingInsights, type ClippingReport, type ClippingView, type Count, type Sentiment,
 } from "../app/contentOps";
 import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
@@ -17,6 +17,7 @@ import { SENTIMENT_COLOR, mugoColor } from "../app/mugoPalette";
 import "../styles/studio.css";
 import "../styles/metaLive.css";
 import NewsCard from "../components/clipping/NewsCard";
+import ClippingIntelActions from "../components/clipping/ClippingIntelActions";
 import PageSkeleton from "../components/data/PageSkeleton";
 
 type Kind = "" | "marca" | "concorrente" | "pessoa" | "tema";
@@ -47,6 +48,7 @@ export default function Clipping({ canManage = false, initialTab }: { canManage?
   const [view, setView] = useState<ClippingView | null>(null);
   const [kind, setKind] = useState<Kind>("");
   const [sentiment, setSentiment] = useState<"" | Sentiment>("");
+  const [category, setCategory] = useState<"" | ClippingCategory>("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,12 +63,12 @@ export default function Clipping({ canManage = false, initialTab }: { canManage?
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const [data, stats] = await Promise.all([getClipping({ kind, sentiment, q: search.trim(), min_relevance: minRelevance }), getClippingInsights(30).catch(() => null)]);
+      const [data, stats] = await Promise.all([getClipping({ kind, sentiment, category, q: search.trim(), min_relevance: minRelevance }), getClippingInsights(30).catch(() => null)]);
       if (getActiveClientId() !== clientId) return;
       setView(data); setInsights(stats);
     } catch (cause) { setError(message(cause, "Não foi possível carregar o clipping.")); }
     finally { setLoading(false); }
-  }, [kind, sentiment, search, minRelevance, clientId]);
+  }, [kind, sentiment, category, search, minRelevance, clientId]);
   useEffect(() => { void load(); }, [load]);
 
   async function run<T>(key: string, fn: () => Promise<T>, fallback: string): Promise<T | null> {
@@ -76,7 +78,15 @@ export default function Clipping({ canManage = false, initialTab }: { canManage?
 
   async function refresh() {
     const r = await run("refresh", refreshClipping, "Não foi possível buscar notícias agora.");
-    if (r) { setNotice(r.new ? `${r.new} notícia(s) nova(s).` : "Nenhuma notícia nova desde a última busca."); await load(); }
+    if (r) {
+      const base = r.new ? `${r.new} notícia(s) nova(s).` : "Nenhuma notícia nova desde a última busca.";
+      const ext = r.external;
+      const extra = !ext || ext.status === "disabled" ? ""
+        : ext.status === "limit" ? " A busca ampliada (mercado, tendências e consumo) já rodou as 2 vezes desta semana; volta na próxima."
+          : ext.status === "ok" ? ` Busca ampliada: ${ext.items} resultado(s) de mercado, tendências, concorrentes e consumo.`
+            : " A busca ampliada está temporariamente indisponível; seguimos com as fontes de sempre.";
+      setNotice(base + extra); await load();
+    }
   }
 
   async function saveSettings(event: FormEvent) {
@@ -148,7 +158,8 @@ export default function Clipping({ canManage = false, initialTab }: { canManage?
         : <p>O clipping da sua marca ainda não foi ativado pela Mugô.</p>}
     </div> : null}
     {tab === "hoje" && view && settings?.saved ? <QuietBoundary name="clipping-hoje"><ClippingToday company={clientName} view={view} insights={insights} canManage={canManage} busy={busy}
-      onCalendar={(item) => void toCalendar(item)} onMark={(item, status) => void mark(item, status)} onOpenAll={() => setTab("materias")} /></QuietBoundary> : null}
+      onCalendar={(item) => void toCalendar(item)} onMark={(item, status) => void mark(item, status)} onOpenAll={() => setTab("materias")}
+      onPatch={(id, patch) => setView((v) => v && { ...v, items: v.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) })} /></QuietBoundary> : null}
     {tab === "alertas" && canManage ? <BrandHealthAlerts /> : null}
     {tab === "materias" ? <>
     {canManage ? <BrandContextPanel clientId={clientId} /> : null}
@@ -203,6 +214,9 @@ export default function Clipping({ canManage = false, initialTab }: { canManage?
       <div className="studioTabs" role="tablist" aria-label="Origem">
         {([["", "Todas"], ["marca", "Marca"], ["concorrente", "Concorrentes"], ["pessoa", "Pessoas"], ["tema", "Temas"]] as [Kind, string][]).map(([k, l]) => <button key={k || "all"} role="tab" aria-selected={kind === k} className={kind === k ? "is-active" : ""} onClick={() => setKind(k)}>{l}</button>)}
       </div>
+      <div className="studioTabs" role="tablist" aria-label="Categoria">
+        {([["", "Todas as categorias"], ...Object.entries(CATEGORY_LABEL)] as ["" | ClippingCategory, string][]).map(([k, l]) => <button key={k || "allcat"} role="tab" aria-selected={category === k} className={category === k ? "is-active" : ""} onClick={() => setCategory(k)}>{l}</button>)}
+      </div>
       <div className="studioTabs" role="tablist" aria-label="Sentimento">
         {([["", "Qualquer"], ["positivo", "Positivas"], ["neutro", "Neutras"], ["negativo", "Negativas"], ["misto", "Mistas"]] as ["" | Sentiment, string][]).map(([k, l]) => <button key={k || "any"} role="tab" aria-selected={sentiment === k} className={sentiment === k ? "is-active" : ""} onClick={() => setSentiment(k)}>{l}</button>)}
       </div>
@@ -227,7 +241,10 @@ export default function Clipping({ canManage = false, initialTab }: { canManage?
           : <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => void toCalendar(item)}>{busy === `c:${item.id}` ? "Criando…" : "Virar pauta"}</button>}
         {item.status === "novo" ? <button type="button" className="studioLink" disabled={Boolean(busy)} onClick={() => void mark(item, "lido")}>Lida</button> : null}
         <button type="button" className="studioLink" disabled={Boolean(busy)} onClick={() => void mark(item, "arquivado")}>Arquivar</button>
-      </> : null}
+        <ClippingIntelActions item={item}
+          onChange={(patch) => setView((v) => v && { ...v, items: v.items.map((i) => (i.id === item.id ? { ...i, ...patch } : i)) })}
+          onNotice={(text, ok = true) => { if (ok) { setError(null); setNotice(text); } else { setNotice(null); setError(text); } }} />
+      </> : <a className="studioLink" href={item.url} target="_blank" rel="noreferrer noopener">Ler original</a>}
     </>} />)}</div>
 
     </> : null}

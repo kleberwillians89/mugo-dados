@@ -25,7 +25,9 @@ class BraveParsingTests(unittest.TestCase):
         self.assertTrue(items[0]["researched_at"])
 
     def test_provider_selection(self):
-        with patch.dict(os.environ, {"EXTERNAL_RESEARCH_PROVIDER": "brave", "BRAVE_SEARCH_API_KEY": "test-key"}):
+        # Caminho legado (motor desligado): Brave direto, como antes.
+        with patch.dict(os.environ, {"EXTERNAL_RESEARCH_PROVIDER": "brave", "BRAVE_SEARCH_API_KEY": "test-key",
+                                     "EXTERNAL_INTEL_ENGINE": "off"}):
             with patch.object(external_research, "_provider", None):
                 self.assertTrue(external_research.provider_configured())
                 self.assertEqual(external_research.get_provider().name, "brave")

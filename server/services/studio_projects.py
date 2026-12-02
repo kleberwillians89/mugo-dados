@@ -286,7 +286,7 @@ async def update_research(client_id: str, project_id: str, kind: str, *,
                           queries: Optional[Dict[str, str]], selected: Optional[List[str]]) -> Dict[str, Any]:
     import asyncio
 
-    from .external_research_brave import from_environment
+    from .external_research import public_search_provider
     from .studio_engines import throttle
 
     project = await get_project(client_id, project_id)
@@ -298,7 +298,7 @@ async def update_research(client_id: str, project_id: str, kind: str, *,
         research = {**current, "selected": list(dict.fromkeys(url for url in (selected or []) if url in valid))}
     else:
         throttle(client_id)
-        provider = from_environment()
+        provider = public_search_provider()
 
         async def search(category: str, query: str) -> Dict[str, Any]:
             if provider is None:

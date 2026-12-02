@@ -100,7 +100,7 @@ class BraveSearchProvider:
             response = await client.get(
                 API_URL,
                 headers={"X-Subscription-Token": self.api_key, "Accept": "application/json"},
-                params={"q": query, "count": 6, "country": "BR", "search_lang": "pt"},
+                params={"q": query, "count": 6, "country": "BR", "search_lang": "pt-br"},
             )
             response.raise_for_status()
             return _results(response.json(), category=category)

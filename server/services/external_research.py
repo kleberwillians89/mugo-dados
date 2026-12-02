@@ -68,6 +68,20 @@ def get_provider() -> Optional[ExternalResearchProvider]:
     """Resolve provedor por ambiente, sem chamadas de rede no import."""
     if _provider is not None:
         return _provider
+    from .external_intel import config as intel_config
+    if intel_config.engine_enabled() and intel_config.enabled_providers():
+        from .external_intel.bridge import EngineResearchProvider
+        return EngineResearchProvider()
+    from .external_research_brave import from_environment
+    return from_environment()
+
+
+def public_search_provider():
+    """Provider com ``search_public`` (consulta escrita pela equipe). Motor ligado → passa pelo controle de crédito."""
+    from .external_intel import config as intel_config
+    if intel_config.engine_enabled() and intel_config.enabled_providers():
+        from .external_intel.bridge import EngineResearchProvider
+        return EngineResearchProvider()
     from .external_research_brave import from_environment
     return from_environment()
 

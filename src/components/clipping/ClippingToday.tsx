@@ -4,6 +4,7 @@ import { CRITICALITY_LABEL, KIND_LABEL, SENTIMENT_LABEL, type Clipping as Item, 
 import { getMetaPermissions, type MetaFeature } from "../../app/metaLive";
 import { clippingHeadline } from "../../app/clippingText";
 import NewsCard from "./NewsCard";
+import ClippingIntelActions from "./ClippingIntelActions";
 import "../../styles/metaLive.css";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }) : "");
@@ -11,10 +12,12 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt
 type Props = {
   company: string; view: ClippingView; insights: ClippingInsights | null; canManage: boolean; busy: string | null;
   onCalendar: (item: Item) => void; onMark: (item: Item, status: "lido" | "arquivado") => void; onOpenAll: () => void;
+  /** Atualiza a notícia na lista depois de uma ação da inteligência externa (análise, referência, briefing). */
+  onPatch?: (id: string, patch: Partial<Item>) => void;
 };
 
 /** Aba "Hoje": o que pede ação primeiro, depois o que é novo. As abas de sempre continuam ao lado. */
-export default function ClippingToday({ company, view, insights, canManage, busy, onCalendar, onMark, onOpenAll }: Props) {
+export default function ClippingToday({ company, view, insights, canManage, busy, onCalendar, onMark, onOpenAll, onPatch }: Props) {
   const [mentions, setMentions] = useState<MetaFeature | null>(null);
   const [taskBusy, setTaskBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -111,6 +114,7 @@ export default function ClippingToday({ company, view, insights, canManage, busy
             <button type="button" className="ds-button" disabled={taskBusy === i.id} onClick={() => void task(i)}>Criar tarefa</button>
             <button type="button" className="studioLink" disabled={Boolean(busy)} onClick={() => onMark(i, "lido")}>Lida</button>
             <button type="button" className="studioLink" disabled={Boolean(busy)} onClick={() => onMark(i, "arquivado")}>Arquivar</button>
+            <ClippingIntelActions item={i} onChange={(patch) => onPatch?.(i.id, patch)} onNotice={(text, ok = true) => setNote({ ok, text })} />
           </> : undefined} />)}</div> : <p className="mlMuted">Nada novo para ler. Tudo em dia.</p>}
       </section>
 

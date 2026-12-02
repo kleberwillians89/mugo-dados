@@ -10,6 +10,10 @@ export const SENTIMENT_LABEL: Record<Sentiment, string> = { positivo: "Positiva"
 export type Criticality = "baixa" | "media" | "alta" | "critica";
 export const CRITICALITY_LABEL: Record<Criticality, string> = { baixa: "Baixa", media: "Média", alta: "Alta", critica: "Crítica" };
 export const KIND_LABEL: Record<string, string> = { marca: "Marca", concorrente: "Concorrente", pessoa: "Pessoa", tema: "Tema" };
+export type ClippingCategory = "noticia" | "tendencia" | "concorrente" | "mercado" | "consumo";
+export const CATEGORY_LABEL: Record<ClippingCategory, string> = {
+  noticia: "Notícia", tendencia: "Tendência", concorrente: "Concorrente", mercado: "Mercado", consumo: "Comportamento de consumo",
+};
 export type Clipping = {
   id: string; url: string; title: string; source: string | null; published_at: string | null; kind: "marca" | "concorrente" | "pessoa" | "tema";
   term: string; sentiment: Sentiment | null; summary: string | null; relevant: boolean | null;
@@ -18,6 +22,9 @@ export type Clipping = {
   opportunities?: string[]; risks?: string[]; justification?: string | null; evidence?: string[]; alert_status?: string;
   /** Capa da matéria (og:image ou mídia do feed) e domínio do veículo (para o ícone quando não há capa). */
   image_url?: string | null; source_domain?: string | null;
+  /** Inteligência externa (PR 3): só vem preenchido quando o fornecedor informou; nada é inventado. */
+  author?: string | null; category?: ClippingCategory | null; provider?: string | null; recommended_action?: string | null;
+  deep_analysis?: { at: string; source: string; full_text: boolean } | null; saved_reference_at?: string | null; brief_id?: string | null;
 };
 export type Count = { key: string; count: number };
 export type ClippingInsights = {
@@ -41,7 +48,7 @@ export type ClippingSettings = {
 };
 export type ClippingView = { items: Clipping[]; week: { current: WeekCount; previous: WeekCount; marca_variacao: number }; settings: ClippingSettings };
 
-export function getClipping(filters: { kind?: string; sentiment?: string; q?: string; theme?: string; min_relevance?: string; criticality?: string } = {}) {
+export function getClipping(filters: { kind?: string; sentiment?: string; q?: string; theme?: string; min_relevance?: string; criticality?: string; category?: string } = {}) {
   const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v) as [string, string][]).toString();
   return http<ClippingView>(base(`/clipping${q ? `?${q}` : ""}`));
 }
@@ -62,8 +69,19 @@ export type RadarSuggestion = Record<(typeof RADAR_FIELDS)[number][0], string[]>
 export function suggestClippingSettings() {
   return http<RadarSuggestion>(base("/clipping/settings/suggest"), { method: "POST", timeoutMs: 90_000 });
 }
+export type ExternalRound = { status: string; items: number; remaining?: number | null };
 export function refreshClipping() {
-  return http<{ found: number; new: number; classified: number }>(base("/clipping/refresh"), { method: "POST", timeoutMs: 120_000 });
+  return http<{ found: number; new: number; classified: number; external?: ExternalRound }>(base("/clipping/refresh"), { method: "POST", timeoutMs: 180_000 });
+}
+/** Lê a matéria original e refaz a análise com o texto completo (limite de recomendações da semana). */
+export function analyzeClipping(id: string) {
+  return http<Clipping>(base(`/clipping/${encodeURIComponent(id)}/analyze`), { method: "POST", body: JSON.stringify({}), timeoutMs: 120_000 });
+}
+export function saveClippingReference(id: string) {
+  return http<{ saved: boolean; already: boolean; saved_at?: string }>(base(`/clipping/${encodeURIComponent(id)}/reference`), { method: "POST", body: JSON.stringify({}) });
+}
+export function clippingToBriefing(id: string) {
+  return http<{ brief_id: string | null; already: boolean }>(base(`/clipping/${encodeURIComponent(id)}/briefing`), { method: "POST", body: JSON.stringify({}), timeoutMs: 120_000 });
 }
 export function setClippingStatus(id: string, status: "novo" | "lido" | "arquivado") {
   return http<Clipping>(base(`/clipping/${encodeURIComponent(id)}`), { method: "PATCH", body: JSON.stringify({ status }) });
