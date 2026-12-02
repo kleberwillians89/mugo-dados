@@ -207,3 +207,16 @@ class ProviderSettings(unittest.IsolatedAsyncioTestCase):
              patch.object(httpx, "AsyncClient") as factory:
             self.assertEqual(await web_research.research("a", "question", feature="fixture"), "")
         factory.assert_not_called()
+
+
+class ProviderErrorDetailTests(unittest.TestCase):
+    def test_detail_keeps_reason_and_hides_secrets(self):
+        from services.ai_providers import provider_error_detail
+        response = httpx.Response(400, json={"type": "error", "error": {
+            "type": "invalid_request_error",
+            "message": "max_tokens: 40000 > 32000, which is the maximum allowed. key sk-ant-api03-abcdefghijklmnop"}})
+        detail = provider_error_detail(response)
+        self.assertIn("invalid_request_error", detail)
+        self.assertIn("max_tokens: 40000 > 32000", detail)
+        self.assertNotIn("sk-ant", detail)
+        self.assertEqual(provider_error_detail(httpx.Response(400, text="not json")), "-")
