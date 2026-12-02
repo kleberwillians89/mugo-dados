@@ -2213,8 +2213,20 @@ async def _call_provider(
     # Só metadados da chamada: nem prompt, nem payload, nem chave.
     log_stage_completed(
         stage=LOG_STAGE_MODEL_REQUEST, request_id=request_id,
-        elapsed_ms=_elapsed_ms(started), provider="openai", model=model,
+        elapsed_ms=_elapsed_ms(started), provider=runtime.provider, model=model,
     )
+    if runtime.provider != "openai":
+        from .ai_providers import structured_json
+        try:
+            result = await structured_json(runtime, instructions=instructions, prompt=body["input"],
+                                           schema=schema["schema"], feature=f"intelligence:{schema.get('name') or 'chat'}",
+                                           operation="summary", max_output_tokens=max_output_tokens, timeout=timeout_seconds)
+        except AiRuntimeError as exc:
+            raise RuntimeError(exc.code) from None
+        numeric_text = ({key: value for key, value in result.items() if key != "direct_answer"}
+                        if schema["name"] in {"mugo_investigative_answer_v2", "mugo_investigative_answer_v3"} else result)
+        _assert_no_untrusted_numeric_text(numeric_text, trusted=_trusted_numbers(payload), request_id=request_id)
+        return result
     try:
         async with httpx.AsyncClient(timeout=timeout_seconds) as client:
             response = await client.post(

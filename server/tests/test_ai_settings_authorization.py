@@ -69,7 +69,7 @@ class AiSettingsAuthorizationTests(unittest.IsolatedAsyncioTestCase):
              patch.object(ai_settings, "save_settings", save):
             result = await ai_settings.put_settings("tenant-a", body, authorization="Bearer tenant-admin")
         save.assert_awaited_once_with(client_id="tenant-a", user_id="user-a", mode="byok",
-                                      model="gpt-4.1-mini", api_key="sk-client-secret-value")
+                                      model="gpt-4.1-mini", api_key="sk-client-secret-value", provider="openai")
         self.assertNotIn("api_key", result["settings"])
 
 

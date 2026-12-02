@@ -24,6 +24,10 @@ ALLOWED_MODELS: Dict[str, Dict[str, int]] = {
     "gpt-4o": {"max_output_tokens": 16384},
     "gpt-5": {"max_output_tokens": 32768},
     "gpt-5-mini": {"max_output_tokens": 32768},
+    "claude-sonnet-5-5": {"max_output_tokens": 32768},
+    "claude-haiku-5-5": {"max_output_tokens": 32768},
+    "gemini-3.6-flash": {"max_output_tokens": 32768},
+    "gemini-3.5-flash-lite": {"max_output_tokens": 32768},
 }
 OPERATION_LIMITS = {
     "default": 8192,
@@ -51,13 +55,17 @@ class AiRuntime:
     api_key: str = field(repr=False)
 
 
+def model_provider(model: str) -> str:
+    return "anthropic" if model.startswith("claude-") else "google" if model.startswith("gemini-") else "openai"
+
+
 def model_catalog() -> list[Dict[str, Any]]:
-    return [{"provider": "openai", "model": model, **limits} for model, limits in ALLOWED_MODELS.items()]
+    return [{"provider": model_provider(model), "model": model, **limits} for model, limits in ALLOWED_MODELS.items()]
 
 
-def validate_model(model: str) -> str:
+def validate_model(model: str, provider: str | None = None) -> str:
     selected = str(model or "").strip()
-    if selected not in ALLOWED_MODELS:
+    if selected not in ALLOWED_MODELS or (provider is not None and model_provider(selected) != provider):
         raise AiRuntimeError("AI_MODEL_UNAVAILABLE", "O modelo selecionado nao esta liberado.", 422)
     return selected
 
@@ -94,7 +102,7 @@ async def public_settings(client_id: str) -> Dict[str, Any]:
     return {
         "client_id": client_id,
         "mode": row.get("mode") or "platform_managed",
-        "provider": "openai",
+        "provider": row.get("provider") or "openai",
         "model": row.get("model") or DEFAULT_MODEL,
         "credential_status": row.get("credential_status") or "missing",
         "has_credential": bool(row.get("encrypted_api_key")),
@@ -123,24 +131,27 @@ async def resolve(client_id: str | None, requested_model: str | None = None) -> 
     row = await _row(cid)
     mode = str((row or {}).get("mode") or "platform_managed")
     configured_model = str((row or {}).get("model") or os.getenv("OPENAI_MODEL") or DEFAULT_MODEL)
-    model = validate_model(configured_model if mode == "byok" else (requested_model or configured_model))
+    provider = str((row or {}).get("provider") or "openai")
+    if provider not in {"openai", "anthropic", "google"} or (mode == "platform_managed" and provider != "openai"):
+        raise AiRuntimeError("AI_PROVIDER_INVALID", "Configuracao de provedor invalida.", 503)
+    model = validate_model(configured_model if mode == "byok" else (requested_model or configured_model), provider)
     if mode == "byok":
         encrypted = str((row or {}).get("encrypted_api_key") or "")
         if not encrypted:
-            raise AiRuntimeError("AI_BYOK_CREDENTIAL_MISSING", "Cadastre uma chave OpenAI para esta empresa.")
+            raise AiRuntimeError("AI_BYOK_CREDENTIAL_MISSING", "Cadastre uma chave do provedor para esta empresa.")
         try:
             key = decrypt_secret(encrypted)
         except RuntimeError as exc:
             raise AiRuntimeError("AI_BYOK_CREDENTIAL_INVALID", "A credencial desta empresa nao pode ser utilizada.", 503) from exc
         if not key:
-            raise AiRuntimeError("AI_BYOK_CREDENTIAL_MISSING", "Cadastre uma chave OpenAI para esta empresa.")
-        return AiRuntime(cid, mode, "openai", model, key)
+            raise AiRuntimeError("AI_BYOK_CREDENTIAL_MISSING", "Cadastre uma chave do provedor para esta empresa.")
+        return AiRuntime(cid, mode, provider, model, key)
     if mode != "platform_managed":
         raise AiRuntimeError("AI_MODE_INVALID", "A configuracao de IA desta empresa e invalida.", 503)
     key = (os.getenv("OPENAI_API_KEY") or "").strip()
     if not key:
         raise AiRuntimeError("AI_PROVIDER_NOT_CONFIGURED", "A IA da plataforma nao esta configurada.", 503)
-    return AiRuntime(cid, mode, "openai", model, key)
+    return AiRuntime(cid, mode, provider, model, key)
 
 
 async def validate_openai_key(api_key: str, model: str, *, timeout: float = 15) -> None:
@@ -167,11 +178,35 @@ async def validate_openai_key(api_key: str, model: str, *, timeout: float = 15) 
         raise AiRuntimeError("AI_PROVIDER_ERROR", "A OpenAI recusou a validacao da chave.", 502)
 
 
-async def save_settings(*, client_id: str, user_id: str, mode: str, model: str, api_key: str | None) -> Dict[str, Any]:
+async def validate_credential(provider: str, api_key: str, model: str, *, timeout: float = 15) -> None:
+    validate_model(model, provider)
+    if provider == "openai":
+        return await validate_openai_key(api_key, model, timeout=timeout)
+    url = (f"https://api.anthropic.com/v1/models/{model}" if provider == "anthropic"
+           else f"https://generativelanguage.googleapis.com/v1beta/models/{model}")
+    headers = ({"x-api-key": api_key, "anthropic-version": "2023-06-01"} if provider == "anthropic"
+               else {"x-goog-api-key": api_key})
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.get(url, headers=headers)
+    except httpx.TimeoutException:
+        raise AiRuntimeError("AI_PROVIDER_TIMEOUT", "O provedor demorou para validar a chave.", 504) from None
+    except httpx.HTTPError:
+        raise AiRuntimeError("AI_PROVIDER_ERROR", "Nao foi possivel validar a chave.", 502) from None
+    if response.status_code >= 400:
+        code = {400: "AI_PROVIDER_AUTH", 401: "AI_PROVIDER_AUTH", 403: "AI_PROVIDER_PERMISSION",
+                404: "AI_MODEL_UNAVAILABLE", 429: "AI_PROVIDER_RATE"}.get(response.status_code, "AI_PROVIDER_ERROR")
+        raise AiRuntimeError(code, "Nao foi possivel validar a chave e o acesso ao modelo selecionado.",
+                             429 if response.status_code == 429 else 422 if response.status_code < 500 else 502)
+
+
+async def save_settings(*, client_id: str, user_id: str, mode: str, model: str, api_key: str | None, provider: str = "openai") -> Dict[str, Any]:
     selected_mode = str(mode or "").strip()
     if selected_mode not in {"platform_managed", "byok"}:
         raise AiRuntimeError("AI_MODE_INVALID", "Selecione um modo de IA valido.", 422)
-    selected_model = validate_model(model)
+    if provider not in {"openai", "anthropic", "google"} or (selected_mode == "platform_managed" and provider != "openai"):
+        raise AiRuntimeError("AI_PROVIDER_INVALID", "O modo gerenciado utiliza OpenAI; escolha BYOK para outro provedor.", 422)
+    selected_model = validate_model(model, provider)
     current = await _row(client_id)
     now = datetime.now(timezone.utc).isoformat()
     encrypted = (current or {}).get("encrypted_api_key")
@@ -179,21 +214,23 @@ async def save_settings(*, client_id: str, user_id: str, mode: str, model: str, 
     validated_at = (current or {}).get("validated_at")
     credential_updated_at = (current or {}).get("credential_updated_at")
     raw = str(api_key or "").strip()
+    if provider != str((current or {}).get("provider") or "openai"):
+        encrypted, status, validated_at, credential_updated_at = None, "missing", None, None
     if raw:
-        await validate_openai_key(raw, selected_model)
+        await validate_credential(provider, raw, selected_model)
         encrypted = encrypt_secret(raw)
         status, validated_at, credential_updated_at = "valid", now, now
     elif selected_mode == "byok" and not encrypted:
-        raise AiRuntimeError("AI_BYOK_CREDENTIAL_MISSING", "Cadastre e valide uma chave OpenAI.", 422)
+        raise AiRuntimeError("AI_BYOK_CREDENTIAL_MISSING", "Cadastre e valide uma chave deste provedor.", 422)
     elif selected_mode == "byok" and encrypted and selected_model != str((current or {}).get("model") or ""):
         try:
             existing_key = decrypt_secret(str(encrypted))
         except RuntimeError as exc:
             raise AiRuntimeError("AI_BYOK_CREDENTIAL_INVALID", "A credencial desta empresa precisa ser cadastrada novamente.", 503) from exc
-        await validate_openai_key(existing_key, selected_model)
+        await validate_credential(provider, existing_key, selected_model)
         status, validated_at = "valid", now
     payload = {
-        "mode": selected_mode, "provider": "openai", "model": selected_model,
+        "mode": selected_mode, "provider": provider, "model": selected_model,
         "encrypted_api_key": encrypted, "credential_status": status,
         "credential_updated_at": credential_updated_at, "validated_at": validated_at,
         "updated_by": user_id, "updated_at": now,

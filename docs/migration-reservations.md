@@ -6,7 +6,10 @@
 | 000173–000178 | 20270201000100–20270201000600 | Briefing, Kanban e Redação | #611 | Cadeia 000168–000172 e ordem interna da #611 | Exclusivo da #611 |
 | 000179 | 20270201000700 | Agendamento direto TikTok | main, #622 | `studio_calendar_items` | SQL executado manualmente, ledger pendente |
 | 000180 | 20270201000800 | Interruptor geral da IA (`platform_settings`) | feat/interruptor-ia-plataforma | Nenhuma | Reservado, não aplicado |
-| 000181–000189 | A atribuir por arquivo | LinkedIn e Pinterest | A atribuir | Declarar na reserva individual | Faixa preferencial |
+| 000181 | 20270201000900 | Prospecção | main, #632 | Nenhuma | Versionada |
+| 000182–000183 | 20270201001000–20270201001100 | Usuários e último administrador | #630 | client_memberships/client_member_permissions | Reservadas na #630; não copiar nesta PR |
+| 000184 | 20270201001200 | BYOK Anthropic e Google | #642 | client_ai_settings (000122) | Reservada, não aplicada |
+| 000185–000189 | A atribuir por arquivo | LinkedIn e Pinterest | A atribuir | Declarar na reserva individual | Faixa preferencial |
 | 000190 em diante | A atribuir por arquivo | Próximas funcionalidades | A atribuir | Declarar na reserva individual | Faixa planejada |
 
 ## Coordenação entre Claude e Codex
@@ -21,3 +24,5 @@
 A auditoria de 1º de dezembro de 2026 confirmou os objetos, constraints e RLS esperados. As versões 20270131000000 e 20270201000700 estavam ausentes do ledger. A função `increment_capture_landing_metric(uuid,text)` tinha grants diretos de EXECUTE a `anon` e `authenticated`. A tabela `capture_landing_daily` concedia a `service_role` privilégios adicionais a SELECT, INSERT e UPDATE.
 
 Confirmar e corrigir os privilégios intencionais em uma intervenção aprovada. Repetir a leitura de schema, constraints, RLS, privilégios e ledger. Quando o estado estiver validado, registrar apenas as duas versões como aplicadas com `supabase migration repair --status applied`. Conferir o ledger e o dry-run. Não reaplicar os SQLs manuais nem rodar db push sem revisar o lote.
+
+A #642 permite no teste de sequência apenas a ausência integral do bloco exato 000182–000183 reservado à #630; presença parcial, prefixos repetidos e colisões continuam sendo erros. Integrar as reservas antes do rollout e conferir o lote de migrations: não executar arquivos de outras PRs automaticamente.

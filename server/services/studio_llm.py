@@ -114,6 +114,15 @@ async def _llm_json_once(*, instructions: str, prompt: str, schema_name: str, sc
         runtime = await resolve(client_id, requested_model=model)
     except AiRuntimeError as exc:
         raise StudioError(exc.code, exc.message) from None
+    if runtime.provider != "openai":
+        from .ai_providers import structured_json
+        operation = "matrix" if "matrix" in schema_name else "calendar" if "calendar" in schema_name else "chat" if "chat" in schema_name else "default"
+        try:
+            return await structured_json(runtime, instructions=f"{instructions}\n\n{CREATIVE_GUIDANCE}" if guidance else instructions,
+                                         prompt=prompt, schema=schema, feature=schema_name, operation=operation,
+                                         images=images, max_output_tokens=max_output_tokens, timeout=timeout)
+        except AiRuntimeError as exc:
+            raise StudioError(exc.code, exc.message) from None
     api_key = runtime.api_key
     chosen = runtime.model
     # Imagens (data URLs já baixadas por nós) vão junto do texto, na mesma mensagem.

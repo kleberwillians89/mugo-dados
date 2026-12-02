@@ -25,6 +25,10 @@ BRIEFING_MIGRATIONS = (
     "20270201000500_000177_redacao_review_submit.sql",
     "20270201000600_000178_redacao_review_decision.sql",
 )
+USER_ADMIN_MIGRATIONS = (
+    "20270201001000_000182_team_task_permission_codes.sql",
+    "20270201001100_000183_protect_last_client_admin.sql",
+)
 TIKTOK_SCHEDULE_MIGRATION = "20270201000700_000179_tiktok_direct_schedule.sql"
 
 
@@ -49,6 +53,14 @@ def assert_migration_sequence(test: unittest.TestCase, names: list[str]) -> None
         test.assertEqual(sorted(briefing_names), list(BRIEFING_MIGRATIONS))
     elif TIKTOK_SCHEDULE_MIGRATION in names:
         excluded_numbers.update(briefing_numbers)
+
+    # Bloco reservado na PR #630: não copiar migrations de outra branch.
+    user_numbers = {int(name.split("_", 2)[1]) for name in USER_ADMIN_MIGRATIONS}
+    user_names = [name for name in names if int(name.split("_", 2)[1]) in user_numbers]
+    if user_names:
+        test.assertEqual(sorted(user_names), list(USER_ADMIN_MIGRATIONS))
+    else:
+        excluded_numbers.update(user_numbers)
 
     unique_numbers = sorted(set(logical_numbers))
     expected = [
@@ -84,6 +96,14 @@ def assert_migration_sequence(test: unittest.TestCase, names: list[str]) -> None
 
 
 class MigrationBootstrapContractTests(unittest.TestCase):
+    def test_reserved_user_block_cannot_be_partially_integrated(self):
+        names = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
+        names = [name for name in names if name not in USER_ADMIN_MIGRATIONS]
+        assert_migration_sequence(self, names)
+        with self.assertRaises(AssertionError):
+            assert_migration_sequence(self, sorted(names + [USER_ADMIN_MIGRATIONS[0]]))
+        assert_migration_sequence(self, sorted(names + list(USER_ADMIN_MIGRATIONS)))
+
     def test_snapshot_table_precedes_its_first_index_and_rls(self):
         sql = (MIGRATIONS / "20260305_000001_multi_tenant_and_features.sql").read_text()
         create_pos = sql.index("create table if not exists public.ig_profile_snapshots")

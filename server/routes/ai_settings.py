@@ -31,6 +31,7 @@ ADMINS = ("agency_admin", "client_admin")
 class SettingsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Literal["platform_managed", "byok"]
+    provider: Literal["openai", "anthropic", "google"] = "openai"
     model: str = Field(min_length=1, max_length=80)
     api_key: Optional[str] = Field(default=None, min_length=20, max_length=500)
 
@@ -53,7 +54,7 @@ async def put_settings(client_id: str, body: SettingsInput, authorization: str |
     cid = await require_client_role(client_id, authorization, allowed_roles=ADMINS)
     uid = await require_user_id(authorization)
     try:
-        return {"settings": await save_settings(client_id=cid, user_id=uid, mode=body.mode, model=body.model, api_key=body.api_key)}
+        return {"settings": await save_settings(client_id=cid, user_id=uid, mode=body.mode, model=body.model, api_key=body.api_key, provider=body.provider)}
     except AiRuntimeError as exc:
         raise _http(exc) from None
 

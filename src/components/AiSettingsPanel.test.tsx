@@ -61,4 +61,34 @@ describe("AiSettingsPanel", () => {
     await act(async () => root.unmount());
   });
 
+  it("filters compatible models and saves the selected provider with its own key", async () => {
+    api.getAiSettings.mockResolvedValue({ settings: { ...settings(), has_credential: true }, models: [
+      { provider: "openai", model: "gpt-4.1-mini" },
+      { provider: "anthropic", model: "claude-haiku-5-5" },
+      { provider: "google", model: "gemini-3.5-flash-lite" },
+    ] });
+    api.saveAiSettings.mockResolvedValue({ settings: { ...settings(), mode: "byok", provider: "google", model: "gemini-3.5-flash-lite", has_credential: true } });
+    const host = document.createElement("div"); const root = createRoot(host);
+    await act(async () => { root.render(<AiSettingsPanel />); });
+    const [mode, provider, model] = host.querySelectorAll("select");
+    await act(async () => { mode.value = "byok"; mode.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { provider.value = "google"; provider.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect([...model.options].map((option) => option.value)).toEqual(["gemini-3.5-flash-lite"]);
+    const save = [...host.querySelectorAll("button")].find((b) => b.textContent === "Salvar configuração")!;
+    expect(save.disabled).toBe(true); // A chave do provedor anterior não pode ser reutilizada.
+    const input = host.querySelector('input[type="password"]') as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "fixture-google-key-for-test");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { save.click(); });
+    expect(api.saveAiSettings).toHaveBeenCalledWith({ mode: "byok", provider: "google", model: "gemini-3.5-flash-lite", api_key: "fixture-google-key-for-test" });
+    expect(input.value).toBe("");
+    await act(async () => { mode.value = "platform_managed"; mode.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(provider.value).toBe("openai");
+    expect(provider.disabled).toBe(true);
+    expect([...model.options].map((option) => option.value)).toEqual(["gpt-4.1-mini"]);
+    await act(async () => root.unmount());
+  });
+
 });

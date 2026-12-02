@@ -51,6 +51,8 @@ async def research(client_id: str, question: str, *, feature: str, timeout: floa
         runtime = await resolve(client_id, requested_model=research_model())
     except AiRuntimeError:
         return ""
+    if runtime.provider != "openai":
+        return ""  # A pesquisa atual usa ferramentas OpenAI; não usar outra credencial nem fallback.
     payload = {"model": runtime.model, "instructions": INSTRUCTIONS, "input": question.strip()[:2000],
                "tools": [{"type": "web_search", "search_context_size": depth if depth in ("low", "medium", "high") else "low",
                           "user_location": {"type": "approximate", "country": "BR"}}],
