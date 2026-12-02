@@ -521,9 +521,11 @@ async def _check_shopify_scopes(context: "ShopifyConnectionContext") -> Dict[str
             response.raise_for_status()
         body = response.json()
         scopes_data = (((body or {}).get("data") or {}).get("currentAppInstallation") or {}).get("accessScopes")
+        if not isinstance(scopes_data, list):
+            raise ValueError("A Shopify não retornou a lista de permissões da instalação.")
         handles = {
             str(item.get("handle") or "").strip()
-            for item in (scopes_data or [])
+            for item in scopes_data
             if isinstance(item, dict) and item.get("handle")
         }
     except Exception as exc:
@@ -584,7 +586,7 @@ async def validate_shopify_oauth_scopes(
     missing = [scope for scope in required_scopes if not granted.get(scope, False)]
     if missing:
         raise IntegrationError(
-            "A Shopify não concedeu todas as permissões solicitadas. Autorize novamente a loja.",
+            f"Permissões Shopify pendentes: {', '.join(missing)}. Confira os acessos do app e autorize a loja novamente.",
             status_code=403,
             code="SHOPIFY_INSUFFICIENT_SCOPE",
             provider="shopify",

@@ -474,7 +474,7 @@ export default function Onboarding({
 
       if (oauthStatus === "error") {
         if (provider === "Shopify" && oauthErrorCode === "SHOPIFY_INSUFFICIENT_SCOPE") {
-          throw new Error("A Shopify não concedeu acesso ao histórico completo de pedidos. A conexão atual não foi alterada.");
+          throw new Error(oauthError || "A Shopify não confirmou as permissões de pedidos, clientes e produtos.");
         }
         throw new Error(oauthError || "Falha no OAuth da integracao.");
       }

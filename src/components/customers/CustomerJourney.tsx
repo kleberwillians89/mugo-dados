@@ -164,6 +164,8 @@ export default function CustomerJourney({ customerId, canRebuild }: { customerId
           <ol className="journeyTimeline">
             {events.map((event) => {
               const note = evidenceNote(event);
+              const whatsappSale = (event.kind === "pedido" || event.kind === "recompra")
+                && event.channel === "whatsapp" && event.detail?.conta_como_venda === true;
               return (
                 <li key={event.event_key} className={`journeyEvent is-${event.kind}`}>
                   <span className="journeyDot" aria-hidden="true" />
@@ -172,6 +174,9 @@ export default function CustomerJourney({ customerId, canRebuild }: { customerId
                       <strong>{KIND_LABEL[event.kind] || event.kind}</strong>
                       <time dateTime={event.at}>{formatDateTimeSaoPaulo(event.at)}</time>
                     </div>
+                    {whatsappSale && <p className="journeyEvidence is-observado">
+                      {event.evidence === "regra" ? "Venda após conversa no Zap" : "Venda pelo Zap"}
+                    </p>}
                     {eventLine(event) ? <p className="journeyLine">{eventLine(event)}</p> : null}
                     {note ? <p className={`journeyEvidence is-${event.evidence}`}>{note}</p> : null}
                   </div>
