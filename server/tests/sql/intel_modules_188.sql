@@ -19,7 +19,11 @@ create table public.prospecting_companies (client_id text not null references pu
   external_key text not null, name text not null, primary key (client_id, external_key));
 insert into public.clients values ('ruah'), ('roove');
 insert into public.client_memberships values ('00000000-0000-4000-8000-0000000000aa', 'ruah');
+-- Sem a tabela da Prospecção (000181): a migration roda e cria intel_insights mesmo assim.
+alter table public.prospecting_companies rename to prospecting_companies_off;
 \ir ../../../supabase/migrations/20270201001600_000188_intel_module_insights.sql
+do $$ begin assert to_regclass('public.intel_insights') is not null; end $$;
+alter table public.prospecting_companies_off rename to prospecting_companies;
 \ir ../../../supabase/migrations/20270201001600_000188_intel_module_insights.sql
 insert into public.intel_insights (client_id, module, recommendations) values ('ruah', 'midia_on', '[]'), ('roove', 'social_media', '[]');
 do $$ begin
