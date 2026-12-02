@@ -6,6 +6,7 @@ export type BusinessAd = { anuncio: string | null; campanha: string | null; inve
   roas: number | null; ctr_pct: number | null };
 export type MonthlyBusiness = {
   month?: string; built_at?: string;
+  mercado?: { title: string; url: string; source_name: string; published_at: string | null; collected_at: string | null }[];
   midia?: { investimento?: number; impressoes?: number; cliques?: number; conversoes?: number; receita?: number; roas?: number | null;
     custo_por_conversao?: number | null; anuncios?: number; comparado_por?: string; melhores?: BusinessAd[]; piores?: BusinessAd[] };
   whatsapp?: { conversas?: number; viraram_venda?: number; taxa_pct?: number | null; pedidos?: number; receita?: number;
@@ -39,4 +40,4 @@ export function reportTokenFromPath(pathname: string): string | null {
   const match = String(pathname || "").match(/^\/relatorio\/([A-Za-z0-9_-]{24,80})\/?$/);
   return match ? match[1] : null;
 }
-export const hasBusiness = (b?: MonthlyBusiness) => Boolean(b && ((b.midia && b.midia.investimento) || (b.whatsapp && b.whatsapp.conversas) || (b.vendas && b.vendas.pedidos)));
+export const hasBusiness = (b?: MonthlyBusiness) => Boolean(b && ((b.midia && b.midia.investimento) || (b.whatsapp && b.whatsapp.conversas) || (b.vendas && b.vendas.pedidos) || b.mercado?.length));

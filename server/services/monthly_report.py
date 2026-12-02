@@ -13,16 +13,20 @@ Os números do mês fechado ficam guardados (o mês não muda depois); "Atualiza
 """
 from __future__ import annotations
 
+import asyncio
 import calendar
 import json
 import secrets
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from .ig_supabase import sb_select, sb_update, sb_upsert
 from .studio_calendar import StudioError
 
 TABLE = "monthly_reports"
+SAO_PAULO = ZoneInfo("America/Sao_Paulo")
 
 
 def _bounds(month: str) -> tuple[date, date]:
@@ -114,6 +118,81 @@ async def _sales(client_id: str, first: date, last: date) -> Dict[str, Any]:
             "variacao_faturamento_pct": round((revenue - p_revenue) / p_revenue * 100, 1) if p_revenue else None}
 
 
+def _market_source(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Campos públicos do relatório. Nunca inclua recomendações nem justificativas internas."""
+    from .external_intel.safety import clean_text, parse_date, safe_https_url
+
+    url = safe_https_url(row.get("url"))
+    title = clean_text(row.get("title"), 300)
+    if not url or not title:
+        return None
+    return {"title": title, "url": url,
+            "source_name": clean_text(row.get("source_name"), 120) or urlsplit(url).hostname,
+            "published_at": parse_date(row.get("published_at")), "collected_at": parse_date(row.get("collected_at"))}
+
+
+async def _market(client_id: str, first: date, last: date) -> List[Dict[str, Any]]:
+    """Usa somente fontes registradas no mês, com recorte no fuso do relatório."""
+    from .external_intel.safety import canonical_url
+
+    start = datetime.combine(first, datetime.min.time(), SAO_PAULO).isoformat()
+    end = datetime.combine(last + timedelta(days=1), datetime.min.time(), SAO_PAULO).isoformat()
+
+    def range_for(field: str) -> str:
+        return f"{field}.gte.{start},{field}.lt.{end}"
+
+    async def read(table: str, select: str, filters: Dict[str, str], order: str) -> List[Dict[str, Any]]:
+        try:
+            return await sb_select(table, select=select, filters={"client_id": f"eq.{client_id}", **filters},
+                                   order=order, limit=80)
+        except Exception as exc:
+            print(f"[monthly_report] {table} unavailable error_type={type(exc).__name__}")
+            return []
+
+    clipping, insights, saved = await asyncio.gather(
+        read("studio_clippings", "title,url,source,published_at,created_at",
+             {"relevant": "is.true", "status": "neq.arquivado",
+              "or": f"(and({range_for('published_at')}),and(published_at.is.null,{range_for('created_at')}))"},
+             "relevance.desc.nullslast,created_at.desc"),
+        read("intel_insights", "sources,created_at",
+             {"module": "in.(midia_on,social_media,ecommerce,eventos,radar_cultural,benchmarking)",
+              "and": f"({range_for('created_at')})"}, "created_at.desc"),
+        read("intel_results", "title,url,source_name,published_at,collected_at",
+             {"or": f"(and({range_for('published_at')}),and(published_at.is.null,{range_for('collected_at')}))"},
+             "collected_at.desc"),
+    )
+    clipped_sources = [{**row, "source_name": row.get("source"), "collected_at": row.get("created_at")} for row in clipping]
+    insight_sources = [source for insight in insights for source in insight.get("sources") or [] if isinstance(source, dict)]
+    seen: set[str] = set()
+    items = []
+    for group in (clipped_sources, insight_sources, saved):
+        count = 0
+        for row in group:
+            source = _market_source(row)
+            if not source:
+                continue
+            timestamp = source["published_at"] or source["collected_at"]
+            if not timestamp or not first <= datetime.fromisoformat(timestamp).astimezone(SAO_PAULO).date() <= last:
+                continue
+            key = canonical_url(source["url"])
+            if key in seen:
+                continue
+            seen.add(key)
+            items.append(source)
+            count += 1
+            if count == 2:
+                break
+    return items
+
+
+def _business_view(row: Dict[str, Any]) -> Dict[str, Any]:
+    data = row.get("data") or {}
+    if "mercado" not in data:
+        return data
+    return {**data, "mercado": [source for entry in data["mercado"] or [] if isinstance(entry, dict)
+                               if (source := _market_source(entry))]}
+
+
 async def build_business(client_id: str, month: str) -> Dict[str, Any]:
     first, last = _bounds(month)
     data: Dict[str, Any] = {"month": month, "built_at": datetime.now(timezone.utc).isoformat()}
@@ -123,6 +202,7 @@ async def build_business(client_id: str, month: str) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - fonte fora do ar: a seção some, o resto segue
             print(f"[monthly_report] {key} unavailable error_type={type(exc).__name__}")
             data[key] = {}
+    data["mercado"] = await _market(client_id, first, last)
     return data
 
 
@@ -157,7 +237,7 @@ async def get_row(client_id: str, month: str) -> Optional[Dict[str, Any]]:
 def view(row: Optional[Dict[str, Any]], *, agency: bool) -> Dict[str, Any]:
     if not row:
         return {"exists": False, "status": None}
-    out = {"exists": True, "status": row.get("status"), "data": row.get("data") or {}, "summary": row.get("summary"),
+    out = {"exists": True, "status": row.get("status"), "data": _business_view(row), "summary": row.get("summary"),
            "released_at": row.get("released_at"), "updated_at": row.get("updated_at")}
     if agency:
         out["share_token"] = row.get("share_token")
@@ -239,7 +319,7 @@ async def public(token: str) -> Dict[str, Any]:
         social = {"built": False}
     client = await sb_select("clients", select="name", limit=1, filters={"id": f"eq.{row['client_id']}"})
     return {"month": row["month"], "brand": (client[0].get("name") if client else None) or "Marca",
-            "business": row.get("data") or {}, "summary": row.get("summary"),
+            "business": _business_view(row), "summary": row.get("summary"),
             "social": {k: social.get(k) for k in ("built", "data", "insights", "images")} if social.get("built") else {"built": False}}
 
 
