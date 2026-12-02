@@ -8,7 +8,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const api = vi.hoisted(() => ({ getSalesByOrigin: vi.fn() }));
 const active = vi.hoisted(() => ({ id: "roove" }));
 vi.mock("../app/salesByOrigin", () => api);
-vi.mock("../app/activeClient", () => ({ getActiveClientId: () => active.id, getActiveClientName: () => "Roove" }));
+vi.mock("../app/activeClient", () => ({ getActiveClientId: () => active.id, getActiveClientName: () => "Roove", getActiveClient: () => ({ role: "viewer" }) }));
 vi.mock("../app/PeriodContext", () => ({ usePeriod: () => ({ period: { start: "2026-10-01", end: "2026-10-21" } }) }));
 vi.mock("../components/Shell", () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement("div", null, children) }));
 vi.mock("../components/data/PeriodSelector", () => ({ default: () => null }));
