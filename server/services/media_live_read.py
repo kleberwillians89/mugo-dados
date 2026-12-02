@@ -359,15 +359,16 @@ def _unavailable_reason(name: str, exc: Exception) -> Optional[Dict[str, Any]]:
     return None
 
 
-async def collect_detailed(client_id: str, today: Optional[date] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+async def collect_detailed(client_id: str, today: Optional[date] = None, *, google_only: bool = False) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Campanhas no ar agora (Meta e Google) e os canais conectados que não puderam ser lidos.
     Um canal fora do ar não derruba o outro, mas a falha não pode virar "nenhuma campanha"."""
     today = today or datetime.now(timezone.utc).date()
     found: List[Dict[str, Any]] = []
     unavailable: List[Dict[str, Any]] = []
-    for name, job in (("meta", _meta_campaigns(client_id, today)), ("google", _google_campaigns(client_id, today))):
+    sources = [("google", _google_campaigns)] if google_only else [("meta", _meta_campaigns), ("google", _google_campaigns)]
+    for name, load in sources:
         try:
-            found.extend(await job)
+            found.extend(await load(client_id, today))
         except Exception as exc:  # noqa: BLE001 (sem conexão do canal é normal)
             print(f"[media_live_read] {name}_unavailable client_id={client_id} error_type={type(exc).__name__}")
             reason = _unavailable_reason(name, exc)
@@ -525,10 +526,10 @@ def can_recommend(c: Dict[str, Any]) -> bool:
     return enough_days and (c.get("desde_o_inicio", {}).get("investido") or 0) >= MIN_SPEND_TO_RECOMMEND
 
 
-async def now(client_id: str) -> Dict[str, Any]:
+async def now(client_id: str, *, google_only: bool = False) -> Dict[str, Any]:
     """Só campanhas ATIVAS (Meta ao vivo + Google sincronizado), com o resultado do objetivo e um sinal. Sem IA."""
     today = datetime.now(timezone.utc).date()
-    campaigns, unavailable = await collect_detailed(client_id, today)
+    campaigns, unavailable = await collect_detailed(client_id, today, google_only=True) if google_only else await collect_detailed(client_id, today)
     items, spend7 = [], 0.0
     for c in campaigns:
         objective_id = c.get("objetivo_id") or ""
