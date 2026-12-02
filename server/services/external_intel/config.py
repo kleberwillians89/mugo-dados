@@ -9,9 +9,9 @@ Nomes oficiais (Render) e aliases aceitos para não quebrar o que já existe:
   Apify      APIFY_API_TOKEN             (alias: APIFY_TOKEN, já usado por Criadores e Prospecção)
 
 Interruptores:
-  EXTERNAL_INTEL_ENGINE=on                liga o motor (padrão: off; nada muda).
-  EXTERNAL_INTEL_PROVIDERS=brave,tavily   fornecedores habilitados (padrão: os que têm chave, menos Apify).
-  EXTERNAL_INTEL_BUDGET=supabase|memory   controle de consumo (padrão: memory).
+  EXTERNAL_INTEL_ENGINE=off               desliga o motor (padrão: ligado; volta ao Brave direto).
+  EXTERNAL_INTEL_PROVIDERS=brave,tavily   restringe fornecedores (padrão: todos os que têm chave).
+  EXTERNAL_INTEL_BUDGET=supabase|memory   controle de consumo (padrão: supabase, migration 000186).
   INTEL_<FORNECEDOR>_MONTHLY_UNITS=N      franquia mensal (só usada pelo controle em memória).
 
 Nenhum valor aqui é exposto ao frontend (não use ``VITE_*``).
@@ -31,8 +31,9 @@ ENV_KEYS: Dict[str, Tuple[str, ...]] = {
     "apify": ("APIFY_API_TOKEN", "APIFY_TOKEN"),
 }
 
-# Apify cobra por execução de actor (custo variável): só entra se habilitado explicitamente.
-OPT_IN_ONLY = {"apify"}
+# Nenhum fornecedor fica de fora por ambiente: quem decide quem usa é a tabela intel_providers
+# (enabled, franquia e allowed_client_ids — ex.: Apify só na Mugô até o plano pago).
+OPT_IN_ONLY: set = set()
 
 _ON = {"1", "on", "true", "yes", "sim"}
 
@@ -42,7 +43,15 @@ def _env(name: str) -> str:
 
 
 def engine_enabled() -> bool:
-    return _env("EXTERNAL_INTEL_ENGINE").lower() in _ON
+    """Ligado por padrão; ``EXTERNAL_INTEL_ENGINE=off`` desliga tudo (rollback sem deploy de código).
+
+    Ligado não gasta nada sozinho: cada fornecedor só é chamado com ``enabled`` e franquia na tabela."""
+    return _env("EXTERNAL_INTEL_ENGINE").lower() not in {"0", "off", "false", "no", "nao", "não"}
+
+
+def tenant_ai_fallback() -> bool:
+    """IA da empresa (chave própria) busca quando os fornecedores de pesquisa não puderam. ``off`` desliga."""
+    return _env("EXTERNAL_INTEL_TENANT_AI_FALLBACK").lower() not in {"0", "off", "false", "no", "nao", "não"}
 
 
 def credential(provider: str) -> Optional[str]:
@@ -71,7 +80,7 @@ def enabled_providers() -> List[str]:
 
 def budget_backend() -> str:
     value = _env("EXTERNAL_INTEL_BUDGET").lower()
-    return value if value in {"supabase", "memory"} else "memory"
+    return value if value in {"supabase", "memory"} else "supabase"
 
 
 def monthly_units(provider: str) -> Optional[int]:
