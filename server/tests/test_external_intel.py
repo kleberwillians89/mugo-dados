@@ -194,6 +194,15 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gate.used("tavily"), 1)
         self.assertTrue(engine.circuit_open("serpapi"))
 
+    async def test_caller_route_overrides_default_order(self):
+        serp = FakeProvider("serpapi", {NEED_NEWS}, lambda n: _items("s"))
+        tav = FakeProvider("tavily", {NEED_NEWS}, lambda n: _items("t"))
+        providers.set_override({"serpapi": serp, "tavily": tav})
+        result = await engine.search(IntelQuery(need=NEED_NEWS, query="mercado de skinwear", client_id="c1",
+                                                extra={"route": ["tavily", "serpapi", "inexistente"]}))
+        self.assertEqual(result["provider"], "tavily")
+        self.assertEqual((serp.calls, tav.calls), (0, 1))
+
     async def test_unknown_limit_blocks_without_calling(self):
         with patch.dict(os.environ, {"INTEL_SERPAPI_MONTHLY_UNITS": "", "INTEL_TAVILY_MONTHLY_UNITS": "",
                                      "INTEL_BRAVE_MONTHLY_UNITS": ""}):

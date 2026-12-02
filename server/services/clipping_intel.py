@@ -23,6 +23,7 @@ CATEGORIES = ("noticia", "tendencia", "concorrente", "mercado", "consumo")
 KIND_CATEGORY = {"marca": "noticia", "pessoa": "noticia", "concorrente": "concorrente", "tema": "tendencia"}
 MAX_OR_TERMS = 4
 PER_QUERY = 8
+SAVE_SERPAPI = ["tavily", "brave", "serpapi"]
 
 
 def category_for(kind: str) -> str:
@@ -34,7 +35,7 @@ def _or(terms: List[str]) -> str:
     return " OR ".join(f'"{t}"' for t in clean if t)
 
 
-def plan_queries(settings: Dict[str, Any], segment: str) -> List[Dict[str, str]]:
+def plan_queries(settings: Dict[str, Any], segment: str) -> List[Dict[str, Any]]:
     """Consultas públicas de uma rodada. Puro, para teste: no máximo 5 chamadas por rodada."""
     from .external_intel.models import NEED_MARKET, NEED_NEWS, NEED_TRENDS
     plan: List[Dict[str, str]] = []
@@ -48,11 +49,15 @@ def plan_queries(settings: Dict[str, Any], segment: str) -> List[Dict[str, str]]
                      "term": "concorrentes"})
     segment = re.sub(r"\s+", " ", segment or "").strip()[:80]
     if segment:
+        # SerpAPI tem franquia pequena: fica para marca e concorrentes (precisam de veículo, autor e data).
+        # Mercado, tendências e consumo vão pela Tavily; SerpAPI só se Tavily e Brave falharem.
         plan += [
-            {"need": NEED_NEWS, "query": f"mercado de {segment} Brasil", "kind": "tema", "category": "mercado", "term": segment},
-            {"need": NEED_TRENDS, "query": f"tendências {segment} Brasil", "kind": "tema", "category": "tendencia", "term": segment},
+            {"need": NEED_NEWS, "query": f"mercado de {segment} Brasil", "kind": "tema", "category": "mercado", "term": segment,
+             "route": SAVE_SERPAPI},
+            {"need": NEED_TRENDS, "query": f"tendências {segment} Brasil", "kind": "tema", "category": "tendencia", "term": segment,
+             "route": SAVE_SERPAPI},
             {"need": NEED_MARKET, "query": f"comportamento do consumidor {segment} Brasil", "kind": "tema",
-             "category": "consumo", "term": segment},
+             "category": "consumo", "term": segment, "route": SAVE_SERPAPI},
         ]
     return plan
 
@@ -86,7 +91,8 @@ async def external_items(client_id: str, settings: Dict[str, Any]) -> Dict[str, 
     statuses: List[str] = []
     for spec in plan_queries(settings, await _segment(client_id)):
         result = await engine.search(IntelQuery(need=spec["need"], query=spec["query"], client_id=client_id,
-                                                feature="clipping", freshness_days=7, max_results=PER_QUERY))
+                                                feature="clipping", freshness_days=7, max_results=PER_QUERY,
+                                                extra={"route": spec["route"]} if spec.get("route") else {}))
         statuses.append(result["status"])
         out += [to_clipping_item(i, kind=spec["kind"], term=spec["term"], category=spec["category"])
                 for i in result.get("items") or [] if i.get("url") and i.get("title")]
