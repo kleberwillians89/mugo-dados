@@ -44,8 +44,9 @@ def company_record(company: Company) -> dict:
             data["website"] = ""
     except ValueError:
         data["website"] = ""
-    identity = " ".join((data["name"].casefold(), data["location"].casefold()).split())
-    return {**data, "external_key": hashlib.sha256(identity.encode()).hexdigest()}
+    # Mesma chave da prospecção pela inteligência externa (nome + cidade), para a empresa não duplicar.
+    from services.intel_modules import prospect_key
+    return {**data, "external_key": prospect_key(data["name"], data["location"])}
 
 
 @router.post("/search")

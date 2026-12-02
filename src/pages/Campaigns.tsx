@@ -1,3 +1,4 @@
+import IntelInsightsPanel from "../components/intel/IntelInsightsPanel";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import BrandContextPanel from "../components/studio/BrandContextPanel";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
@@ -88,6 +89,8 @@ export default function Campaigns({
         openAppRoute("process_social");
       }}>Ver desempenho orgânico e pago</a> : null}
     {canViewSocial ? <BrandContextPanel clientId={clientId} /> : null}
+    {canViewSocial ? <IntelInsightsPanel module="social_media" title="Tendências e pautas sugeridas" canGenerate={canManage}
+      description="O que está em alta no segmento cruzado com o desempenho dos seus posts: pautas com gancho, legenda e roteiro. Mande ao Calendário como rascunho." /> : null}
     {canViewSocial ? <section id="social-matriz" className="socialWorkspaceSection" aria-labelledby="social-matriz-title">
       <header className="socialSectionHeader"><span>01</span><div><h2 id="social-matriz-title">Matriz Tática de Conteúdo</h2><p>Planejamento editorial do período escolhido (4 semanas por padrão, até 8).</p></div></header>
       {/* A esteira de agentes roda só por dentro (pedido do Briefing etc.): não aparece para ninguém. */}

@@ -1,5 +1,6 @@
 import { useProviderRefresh } from "../hooks/useProviderRefresh";
 import { DataFreshness, ProviderRefreshNotice } from "../components/data/DataFreshness";
+import IntelInsightsPanel from "../components/intel/IntelInsightsPanel";
 import NextAutoRefresh from "../components/data/NextAutoRefresh";
 import { readOnce } from "../hooks/dashboard/readOnce";
 import useSectionDemand from "../hooks/useSectionDemand";
@@ -525,6 +526,8 @@ export default function Shopify({ canSync, onOpenDashboard, onOpenGoogleReport }
 
         {syncNotice ? <p className="ds-status" role="status">{syncNotice}</p> : null}
         <ProviderRefreshNotice provider="shopify" control={refreshControl} />
+        <IntelInsightsPanel module="ecommerce" title="Inteligência de mercado" canGenerate={canSync}
+          description="Tendências de produto e o que os concorrentes vendem, cruzados com o catálogo, os produtos que mais vendem e as vendas da loja." />
         {refreshAccessError ? <p role="alert">{refreshAccessError}</p> : null}
 
         {model.loading && !report ? <p className="ds-status" role="status">Carregando vendas da Shopify...</p> : null}

@@ -1,3 +1,4 @@
+import IntelInsightsPanel from "../components/intel/IntelInsightsPanel";
 import { useProviderRefresh } from "../hooks/useProviderRefresh";
 import { DataFreshness, ProviderRefreshNotice } from "../components/data/DataFreshness";
 import NextAutoRefresh from "../components/data/NextAutoRefresh";
@@ -237,6 +238,8 @@ function FbitsCommerce({ isAuthenticated, canSync, connections, onConnectionsCha
           ) : null}
           {syncInfo ? <p className="ds-status" role="status">{syncInfo}</p> : null}
           <ProviderRefreshNotice provider="fbits" control={refresh} />
+          <IntelInsightsPanel module="ecommerce" title="Inteligência de mercado" canGenerate={canSync}
+            description="Tendências de produto e o que os concorrentes vendem, cruzados com o catálogo, os produtos que mais vendem e as vendas da loja." />
           {refresh.error ? <p role="alert">{refresh.error}</p> : null}
           {syncError ? <DataNotice tone="warning" role="status" title="Não foi possível atualizar">{syncError}</DataNotice> : null}
         </div>

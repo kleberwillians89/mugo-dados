@@ -77,6 +77,7 @@ from routes.connections import router as connections_router
 from routes.integrations import router as integrations_router
 from routes.platform_admin import router as platform_admin_router
 from routes.intel_admin import router as intel_admin_router
+from routes.intel_modules import router as intel_modules_router
 from routes.admin_health import router as admin_health_router
 from routes.shopify import router as shopify_router
 from routes.shopify_oauth import router as shopify_oauth_router
@@ -426,6 +427,7 @@ app.include_router(meta_legacy_router)
 app.include_router(invitations_router)
 app.include_router(intelligence_router)
 app.include_router(intel_admin_router)
+app.include_router(intel_modules_router)
 app.include_router(client_access_router)
 app.include_router(team_router)
 app.include_router(meta_ads_publish_router)
