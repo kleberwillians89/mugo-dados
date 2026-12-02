@@ -94,3 +94,13 @@ async def brand_trends(client_id: str, trends: Dict[str, Any]) -> Dict[str, Any]
         result = {"status": "ok", "items": match_terms(items, terms), "method": "termos", "public_count": len(items)}
     _cache[key] = (time.monotonic(), result)
     return result
+
+
+def cultural_searches(segment: str, brand: str) -> List[Dict[str, Any]]:
+    """Recorte semanal de sinais públicos para o painel de recomendações."""
+    topic = segment or brand
+    return [
+        {"need": need, "query": f"{topic} {signal} Brasil nesta semana", "freshness_days": 7,
+         "route": ["brave", "tavily"]}
+        for need, signal in (("trends", "tendências comportamento do público"), ("news", "assuntos em alta cultura"))
+    ] if topic else []

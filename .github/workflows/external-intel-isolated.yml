@@ -2,6 +2,8 @@ name: Inteligência externa (PostgreSQL isolado)
 on:
   pull_request:
     paths:
+      - 'supabase/migrations/*000190*'
+      - 'server/tests/sql/intel_radar_cultural_190.sql'
       - 'supabase/migrations/*000189*'
       - 'server/tests/sql/intel_eventos_189.sql'
       - 'supabase/migrations/*000186*'
@@ -37,3 +39,4 @@ jobs:
       - run: psql postgresql://postgres:postgres@localhost:5432/intel_test -v ON_ERROR_STOP=1 -c 'create database mod_test'
       - run: psql postgresql://postgres:postgres@localhost:5432/mod_test -v ON_ERROR_STOP=1 -f server/tests/sql/intel_modules_188.sql
       - run: psql postgresql://postgres:postgres@localhost:5432/mod_test -v ON_ERROR_STOP=1 -f server/tests/sql/intel_eventos_189.sql
+      - run: psql postgresql://postgres:postgres@localhost:5432/mod_test -v ON_ERROR_STOP=1 -f server/tests/sql/intel_radar_cultural_190.sql

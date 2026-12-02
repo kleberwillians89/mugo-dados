@@ -150,7 +150,7 @@ export default function Clipping({ canManage = false, initialTab }: { canManage?
     </nav>
     {error && !editing ? <p role="alert" className="studioError">{error}</p> : null}
     {notice && !editing ? <p className="studioOk" role="status">{notice}</p> : null}
-    {tab === "radar" ? <Radar embedded /> : null}
+    {tab === "radar" ? <Radar embedded canGenerateIntel={canManage} /> : null}
     {tab === "hoje" && loading && !view ? <PageSkeleton label="Carregando o clipping…" /> : null}
     {tab === "hoje" && view && !settings?.saved ? <div className="studioEmpty">
       {canManage ? <><p>Configure os termos para começar: o nome da marca, produtos e os concorrentes.</p>

@@ -71,6 +71,19 @@ describe("IntelInsightsPanel", () => {
     expect(host.querySelector(".intelRecSources a")?.getAttribute("href")).toBe("https://news.com/alo");
   });
 
+  it("oferece pauta em rascunho no Radar Cultural com fonte numerada", async () => {
+    const saved = insight();
+    saved.module = "radar_cultural";
+    saved.recommendations = [{ ...saved.recommendations[0], kind: "pauta", hook: "Uma tendência, uma pauta" }];
+    api.getInsights.mockResolvedValue({ items: [saved] });
+    const host = await mount({ module: "radar_cultural" });
+    expect(api.getInsights).toHaveBeenCalledWith("radar_cultural");
+    expect(api.generateInsights).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Uma tendência, uma pauta");
+    expect(host.textContent).toContain("Mandar ao Calendário (rascunho)");
+    expect(host.querySelector(".intelRecSources a")?.textContent).toContain("[1]");
+  });
+
   it("limite esgotado mostra a mensagem do servidor", async () => {
     api.getInsights.mockResolvedValue({ items: [] });
     api.generateInsights.mockRejectedValue(new Error("O limite gratuito desta ação no período acabou."));
