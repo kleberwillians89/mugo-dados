@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import {
-  Activity, BrainCircuit, Building2, CalendarDays, CheckCheck, ChevronDown, Circle, ClipboardCheck, ClipboardList, Cpu, CreditCard, Home, LayoutDashboard,
+  Activity, BrainCircuit, Building2, CalendarDays, CheckCheck, ChevronDown, Circle, ClipboardCheck, ClipboardList, Cpu, CreditCard, Globe, Home, LayoutDashboard,
   Library, Menu, MessageCircleQuestion, PanelLeftClose, PanelLeftOpen, Plug, Settings, UserCog, Workflow, X, type LucideIcon,
 } from "lucide-react";
 import type { ClientMembership } from "../../app/api";
@@ -43,7 +43,7 @@ const ROUTE_ICONS: Partial<Record<AppRoute, LucideIcon>> = {
   home: Home, central: LayoutDashboard, calendar: CalendarDays, library: Library,
   internal_approval: ClipboardCheck, final_approval: CheckCheck,
   integrations: Plug, users: UserCog, companies: Building2, integration_health: Activity, plan: ClipboardList,
-  plans_admin: CreditCard, ai_usage: Cpu, automations: Workflow, brand_ai: BrainCircuit, mugo_ia: MessageCircleQuestion,
+  plans_admin: CreditCard, ai_usage: Cpu, intel_admin: Globe, automations: Workflow, brand_ai: BrainCircuit, mugo_ia: MessageCircleQuestion,
 };
 
 // A nova navegação orienta o acesso sem substituir nenhuma ferramenta. Os quatro
@@ -105,6 +105,8 @@ export default function AppNavigation({
   if (platformAdmin || agencyAdmin) adminItems.push({ route: "plan", label: "Plano e implantação" });
   if (platformAdmin || agencyAdmin) adminItems.push({ route: "plans_admin", label: "Planos e cobrança" });
   if (platformAdmin || agencyAdmin) adminItems.push({ route: "ai_usage", label: "Consumo de IA" });
+  // Inteligência externa: franquia e consumo dos fornecedores de pesquisa. Só super admin (o backend confere).
+  if (platformAdmin) adminItems.push({ route: "intel_admin", label: "Inteligência externa" });
   // Configurações → WhatsApp → Automações: central da equipe Mugô.
   if (platformAdmin || agencyAdmin) adminItems.push({ route: "automations", label: "Automações" });
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());

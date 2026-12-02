@@ -2087,3 +2087,8 @@
 .matrixPeriodSettings { position:relative; }
 .matrixPeriodSettings > summary { cursor:pointer; font-size:13px; padding:8px 12px; border:1px solid var(--border-subtle,#ddd); border-radius:8px; }
 .matrixPeriodOptions { position:absolute; right:0; top:calc(100% + 4px); z-index:12; display:grid; gap:8px; min-width:210px; background:var(--surface,#fff); border:1px solid var(--border-subtle,#ddd); padding:12px; border-radius:8px; box-shadow:0 4px 12px #0002; }
+/* Inteligência externa (super admin) */
+.intelAdminForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;align-items:end}
+.intelAdminForm fieldset{grid-column:1/-1;border:1px solid var(--border-subtle,#e3e9e9);border-radius:10px;padding:8px 12px}
+.intelAdminChecks{display:flex;flex-wrap:wrap;gap:6px 14px}
+.intelAdminForm .studioActions{grid-column:1/-1}
