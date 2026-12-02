@@ -1,3 +1,4 @@
+import { uiMessage as message } from "../app/uiMessage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import { listAssignees, type Person } from "../app/crm";
@@ -20,7 +21,6 @@ const DESTINATIONS: { key: BriefDestination; label: string; route: AppRoute; hin
 const STATUS: Record<Brief["status"], string> = { aguardando_equipe: "Aguardando a equipe", pronto: "Pronto para distribuir",
   distribuido: "Em andamento", arquivado: "Arquivado" };
 const fmtDate = (iso?: string | null) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) : "");
-const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 
 /**
  * Briefing: a porta de entrada dos pedidos. A pessoa digita o pedido; a IA monta um briefing curto com o contexto
@@ -40,7 +40,7 @@ export default function BriefingPage() {
   const [people, setPeople] = useState<Person[] | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setError(null);
     try {
       const r = await listBriefs();
       if (getActiveClientId() !== clientId) return;
@@ -82,7 +82,7 @@ export default function BriefingPage() {
           {busy === "create" ? "Montando o briefing…" : team ? "Montar briefing" : "Enviar pedido"}</button>
       </div>
     </section>
-    {error ? <div className="ds-notice is-negative" role="alert"><p className="ds-noticeTitle">{error}</p></div> : null}
+    {error ? <div className="ds-notice is-negative" role="alert"><p className="ds-noticeTitle">{error}</p>{!briefs.length ? <button type="button" className="ds-button" disabled={loading} onClick={() => void load()}>Tentar novamente</button> : null}</div> : null}
 
     <div className="briefLayout">
       <aside className="briefList" aria-label="Briefings">
@@ -151,7 +151,7 @@ function TeamBrief({ brief, people, busy, run, onChange }: { brief: Brief; peopl
     {editing ? <div className="briefEdit">
       {field("title", "Título")}{field("summary", "Resumo", true)}{field("objective", "Objetivo")}{field("key_message", "Mensagem")}
       {field("audience", "Público")}{field("deadline", "Prazo")}{field("goal", "Meta (como provamos o resultado)")}{field("client_summary", "Versão para o cliente", true)}
-      <div className="postBriefingActions"><button type="button" className="ds-button is-primary" disabled={busy !== null} onClick={() => void save()}>Salvar</button>
+      <div className="postBriefingActions"><button type="button" className="ds-button is-primary" disabled={busy !== null} onClick={() => void save()}>{busy === "save" ? "Salvando…" : "Salvar"}</button>
         <button type="button" className="ds-button" onClick={() => { setEditing(false); setDraft({}); }}>Cancelar</button></div>
     </div> : <>
       {b.summary ? <p className="briefLead">{b.summary}</p> : null}
@@ -197,7 +197,7 @@ function Forwarding({ brief, people, busy, disabled, run, onChange }: { brief: B
   const [dest, setDest] = useState<BriefDestination | "">(firstDest);
   const [role, setRole] = useState<BriefingRole | "">(firstRole);
   const [user, setUser] = useState("");
-  const [due, setDue] = useState("");
+  const [due, setDue] = useState(b.deadline || "");
   const [note, setNote] = useState("");
   const [done, setDone] = useState<string | null>(null);
   const person = (people || []).find((p) => p.user_id === user);
@@ -240,7 +240,7 @@ function Forwarding({ brief, people, busy, disabled, run, onChange }: { brief: B
     // O que já foi feito antes de uma falha continua valendo (e aparece na lista abaixo).
     if (latest) onChange(latest);
     if (ok && failed) setDone(failed);
-    else if (ok) { setDone(`✓ Encaminhado: ${steps.join(" + ")}.`); setUser(""); setNote(""); setDue(""); }
+    else if (ok) { setDone(`✓ Encaminhado: ${steps.join(" + ")}.`); setNote(""); }
   }
 
   return <section className="briefSection" aria-label="Encaminhamento">

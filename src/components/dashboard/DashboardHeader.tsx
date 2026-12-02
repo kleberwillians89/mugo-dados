@@ -46,7 +46,7 @@ export default function DashboardHeader({
         </span>
       ),
     })),
-    ...(backgroundRefreshing || refreshing
+    ...(backgroundRefreshing && !refreshing
       ? [{ key: "background", node: <span className="pageControlsStatusItem isRefreshing">Atualizando em segundo plano</span> }]
       : []),
     ...(onRefresh

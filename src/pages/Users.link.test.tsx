@@ -30,6 +30,17 @@ const type = async (input: HTMLInputElement, value: string) => {
 };
 
 describe("Usuários: vincular conta existente (briefing integrado, PR 1)", () => {
+  it("recupera a lista de usuários após falha sem criar ou alterar contas", async () => {
+    team.listTeamMembers.mockRejectedValueOnce(new Error("Failed to fetch"));
+    await show(<Users canManage isTeam />);
+    expect(host.textContent).toContain("Não foi possível carregar os usuários.");
+    expect(host.textContent).not.toContain("Carregando usuários");
+    await act(async () => button("Tentar novamente")!.click());
+    expect(host.textContent).toContain("Nenhum usuário ativo");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(team.createTeamMember).not.toHaveBeenCalled();
+  });
+
   it("só a equipe Mugô vê o botão", async () => {
     await show(<Users canManage isTeam={false} />);
     expect(button("Adicionar usuário existente")).toBeUndefined();

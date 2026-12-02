@@ -32,6 +32,25 @@ async function render() {
 }
 
 describe("Redação com o Kanban e o Enviar para…", () => {
+  it("repete o salvamento que falhou sem exigir outra edição nem perder o título", async () => {
+    m.fromTask.mockResolvedValue({ created: null, existing: [{ id: "d1", title: DOC.title }] });
+    m.save.mockRejectedValueOnce(new Error("Failed to fetch")).mockResolvedValue({ document: { ...DOC, title: "Título revisado" } });
+    await render();
+    await act(async () => button("Selecionar tarefa do Kanban").click());
+    await act(async () => button("Começar em branco").click());
+    const title = host.querySelector('[aria-label="Título do documento"]') as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, "Título revisado");
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { title.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+    expect(host.textContent).toContain("Não foi possível salvar.");
+    await act(async () => button("Tentar salvar novamente").click());
+    expect(m.save).toHaveBeenNthCalledWith(1, "d1", { title: "Título revisado" });
+    expect(m.save).toHaveBeenNthCalledWith(2, "d1", { title: "Título revisado" });
+    expect(title.value).toBe("Título revisado");
+    expect(button("Tentar salvar novamente")).toBeUndefined();
+  });
   it("envia para revisão exatamente a versão salva do documento vinculado", async () => {
     m.fromTask.mockResolvedValue({ created: null, existing: [{ id: "d1", title: DOC.title }] });
     m.targets.mockResolvedValue({ targets: [{ task_id: "t1", requirement_id: "r1", link_id: "l1", task_title: "Job", requirement_title: "Legenda", content_role: "final" }] });

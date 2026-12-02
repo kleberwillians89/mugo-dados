@@ -14,7 +14,7 @@ export default function RedacaoPage({ canManage = true }: { canManage?: boolean 
   const clientId = getActiveClientId();
   const clientName = getActiveClientName() || "empresa";
   const openCalendar = () => {
-    window.history.pushState({}, document.title, `${getPathForRoute("campaigns")}?aba=calendario`);
+    window.history.pushState({}, document.title, getPathForRoute("calendar"));
     window.dispatchEvent(new PopStateEvent("popstate"));
   };
   const go = (path: string) => { window.history.pushState({}, document.title, path); window.dispatchEvent(new PopStateEvent("popstate")); };

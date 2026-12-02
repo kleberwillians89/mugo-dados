@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../app/WorkContext", () => ({ useWork: () => ({ clientId: "ruah", canRouteSocial: true, canRouteCalendar: true }) }));
 
-const crm = vi.hoisted(() => ({ listCrmTasks: vi.fn(), taskApproval: vi.fn(), taskHistory: vi.fn(), updateTask: vi.fn(), createTask: vi.fn(), transitionTask: vi.fn(), cancelTask: vi.fn(),
+const crm = vi.hoisted(() => ({ listCrmTasks: vi.fn(), listTaskBoard: vi.fn(), getTaskArchiveSettings: vi.fn(), saveTaskArchiveSettings: vi.fn(), archiveTask: vi.fn(), taskApproval: vi.fn(), taskHistory: vi.fn(), updateTask: vi.fn(), createTask: vi.fn(), transitionTask: vi.fn(), cancelTask: vi.fn(),
   listAssignees: vi.fn(async () => ({ available: true, people: [{ user_id: "u-liliu", name: "Liliu" }, { user_id: "u-maria", name: "Maria Eduarda" }] })) }));
 vi.mock("../../app/crm", async (original) => ({ ...(await original<typeof import("../../app/crm")>()), ...crm }));
 const studio = vi.hoisted(() => ({ getPipeline: vi.fn(), updateCalendarItem: vi.fn(), decideCalendarItem: vi.fn(async () => ({ item: {} })),
@@ -24,6 +24,10 @@ beforeEach(() => {
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
   crm.listCrmTasks.mockImplementation(async (status?: string) => ({ available: true,
     tasks: status === "completed" ? [] : [task("in_progress"), task("internal_review"), task("client_review")] }));
+  crm.listTaskBoard.mockImplementation(async () => ({ ...(await crm.listCrmTasks()), has_more: false }));
+  crm.getTaskArchiveSettings.mockResolvedValue({ days: 7 });
+  crm.saveTaskArchiveSettings.mockImplementation(async (days) => ({ days }));
+  crm.archiveTask.mockResolvedValue({ task: task("completed") });
   studio.getPipeline.mockResolvedValue({ items: [] });
   studio.updateCalendarItem.mockResolvedValue({ item: {} });
   crm.taskHistory.mockResolvedValue({ events: [{ id: "e1", kind: "enviado_interno", internal: true, comment: null, actor_name: "julia", actor_side: "mugo", created_at: "2026-11-10T20:00:00Z" }] });
@@ -47,6 +51,23 @@ const open = async (title: string) => {
 const drawerButtons = () => [...host.querySelectorAll("[data-drawer] button")].map((b) => b.textContent);
 
 describe("Tarefas com aprovação", () => {
+  it("limpa filtros no servidor e oferece uma única criação com o departamento escolhido", async () => {
+    await show(<TaskBoard canManage isAgency />);
+    const department = host.querySelector('input[aria-label="Departamento"]') as HTMLInputElement;
+    crm.listTaskBoard.mockResolvedValueOnce({ available: true, tasks: [], has_more: false });
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(department, "Design"); department.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(host.textContent).toContain("Nenhuma tarefa corresponde aos filtros.");
+    expect([...host.querySelectorAll("button")].filter((b) => b.textContent === "+ Nova tarefa")).toHaveLength(1);
+    await click("+ Nova tarefa");
+    const area = [...host.querySelectorAll('[data-drawer] label')].find((label) => label.textContent?.startsWith("Departamento"));
+    expect((area?.querySelector("select") as HTMLSelectElement).value).toBe("Design");
+    await click("Cancelar");
+    const calls = crm.listTaskBoard.mock.calls.length;
+    await click("Limpar filtros");
+    expect(host.textContent).not.toContain("Nenhuma tarefa corresponde aos filtros.");
+    expect(crm.listTaskBoard.mock.calls.length).toBeGreaterThan(calls);
+    expect(crm.listTaskBoard).toHaveBeenLastCalledWith(expect.objectContaining({ department: "", offset: 0, status: "", start: "", end: "" }));
+  });
   it("oferece as três ações de Social Media no detalhe da tarefa", async () => {
     crm.listCrmTasks.mockResolvedValue({ available: true, tasks: [task("in_progress", { category: "Social Media" })] });
     await show(<TaskBoard canManage isAgency />);
@@ -201,7 +222,7 @@ describe("cartão limpo e Nova tarefa simples (spec do Danilo)", () => {
     crm.createTask.mockResolvedValue({ task: task("pending") });
     await show(<TaskBoard canManage isAgency />);
     const columnsWithAdd = [...host.querySelectorAll(".kanbanCol")].filter((c) => c.querySelector(".taskAddCard")).map((c) => c.querySelector("header b")?.textContent);
-    expect(columnsWithAdd).toEqual(["Pendente"]);  // ninguém cria tarefa direto em outra etapa
+    expect(columnsWithAdd).toEqual([]);  // ninguém cria tarefa direto em outra etapa
     await click("+ Nova tarefa");
     const drawer = host.querySelector("[data-drawer]")!;
     const labels = [...drawer.querySelectorAll("fieldset label.ds-field, fieldset legend")].map((l) => (l.childNodes[0]?.textContent || "").trim());
@@ -279,5 +300,56 @@ describe("estilo do quadro fora do Studio", () => {
     const source = readFileSync(`${process.cwd()}/src/components/studio/TaskBoard.tsx`, "utf8");
     expect(source).toContain('import "../../styles/studio.css"');
     expect(readFileSync(`${process.cwd()}/src/styles/studio.css`, "utf8")).toContain(".taskBoard");
+  });
+});
+
+
+describe("Arquivo e paginação do Kanban", () => {
+  it("consulta a página no servidor e reinicia ao trocar área e filtros", async () => {
+    crm.listTaskBoard.mockResolvedValue({ available: true, tasks: [task("completed")], has_more: true });
+    await show(<TaskBoard canManage isAgency />);
+    await click("Próxima");
+    expect(crm.listTaskBoard).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 50, archive: false }));
+    await click("Arquivo");
+    expect(crm.listTaskBoard).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 0, archive: true }));
+    expect(host.querySelectorAll(".kanbanCol")).toHaveLength(1);
+    await open("Post completed");
+    await click("Reabrir em Em produção");
+    expect(crm.transitionTask).toHaveBeenLastCalledWith("t-completed", "in_progress");
+  });
+  it("não duplica post vinculado a tarefa de outra página ou arquivada", async () => {
+    const post = { id: "linked-post", title: "Post vinculado", format: "reels", stage: "com_cliente", scheduled_at: "2026-12-02T15:00:00Z" };
+    const free = { ...post, id: "free-post", title: "Post independente" };
+    studio.getPipeline.mockImplementation(async (month: string) => ({ items: month.endsWith(String(new Date().getMonth() + 1).padStart(2, "0")) ? [post, free] : [] }));
+    crm.listTaskBoard.mockImplementation(async ({ offset }) => ({
+      available: true, tasks: offset ? [task("changes", { calendar_item_id: post.id, title: "Tarefa vinculada" })] :
+        Array.from({ length: 50 }, (_, i) => task("pending", { id: "t-" + i, title: "Tarefa " + i })),
+      has_more: !offset, linked_calendar_item_ids: [post.id],
+    }));
+    await show(<TaskBoard canManage isAgency />);
+    await click("Tudo + Calendário");
+    expect(host.textContent).not.toContain("Post vinculado");
+    expect(host.textContent).toContain("Post independente");
+    await click("Próxima");
+    expect(host.textContent).toContain("Tarefa vinculada");
+    expect(host.textContent).not.toContain("Post vinculado");
+  });
+
+  it("arquiva concluída sem cancelar ou mudar a aprovação", async () => {
+    crm.listTaskBoard.mockResolvedValue({ available: true, tasks: [task("completed")], has_more: false });
+    await show(<TaskBoard canManage isAgency />);
+    await open("Post completed");
+    await click("Arquivar tarefa");
+    expect(crm.archiveTask).toHaveBeenCalledWith("t-completed");
+    expect(crm.cancelTask).not.toHaveBeenCalled();
+    expect(crm.taskApproval).not.toHaveBeenCalled();
+  });
+  it("não oferece arquivo em aprovação nem configuração para colaborador restrito", async () => {
+    crm.listTaskBoard.mockResolvedValue({ available: true, tasks: [task("internal_review")], has_more: false,
+      scope: { mine_only: true, can_approve: false } });
+    await show(<TaskBoard canManage />);
+    expect(host.querySelector('[aria-label="Arquivamento automático"]')).toBeNull();
+    await open("Post internal_review");
+    expect(drawerButtons()).not.toContain("Arquivar tarefa");
   });
 });

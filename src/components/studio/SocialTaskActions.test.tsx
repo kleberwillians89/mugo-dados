@@ -20,6 +20,23 @@ async function show(canCalendar = true) { access.canRouteCalendar = canCalendar;
 async function click(text: string) { await act(async () => { button(text).click(); await Promise.resolve(); }); }
 
 describe("encaminhamento de Social Media", () => {
+  it("seleciona a única matriz ativa e recupera falha de carregamento sem recarregar a página", async () => {
+    mock.matrices.mockRejectedValueOnce(new Error("Failed to fetch"));
+    await show(); await click("Inserir em Matriz existente");
+    expect(host.textContent).toContain("Não foi possível carregar as matrizes");
+    expect(button("Confirmar").disabled).toBe(true);
+    await click("Tentar novamente");
+    expect(host.querySelector("select")!.value).toBe("m1");
+    await click("Confirmar");
+    expect(mock.route).toHaveBeenCalledWith("task-a", expect.objectContaining({ matrix_id: "m1" }));
+  });
+  it("distingue lista vazia de falha de carregamento", async () => {
+    mock.matrices.mockResolvedValue({ matrices: [] });
+    await show(); await click("Inserir em Matriz existente");
+    expect(host.textContent).toContain("Nenhuma matriz ativa");
+    expect(button("Confirmar").disabled).toBe(true);
+    expect(button("Criar nova Matriz").disabled).toBe(false);
+  });
   it("cria matriz com a tarefa e abre a pauta", async () => {
     await show(); await click("Criar nova Matriz"); await click("Confirmar");
     expect(mock.route).toHaveBeenCalledWith("task-a", expect.objectContaining({ action: "new_matrix", operation_id: expect.any(String) }));

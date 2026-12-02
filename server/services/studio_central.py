@@ -154,9 +154,9 @@ async def _clipping(client_id: str) -> Optional[Dict[str, Any]]:
     return {"week": week, "latest": top}
 
 
-async def _tasks(client_id: str, *, agency: bool) -> Optional[Dict[str, Any]]:
+async def _tasks(client_id: str, *, agency: bool, task_scope: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     from .studio_tasks import OPEN_STATUSES, list_client_tasks, list_tasks
-    data = await (list_tasks(client_id) if agency else list_client_tasks(client_id))
+    data = await list_tasks(client_id, client_view=task_scope["client_view"], only_user=task_scope["only_user"]) if task_scope is not None else await (list_tasks(client_id) if agency else list_client_tasks(client_id))
     if not data.get("available"):
         return {"available": False, "reason": data.get("reason")}
     tasks = data.get("tasks") or []
@@ -168,7 +168,9 @@ async def _tasks(client_id: str, *, agency: bool) -> Optional[Dict[str, Any]]:
     rework = sum(1 for t in open_tasks if int(t.get("approval_round") or 0) > 1)
     upcoming = sorted((t for t in open_tasks if t.get("due_date") and t["due_date"] >= today),
                       key=lambda t: t["due_date"])[:10]
-    out: Dict[str, Any] = {"available": True, "open": len(open_tasks), "late": late, "stalled": stalled, "rework": rework,
+    out: Dict[str, Any] = {"available": True, "open": len(open_tasks),
+            "progress": sum(t.get("status") in ("pending", "in_progress", "changes") for t in open_tasks),
+            "approval": sum(t.get("status") in ("internal_review", "client_review") for t in open_tasks), "late": late, "stalled": stalled, "rework": rework,
             "next": [{"title": t.get("title"), "due_date": t.get("due_date"), "status": t.get("status")}
                      for t in upcoming]}
     if agency:
@@ -256,14 +258,14 @@ def _alerts(blocks: Dict[str, Any], *, agency: bool) -> List[Dict[str, str]]:
     return out[:10]
 
 
-async def build_central(client_id: str, month: date, *, agency: bool) -> Dict[str, Any]:
+async def build_central(client_id: str, month: date, *, agency: bool, task_scope: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     names = ["numbers", "calendar", "media", "social", "clipping", "tasks", "approval_history"] + (["campaigns", "profile_suggestion"] if agency else [])
     calls = [_safe("numeros", lambda: _numbers(client_id, month)),
              _safe("calendario", lambda: _calendar(client_id, month, agency=agency)),
              _safe("midia", lambda: _media(client_id, month)),
              _safe("social", lambda: _social(client_id, month)),
              _safe("clipping", lambda: _clipping(client_id)),
-             _safe("tarefas", lambda: _tasks(client_id, agency=agency)),
+             _safe("tarefas", lambda: _tasks(client_id, agency=agency, **({"task_scope": task_scope} if task_scope is not None else {}))),
              _safe("historico_aprovacoes", lambda: _approval_history(client_id, month))]
     if agency:
         calls.append(_safe("campanhas", lambda: _campaigns(client_id)))
