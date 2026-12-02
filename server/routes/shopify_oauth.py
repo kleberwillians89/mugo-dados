@@ -121,6 +121,18 @@ async def save_own_app(body: dict = Body(default_factory=dict), client_id: str |
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
+@router.delete("/app/{shop_domain}")
+async def delete_own_app(shop_domain: str, client_id: str | None = Query(default=None),
+                         x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
+                         authorization: str | None = Header(default=None)):
+    from services.shopify_app_credentials import CredentialError, remove
+    cid = await require_client_role(client_id or x_client_id, authorization, allowed_roles=("agency_admin",))
+    try:
+        return await remove(cid, shop_domain)
+    except CredentialError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
 @router.get("/start")
 async def start(
     shop: str,

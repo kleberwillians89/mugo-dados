@@ -13,7 +13,7 @@ import re
 import time
 from typing import Any, Dict, Optional
 
-from .ig_supabase import sb_select, sb_upsert
+from .ig_supabase import sb_delete, sb_select, sb_upsert
 
 TABLE = "shopify_app_credentials"
 SHOP_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\.myshopify\.com$")
@@ -84,6 +84,22 @@ async def save(client_id: str, *, shop_domain: Any, app_client_id: Any, client_s
                     on_conflict="shop_domain")
     _CACHE.pop(shop, None)
     print(f"[shopify_app] saved client_id={client_id} shop={shop} app=...{app_id[-6:]}")
+    return await view(client_id)
+
+
+async def remove(client_id: str, shop_domain: str) -> Dict[str, Any]:
+    shop = _shop(shop_domain)
+    filters = {"client_id": f"eq.{client_id}", "shop_domain": f"eq.{shop}"}
+    connections = await sb_select(
+        "integration_connections", select="id",
+        filters={"client_id": filters["client_id"], "provider": "eq.shopify",
+                 "external_key": f"eq.{shop}", "disconnected_at": "is.null"},
+        limit=1,
+    )
+    if connections:
+        raise CredentialError("Desconecte a loja antes de remover o app cadastrado.")
+    await sb_delete(TABLE, filters=filters, returning="minimal")
+    _CACHE.pop(shop, None)
     return await view(client_id)
 
 
