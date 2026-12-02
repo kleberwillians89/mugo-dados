@@ -105,7 +105,7 @@ export default function WhatsAppTemplates({ draft }: { draft?: WaTemplateInput |
         <div><strong>{t.name}</strong><small>{purpose(t.category)} · {t.language} · {t.variables} variáveis</small><p>{t.body}</p></div>
         <span className={t.status === "APPROVED" ? "waTemplateStatus is-approved" : "waTemplateStatus"}>{statusLabel(t.status)}</span>
       </div>)}</div>
-      : available ? <p className="waMuted">Nenhum modelo encontrado nesta WABA.</p> : null}
+      : available && !error ? <p className="waMuted">Nenhum modelo encontrado nesta WABA.</p> : null}
     {expanded && available ? <form className="waTemplateForm" onSubmit={(e) => void submit(e)}>
       <div className="waTemplatePresets" role="group" aria-label="Exemplos editáveis de mensagens">
         {PRESETS.map((preset) => <button type="button" className="waLinkButton" key={preset.label}
