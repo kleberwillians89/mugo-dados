@@ -55,6 +55,18 @@ def route(need: str) -> List[str]:
     return list(ROUTES.get(need, []))
 
 
+def preferred_route(query: IntelQuery) -> List[str]:
+    """Ordem da consulta: a pedida pelo chamador (``extra["route"]``) ou a padrão da necessidade.
+
+    Serve para poupar fornecedor de franquia pequena (ex.: SerpAPI só para marca/concorrentes no Clipping)."""
+    wanted = (query.extra or {}).get("route")
+    if isinstance(wanted, (list, tuple)):
+        names = [str(n).lower() for n in wanted if str(n).lower() in config.PROVIDERS]
+        if names:
+            return list(dict.fromkeys(names))
+    return route(query.need)
+
+
 def circuit_open(provider: str) -> bool:
     until = _circuit.get(provider)
     if until and until > time.monotonic():
@@ -141,7 +153,7 @@ async def _run(query: IntelQuery, key: str, deadline_seconds: float,
     own_client = client is None
     http = client or httpx.AsyncClient()
     try:
-        for name in route(query.need):
+        for name in preferred_route(query):
             provider = registry.get(name)
             if provider is None or not provider.supports(query):
                 continue
