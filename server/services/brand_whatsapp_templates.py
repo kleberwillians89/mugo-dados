@@ -45,6 +45,9 @@ async def _request(client_id: str, *, method: str, payload: Dict[str, Any] | Non
     except (httpx.HTTPError, ValueError):
         raise StudioError("CRM_TEMPLATES_UNREACHABLE",
                           "Não foi possível consultar os modelos no CRM da empresa.") from None
+    if response.status_code == 403:
+        raise StudioError("CRM_TEMPLATES_FORBIDDEN",
+                          "O CRM recebeu acesso negado ao consultar os modelos. Confira o acesso do app do CRM à conta do WhatsApp da marca.")
     if not isinstance(body, dict):
         raise StudioError("CRM_TEMPLATES_FAILED")
     if response.status_code == 404:
@@ -58,7 +61,9 @@ async def _request(client_id: str, *, method: str, payload: Dict[str, Any] | Non
     if response.status_code == 422:
         raise StudioError("CRM_TEMPLATE_INVALID", str(body.get("message") or "Modelo inválido.")[:200])
     if response.status_code not in (200, 201) or body.get("ok") is not True:
-        raise StudioError("CRM_TEMPLATES_FAILED", "O CRM não conseguiu administrar os modelos na Meta.")
+        print(f"[crm_templates] client_id={client_id} method={method} upstream_status={response.status_code}")
+        raise StudioError("CRM_TEMPLATES_FAILED",
+                          f"O CRM não concluiu a operação de modelos (HTTP {response.status_code}). Confira os logs da função mugoverso-templates no CRM.")
     data = body.get("data")
     if not isinstance(data, dict):
         raise StudioError("CRM_TEMPLATES_FAILED")
