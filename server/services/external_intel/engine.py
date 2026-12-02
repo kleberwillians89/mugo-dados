@@ -190,6 +190,13 @@ async def _run(query: IntelQuery, key: str, deadline_seconds: float,
     finally:
         if own_client:
             await http.aclose()
+    if config.tenant_ai_fallback() and query.client_id and query.need not in (NEED_PAGE, "social"):
+        fallback = await _tenant_ai(query, tried)
+        if fallback is not None:
+            cache.put(key, fallback, cache.DEFAULT_TTL.get(query.need, 3600))
+            await _notify({"query": query, "query_hash": key, "result": fallback,
+                           "elapsed_ms": int((time.monotonic() - started) * 1000)})
+            return fallback
     attempted = any(t["outcome"] not in ("circuit_open", "deadline") and not str(t["outcome"]).startswith("blocked")
                     for t in tried)
     status = STATUS_BLOCKED if denied_budget and not attempted else STATUS_UNAVAILABLE
@@ -199,6 +206,28 @@ async def _run(query: IntelQuery, key: str, deadline_seconds: float,
     print(f"[external_intel] need={query.need} feature={query.feature} status={status} "
           f"tried={[t['provider'] + ':' + str(t['outcome']) for t in tried]}")
     return result
+
+
+async def _tenant_ai(query: IntelQuery, tried: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Última reserva: a IA da própria empresa busca (só chave própria; custo na conta dela)."""
+    from ..ai_runtime import AiRuntimeError, resolve
+    from .tenant_ai import TenantSearchUnavailable, search_items, supports
+    try:
+        runtime = await resolve(query.client_id)
+    except (AiRuntimeError, Exception):  # noqa: BLE001 — IA desligada/sem chave: só não usa a reserva
+        return None
+    if runtime.mode != "byok" or not supports(runtime):
+        return None
+    name = "claude_empresa" if runtime.provider == "anthropic" else "openai_empresa"
+    try:
+        items = await search_items(runtime, query=query.query, need=query.need, feature=query.feature,
+                                   max_results=query.max_results)
+    except TenantSearchUnavailable as exc:
+        tried.append({"provider": name, "outcome": str(exc)})
+        return None
+    items = merge(items, limit=max(1, query.max_results))
+    tried.append({"provider": name, "outcome": "ok", "items": len(items)})
+    return _result(STATUS_OK if items else STATUS_NO_RESULTS, items=items, provider=name, providers_tried=tried)
 
 
 async def read_page(url: str, *, client_id: Optional[str] = None, feature: str = "leitura",

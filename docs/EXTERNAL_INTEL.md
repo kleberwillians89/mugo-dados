@@ -63,6 +63,18 @@ Interruptores: `EXTERNAL_INTEL_ENGINE` (ligado; `off` desliga), `EXTERNAL_INTEL_
 - **Crédito**: reserva antes da chamada; limite desconhecido bloqueia; 20% da franquia nunca é usado;
   erro HTTP devolve a reserva; timeout conta como consumido (pode ter sido cobrado).
 
+## IA da própria empresa também busca
+
+- **Dossiê de mercado e concorrentes / benchmarking** (`web_research`): antes só com OpenAI; agora também com
+  Claude (ferramenta de busca da Anthropic). Empresa com chave própria paga na conta dela; plataforma (OpenAI da
+  Mugô) segue como antes.
+- **Última reserva do motor**: se Brave/Tavily/SerpAPI falharem ou a franquia acabar, a IA da empresa busca —
+  **só com chave própria** (Claude ou OpenAI), nunca com a IA paga pela Mugô. Aparece em `intel_runs` como
+  `claude_empresa`/`openai_empresa` e no Consumo de IA da empresa. `EXTERNAL_INTEL_TENANT_AI_FALLBACK=off` desliga.
+- Gemini ainda não busca por aqui.
+- Para o Claude buscar, a busca na web precisa estar permitida na organização da Anthropic da empresa
+  (Console → Settings → Privacy/Web search). Se não estiver, a busca volta vazia e nada quebra.
+
 ## Segurança
 
 - Sai para o fornecedor só termo público; consultas com e-mail, telefone ou CPF são recusadas antes da rede.

@@ -73,7 +73,7 @@ export default function AiSettingsPanel() {
       }}>
         {[...new Set(models.map((m) => m.provider))].map((p) => <option key={p} value={p}>{p === "anthropic" ? "Anthropic / Claude" : p === "google" ? "Google / Gemini" : "OpenAI"}</option>)}
       </select></label>
-      {provider !== "openai" ? <p className="smallMuted">Texto estruturado e análise de imagens. A pesquisa web atual requer OpenAI.</p> : null}
+      {provider !== "openai" ? <p className="smallMuted">{provider === "anthropic" ? "Texto estruturado, análise de imagens e pesquisa na web (as buscas do Claude são cobradas na conta da Anthropic desta empresa)." : "Texto estruturado e análise de imagens. A pesquisa na web desta IA usa os fornecedores de pesquisa da plataforma."}</p> : null}
       <label>Modelo<select value={model} onChange={(event) => setModel(event.target.value)} disabled={busy}>
         {models.filter((item) => item.provider === provider).map((item) => <option key={item.model} value={item.model}>{item.model}</option>)}
       </select></label>

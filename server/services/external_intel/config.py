@@ -49,6 +49,11 @@ def engine_enabled() -> bool:
     return _env("EXTERNAL_INTEL_ENGINE").lower() not in {"0", "off", "false", "no", "nao", "não"}
 
 
+def tenant_ai_fallback() -> bool:
+    """IA da empresa (chave própria) busca quando os fornecedores de pesquisa não puderam. ``off`` desliga."""
+    return _env("EXTERNAL_INTEL_TENANT_AI_FALLBACK").lower() not in {"0", "off", "false", "no", "nao", "não"}
+
+
 def credential(provider: str) -> Optional[str]:
     for name in ENV_KEYS.get(provider, ()):
         value = _env(name)
