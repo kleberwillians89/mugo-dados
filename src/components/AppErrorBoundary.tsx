@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { isDynamicImportError, requestVersionUpdate } from "../app/chunkRecovery";
 
 type Props = {
   children: ReactNode;
@@ -7,6 +8,7 @@ type Props = {
 type State = {
   hasError: boolean;
   message: string;
+  versionMismatch: boolean;
 };
 
 const FALLBACK_MESSAGE =
@@ -16,12 +18,13 @@ export default class AppErrorBoundary extends Component<Props, State> {
   state: State = {
     hasError: false,
     message: FALLBACK_MESSAGE,
+    versionMismatch: false,
   };
 
   static getDerivedStateFromError(error: unknown): State {
     const message =
       error instanceof Error && error.message ? error.message : FALLBACK_MESSAGE;
-    return { hasError: true, message };
+    return { hasError: true, message, versionMismatch: isDynamicImportError(error) };
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
@@ -52,12 +55,13 @@ export default class AppErrorBoundary extends Component<Props, State> {
           }}
         >
           <div className="pill pillDanger" style={{ marginBottom: 12 }}>
-            Erro ao iniciar o Mugoverso
+            {this.state.versionMismatch ? "Nova versão disponível" : "Erro ao iniciar o Mugoverso"}
           </div>
-          <h1 style={{ margin: "0 0 10px" }}>A aplicacao encontrou um erro em runtime</h1>
+          <h1 style={{ margin: "0 0 10px" }}>{this.state.versionMismatch ? "Atualize o Mugoverso" : "A aplicação encontrou um erro"}</h1>
           <p style={{ margin: 0, color: "rgba(15, 23, 42, .74)" }}>
-            {this.state.message || FALLBACK_MESSAGE}
+            {this.state.versionMismatch ? "O aplicativo foi atualizado enquanto esta aba estava aberta. Salve ou copie qualquer conteúdo pendente antes de atualizar." : (this.state.message || FALLBACK_MESSAGE)}
           </p>
+          {this.state.versionMismatch ? <button type="button" className="ds-button is-primary" style={{ marginTop: 16 }} onClick={requestVersionUpdate}>Atualizar agora</button> : null}
         </div>
       </div>
     );

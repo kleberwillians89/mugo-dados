@@ -1058,7 +1058,7 @@ function PrivateApp() {
       <div className="appFrameMain">
       {route !== "meta" && route !== "google" ? <DataHealthSummary onReconnect={canManageIntegrations ? () => setView("setup") : undefined} /> : null}
       <WorkContext.Provider value={workValue}>
-      <Suspense fallback={<PageLoading />}>
+      <DashboardErrorBoundary key={route}><Suspense fallback={<PageLoading />}>
       {route === "not_found" ? (
         <NotFound onGoHome={() => openRoute("home")} />
       ) : !canView(route) ? (
@@ -1217,10 +1217,10 @@ function PrivateApp() {
       )}
       </>
       )}
-      </Suspense>
+      </Suspense></DashboardErrorBoundary>
       </WorkContext.Provider>
       </div>
-      {activeClientId && (session || localMode) ? <Suspense fallback={null}><ChatWidget key={`chat:${activeClientId}`} clientId={activeClientId} team={teamHere} /></Suspense> : null}
+      {activeClientId && (session || localMode) ? <DashboardErrorBoundary key={`chat:${activeClientId}`}><Suspense fallback={null}><ChatWidget clientId={activeClientId} team={teamHere} /></Suspense></DashboardErrorBoundary> : null}
       </div>
       </DashboardDataProvider>
       </DataHealthProvider>

@@ -1,3 +1,4 @@
+import { taskChanged } from "./crm";
 import type { AppRoute } from "./routes";
 import { http, clientClientPath, publicHttp } from "./api";
 
@@ -171,12 +172,12 @@ export function generateCalendar(month: string): Promise<{ created: number; kept
   return http(base("/calendar/generate"), { method: "POST", body: JSON.stringify({ month }), timeoutMs: 150_000 });
 }
 export function updateCalendarItem(id: string, patch: ItemPatch) {
-  return http<{ item: CalendarItem }>(base(`/calendar/items/${encodeURIComponent(id)}`), { method: "PATCH", body: JSON.stringify(patch) });
+  return http<{ item: CalendarItem }>(base(`/calendar/items/${encodeURIComponent(id)}`), { method: "PATCH", body: JSON.stringify(patch) }).then((result) => patch.status ? taskChanged(result) : result);
 }
 /** Aprovar ou pedir ajuste (comentário obrigatório no ajuste). Vale para quem só vê o Calendário, como o link de aprovação. */
 export function decideCalendarItem(id: string, status: "aprovado" | "rejeitado", reviewNote?: string) {
   return http<{ item: CalendarItem }>(base(`/calendar/items/${encodeURIComponent(id)}/decision`), { method: "POST",
-    body: JSON.stringify({ status, ...(reviewNote ? { review_note: reviewNote } : {}) }) });
+    body: JSON.stringify({ status, ...(reviewNote ? { review_note: reviewNote } : {}) }) }).then(taskChanged);
 }
 // ---------------------------------------------------------------- enviar o briefing para alguém
 /** Funções que recebem o briefing (cada uma recebe só o que precisa). */
@@ -282,7 +283,7 @@ export type ApprovalCreated = { request_id: string; link: string; expires_at: st
   team?: { name: string; status: string; error?: string }[] };
 export function listApprovals(): Promise<{ requests: ApprovalRequest[] }> { return http(base("/approvals")); }
 export function sendForApproval(input: { month: string; item_ids: string[]; contact_name?: string; contact_phone?: string; message?: string; contact_id?: string; send_whatsapp?: boolean; notify_team?: boolean }) {
-  return http<ApprovalCreated>(base("/approvals"), { method: "POST", body: JSON.stringify(input) });
+  return http<ApprovalCreated>(base("/approvals"), { method: "POST", body: JSON.stringify(input) }).then(taskChanged);
 }
 /** now=true: publica agora (o job dos próximos 5 minutos publica). */
 export function confirmSchedule(itemId: string, now = false) {

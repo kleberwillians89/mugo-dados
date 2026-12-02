@@ -1770,3 +1770,6 @@ button, input, select { font: inherit; }
 .wordDot{ display:inline-block; width:8px; height:8px; border-radius:999px; margin-right:6px; vertical-align:middle; background:#e4e1db; }
 .wordDot.is-positivo{ background:#2f8a5b; } .wordDot.is-neutro{ background:#a7afb5; }
 .wordDot.is-misto{ background:#d9962b; } .wordDot.is-negativo{ background:#c2413f; }
+.versionUpdateNotice{position:fixed;right:16px;bottom:16px;z-index:10000;width:min(520px,calc(100% - 32px))}
+.versionUpdateNoticeCard{width:min(520px,100%);padding:24px;border-radius:20px;background:#fff;box-shadow:0 18px 52px rgba(15,23,42,.18)}
+.versionUpdateNoticeCard h2{margin:0 0 10px}.versionUpdateNoticeCard p{margin:0 0 18px;color:rgba(15,23,42,.74)}

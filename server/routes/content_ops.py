@@ -390,6 +390,7 @@ class MatrixInput(BaseModel):
     weeks: Optional[int] = Field(default=None, ge=1, le=8)
     start: str = Field(default="", max_length=10)
     brief_id: Optional[UUID] = None
+    manual: bool = False
 
 
 class AgentRunInput(BaseModel):

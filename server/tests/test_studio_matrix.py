@@ -141,6 +141,20 @@ class CleanTests(unittest.TestCase):
 
 
 class GenerateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_manual_matrix_does_not_call_ai_or_create_fake_pautas(self):
+        insert = AsyncMock(return_value={"id": "m1"})
+        with patch.object(mx, "load_profile", AsyncMock(return_value={"profile": PROFILE})), patch.object(mx, "llm_json", AsyncMock()) as llm, patch.object(mx, "build_content_intelligence", AsyncMock()) as intel, patch.object(mx, "throttle") as throttle, patch.object(mx, "sb_insert", insert), patch.object(mx, "sb_insert_many", AsyncMock()) as many, patch.object(mx, "get_matrix", AsyncMock(return_value={"id": "m1", "opportunities": []})):
+            result = await mx.generate("ruah", {"manual": True}, user_id="u1", today=date(2026, 11, 9))
+        llm.assert_not_awaited()
+        intel.assert_not_awaited()
+        throttle.assert_not_called()
+        many.assert_not_awaited()
+        self.assertEqual(result["opportunities"], [])
+        saved = insert.await_args.args[1]
+        self.assertEqual(saved["client_id"], "ruah")
+        self.assertIsNone(saved["target_count"])
+        self.assertEqual(saved["platforms"], PROFILE["editorial_platforms"])
+
     async def test_generate_saves_matrix_and_validated_opportunities(self):
         llm = AsyncMock(return_value={"resumo": "Mês de lançamento.", "oportunidades": [
             op(semana=1), op(plataforma="tiktok", formato="video", semana=2), op(semana=3),

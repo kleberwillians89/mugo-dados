@@ -344,6 +344,18 @@ async def generate(client_id: str, data: Dict[str, Any], *, user_id: str, today:
                           "deadline": content.get("deadline"), "goal": content.get("goal"),
                           "deliverables": content.get("deliverables") or [], "avoid": content.get("avoid") or []}
     req = normalize_request(data, profile, today=today)
+    if data.get("manual") is True:
+        # Explicit user choice: no provider, research, throttle, or generated placeholders.
+        matrix = await sb_insert(MATRICES, {
+            "client_id": client_id, "week_start": req["week_start"].isoformat(),
+            "weeks": req["weeks"], "platforms": req["platforms"],
+            "pillars": [p for p in profile.get("pillars") or [] if p.get("name") in req["pillars"]],
+            "focus": req["focus"] or None, "brief_id": brief_id, "brief_snapshot": brief_snapshot,
+            "target_count": None, "notes": [], "created_by": user_id,
+        })
+        if not matrix or not matrix.get("id"):
+            raise StudioError("MATRIX_SAVE_FAILED")
+        return await get_matrix(client_id, matrix["id"])
     expected = req["posts_per_week"] * req["weeks"]
     intel: Dict[str, Any] = {}
     manual: Optional[str] = None
