@@ -9,7 +9,7 @@ Entrega em seis PRs. Este documento cresce a cada PR.
 | 3 | Clipping + Mugô IA | PR 2 | `000187_clipping_external_intel` | pronto |
 | 4 | Mídia On, Social Media, Prospecção, E-commerce | PR 3 | `000188_intel_module_insights` | pronto |
 | 5 | Dashboard, CRM, WhatsApp, E-mail, Calendário, LPs, Biblioteca | PR 4 | — | a fazer |
-| 6 | Painel do super admin e experiência gratuita | PR 2 | — | a fazer |
+| 6 | Painel do super admin e experiência gratuita | PR 2 | — | pronto |
 
 ## Auditoria (o que já existia e foi reaproveitado)
 
@@ -184,6 +184,21 @@ e o motor de IA existente escreve até 6 recomendações citando as fontes pelo 
 
 Correção junto: o salvamento manual da Prospecção quebrava sempre (chave de duplicidade com erro); agora usa a
 mesma chave do fluxo novo (nome + cidade).
+## PR 6 — Painel do super admin
+
+Configurações → **Inteligência externa** (`/inteligencia-externa`, só platform_admin; API `/api/platform/intel/*`).
+
+- **Fornecedores:** chave configurada (nome da variável, nunca o valor), ligado/desligado, franquia (configurada
+  ou informada pelo fornecedor), uso do ciclo, saldo informado, renovação, último erro, intervalo mínimo
+  (controle de frequência), reserva (mínimo 20%), empresas permitidas e permissão de guardar/compartilhar.
+- **Empresas:** ligar/desligar, plano, consumo no ciclo por fornecedor, teto mensal e limites próprios.
+- **Planos:** limites da experiência gratuita (e de outros planos) editáveis.
+- **Histórico:** últimas requisições com fornecedores tentados; bloqueios e erros destacados.
+- **Ler saldos agora:** consulta a conta de cada fornecedor sem gastar busca.
+
+Experiência gratuita: toda empresa sem configuração própria (atuais e futuras) está no plano `gratuito`.
+Quando a franquia acaba, as telas mostram o histórico e avisam que novas pesquisas estão temporariamente
+indisponíveis.
 
 ## Testes
 

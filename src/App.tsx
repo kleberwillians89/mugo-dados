@@ -70,6 +70,7 @@ const BriefingPage = lazy(() => import("./pages/BriefingPage"));
 const LibraryPage = lazy(() => import("./pages/LibraryPage"));
 const ProjectsPage = lazy(() => import("./pages/ProjectsPage"));
 const AiUsage = lazy(() => import("./pages/AiUsage"));
+const IntelAdmin = lazy(() => import("./pages/IntelAdmin"));
 const IntegrationHealth = lazy(() => import("./pages/IntegrationHealth"));
 const EmailMarketing = lazy(() => import("./pages/EmailMarketing"));
 const Capture = lazy(() => import("./pages/Capture"));
@@ -1069,6 +1070,8 @@ function PrivateApp() {
           myCodes={accessForClient?.codes} />
       ) : route === "ai_usage" && (platformAdmin || agencyAdmin) ? (
         <AiUsage />
+      ) : route === "intel_admin" && platformAdmin ? (
+        <IntelAdmin />
       ) : route === "integration_health" && (platformAdmin || agencyAdmin) ? (
         <IntegrationHealth onOpen={(clientId, target) => { handleClientChange(clientId); openRoute(target); }} />
       ) : route === "companies" && (platformAdmin || agencyAdmin) ? (
