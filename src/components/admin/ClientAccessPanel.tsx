@@ -25,7 +25,7 @@ const ROLES: Array<{ value: "viewer" | "client_admin"; label: string; hint: stri
   { value: "client_admin", label: "Administrador do cliente", hint: "Vê os dados e administra integrações e acessos." },
 ];
 
-const EMPTY_FORM = { account_kind: "" as "" | "real" | "demo", name: "", email: "", password: "", password_confirmation: "", role: "viewer" as const };
+const EMPTY_FORM = { name: "", email: "", password: "", password_confirmation: "", role: "viewer" as const };
 
 type Props = {
   /** Perfil de gestão concedido pelo App; o backend valida de novo. */
@@ -89,12 +89,10 @@ export default function ClientAccessPanel({ canManage = false }: Props) {
 
   async function submitCreate() {
     if (!canManage) return;
-    if (!form.account_kind) { setError("Informe se a conta é de uma pessoa real ou fictícia."); return; }
     setBusy(true);
     resetFeedback();
     try {
       await createClientAccess({
-        account_kind: form.account_kind,
         name: form.name.trim(),
         email: form.email.trim(),
         password: form.password,
@@ -191,11 +189,6 @@ export default function ClientAccessPanel({ canManage = false }: Props) {
           data-testid="client-access-form"
           onSubmit={(event) => { event.preventDefault(); void submitCreate(); }}
         >
-          <label>Tipo de usuário
-            <select required value={form.account_kind} onChange={(event) => setForm((current) => ({ ...current, account_kind: event.target.value as typeof current.account_kind }))}>
-              <option value="">Selecione</option><option value="real">Pessoa real</option><option value="demo">Usuário fictício (indisponível)</option>
-            </select>
-          </label>
           <label>Nome
             <input
               value={form.name}
