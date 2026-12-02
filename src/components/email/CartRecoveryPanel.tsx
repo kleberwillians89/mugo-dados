@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Mail, MessageCircle, Plus, Trash2 } from "lucide-react";
 import { formatDateTimeSaoPaulo } from "../../app/dataFormat";
 import {
-  CART_STATUS_LABEL, CART_VARIABLE_HINT, delayLabel, getCartRecovery, getWaTemplates, previewCartEmail, registerCartWebhooks, saveCartSettings,
+  CART_STATUS_LABEL, CART_VARIABLE_HINT, delayLabel, getCartRecovery, getWaTemplates, importShopifyCarts, previewCartEmail, registerCartWebhooks, saveCartSettings,
   type CartOverview, type CartStatus, type CartSettings, type CartStep, type HtmlReport, type WaNumber, type WaTemplate,
 } from "../../app/emailMarketing";
 import BlockEditor from "./BlockEditor";
@@ -21,6 +21,7 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
   const [data, setData] = useState<CartOverview | null>(null);
   const [settings, setSettings] = useState<CartSettings | null>(null);
   const [wa, setWa] = useState<{ numbers: WaNumber[]; templates: WaTemplate[]; provider?: string; send_supported?: boolean } | null>(null);
+  const [waError, setWaError] = useState(false);
   const [busy, setBusy] = useState("");
   const [htmlMode, setHtmlMode] = useState<boolean | null>(null);
   const [report, setReport] = useState<HtmlReport | null>(null);
@@ -34,7 +35,7 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível ler a recuperação de carrinho."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { getWaTemplates().then(setWa).catch(() => setWa({ numbers: [], templates: [] })); }, []);
+  useEffect(() => { getWaTemplates().then(setWa).catch(() => setWaError(true)); }, []);
 
   async function run(label: string, action: () => Promise<void>) {
     setBusy(label); setError(""); setMessage("");
@@ -159,11 +160,14 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
         {hasWa ? (
             <section className="emCard">
               <h3>WhatsApp do carrinho</h3>
-              {wa && canAutoSendWa && !wa.numbers.some((n) => n.status === "active") ? (
+              {waError ? <p className="emError" role="alert">Não foi possível carregar os templates do WhatsApp.</p>
+                : !wa ? <p className="emMuted">Carregando templates do WhatsApp…</p>
+                : approved.length === 0 ? <p className="emNotice">Nenhum template aprovado foi encontrado para esta marca.</p> : null}
+              {wa?.provider === "none" && !wa.numbers.some((n) => n.status === "active") ? (
                 <p className="emNotice">Esta marca ainda não tem número de WhatsApp ligado ao MUGOVERSO (Integrações → WhatsApp). Sem ele, o passo de WhatsApp é pulado.</p>
               ) : null}
               <label className="emField"><span>Template aprovado pela Meta</span>
-                <select value={settings.whatsapp_template || ""} disabled={!canEdit || !canAutoSendWa}
+                <select value={settings.whatsapp_template || ""} disabled={!canEdit || approved.length === 0}
                   onChange={(e) => {
                     const t = approved.find((x) => x.name === e.target.value);
                     change({ whatsapp_template: e.target.value || null, whatsapp_language: t?.language || "pt_BR" });
@@ -225,6 +229,13 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
       <section className="emCard">
         <div className="emCardHead">
           <h2>Últimos carrinhos</h2>
+          {shopify && canEdit && <button className="ds-button" type="button" disabled={!!busy}
+            onClick={() => void run("import", async () => {
+              const result = await importShopifyCarts();
+              await load();
+              setCartStatus("todos");
+              setMessage(`${result.imported} importados para revisão · ${result.existing} já cadastrados.`);
+            })}>{busy === "import" ? "Importando…" : "Importar carrinhos da Shopify"}</button>}
           {onOpenLists && <button className="ds-button" type="button" onClick={onOpenLists}>Listas de clientes</button>}
         </div>
         <label className="emField">Filtrar por situação

@@ -209,3 +209,7 @@ export async function importEmailConsents(file: File) {
     body: JSON.stringify({ filename: file.name, content_base64: btoa(binary), consent_confirmed: true }),
   });
 }
+
+export const importShopifyCarts = () => http<{ imported: number; existing: number; skipped: number }>(
+  "/api/cart-recovery/shopify/import", { method: "POST", timeoutMs: 120_000 },
+);
