@@ -146,3 +146,21 @@ class ProspectTableMissingTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(StudioError) as ctx:
                 await intel_modules.to_draft("mugo", "i1", 0, user_id="u", author="Equipe")
         self.assertEqual(ctx.exception.code, "INTEL_PROSPECT_UNAVAILABLE")
+
+
+class PrebuiltBriefTests(unittest.IsolatedAsyncioTestCase):
+    async def test_draft_brief_is_instant_no_new_ai_call(self):
+        """O briefing do rascunho vem pronto da recomendação: nenhuma nova chamada à IA (antes estourava o tempo da tela)."""
+        from services import studio_briefs
+        inserted = AsyncMock(return_value={"id": "b9"})
+        with patch.object(intel_modules, "_insight", new=AsyncMock(return_value={**INSIGHT, "recommendations": [dict(INSIGHT["recommendations"][0])]})), \
+                patch.object(studio_briefs, "_brief_or_manual", new=AsyncMock()) as ai, \
+                patch.object(studio_briefs, "sb_insert", new=inserted), \
+                patch.object(intel_modules, "sb_update", new=AsyncMock()):
+            out = await intel_modules.to_draft("ruah", "i1", 0, user_id="u", author="Equipe")
+        ai.assert_not_awaited()
+        self.assertEqual(out["id"], "b9")
+        brief = inserted.await_args.args[1]["brief"]
+        self.assertEqual(brief["title"], "Prova social")
+        self.assertIn("midia_on", [d["key"] for d in brief["destinations"]])
+        self.assertTrue(any("orçamento" in a for a in brief["avoid"]))

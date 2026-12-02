@@ -257,12 +257,32 @@ async def to_draft(client_id: str, insight_id: str, index: int, *, user_id: str,
         request = (f"[{'Mídia On' if module == 'midia_on' else 'E-commerce'}] {rec['title']}\n{rec.get('description') or ''}\n"
                    f"Por quê: {rec.get('why') or ''}\nAção sugerida: {rec.get('action') or ''}\n"
                    "Rascunho para revisão da equipe: não alterar orçamento nem campanhas sem aprovação.")
-        brief = await create_brief(client_id, request=request, links=links, user_id=user_id, author=author, team=True)
+        brief = await create_brief(client_id, request=request, links=links, user_id=user_id, author=author, team=True,
+                                   prebuilt=brief_from(rec, module, "Mídia On" if module == "midia_on" else "E-commerce"))
         draft = {"kind": "briefing", "id": brief.get("id")}
     recs[index] = {**rec, "draft": draft}
     await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{insight_id}"},
                     patch={"recommendations": recs}, returning="minimal")
     return {**draft, "already": False}
+
+
+DESTINATION = {"midia_on": ["midia_on"], "ecommerce": ["midia_on", "social_media"], "social_media": ["social_media"],
+               "whatsapp": ["redacao"], "email": ["redacao"], "landing_pages": ["redacao", "midia_on"],
+               "dashboard": ["social_media"], "crm": ["redacao"], "calendario": ["social_media"], "clipping": ["social_media"]}
+
+
+def brief_from(rec: Dict[str, Any], target: str, channel: str) -> Dict[str, Any]:
+    """Briefing pronto a partir de uma recomendação (sem nova chamada à IA). Formato do ``clean_brief``."""
+    title = rec.get("company") or rec.get("title") or "Briefing"
+    summary = " ".join(x for x in (rec.get("description"), f"Ação: {rec['action']}" if rec.get("action") else "") if x)
+    deliverables = [rec["action"]] if rec.get("action") else []
+    return {
+        "titulo": title[:120], "resumo": summary[:400] or title, "objetivo": (rec.get("why") or "")[:300],
+        "mensagem": (rec.get("hook") or "")[:300], "entregaveis": deliverables,
+        "nao_fazer": ["Não alterar orçamento nem campanhas sem aprovação", f"Nada é enviado ou publicado em {channel} sem aprovação"],
+        "versao_cliente": (rec.get("description") or title)[:400],
+        "destinos": [{"destino": d, "por_que": f"Sugestão da inteligência de mercado ({channel})."} for d in DESTINATION.get(target, ["social_media"])],
+    }
 
 
 def prospect_key(name: str, location: str) -> str:
