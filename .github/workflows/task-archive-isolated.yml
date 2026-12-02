@@ -1,0 +1,29 @@
+name: Kanban archive (isolated PostgreSQL)
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/*000185*'
+      - 'server/tests/sql/task_archive.sql'
+      - '.github/workflows/task-archive-isolated.yml'
+permissions:
+  contents: read
+jobs:
+  archive-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: archive_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d archive_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql postgresql://postgres:postgres@localhost:5432/archive_test -v ON_ERROR_STOP=1 -f server/tests/sql/task_archive.sql

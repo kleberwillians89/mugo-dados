@@ -336,8 +336,8 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
 
   return <div className="taskBoardWrap">
     <div className="taskWorkstreamNav" role="group" aria-label="Área do Kanban">
-      <button type="button" aria-pressed={!archive} onClick={() => { setArchive(false); setOffset(0); }}>Quadro</button>
-      <button type="button" aria-pressed={archive} onClick={() => { setArchive(true); setOffset(0); }}>Arquivo</button>
+      <button type="button" className={!archive ? "is-active" : ""} aria-pressed={!archive} onClick={() => { setArchive(false); setOffset(0); }}>Quadro</button>
+      <button type="button" className={archive ? "is-active" : ""} aria-pressed={archive} onClick={() => { setArchive(true); setOffset(0); }}>Arquivo</button>
       {canManage && !scope.mine_only && archiveDays !== null ? <label>Arquivar concluídas após <select aria-label="Arquivamento automático" value={archiveDays} disabled={busy} onChange={(e) => void configureArchive(Number(e.target.value))}>
         <option value={7}>7 dias</option><option value={15}>15 dias</option><option value={30}>30 dias</option><option value={0}>Nunca</option>
       </select></label> : null}
@@ -354,10 +354,9 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
         {people.map(([name]) => <option key={name} value={name}>{name}</option>)}
         <option value="-">Sem responsável</option>
       </select>
-      <select value={department} onChange={(e) => { setDepartment(e.target.value); setOffset(0); }} aria-label="Departamento">
-        <option value="">Todos os departamentos</option>
-        {departments.map((area) => <option key={area} value={area}>{area}</option>)}
-      </select>
+      <input type="text" list="task-department-options" value={department} placeholder="Todos os departamentos"
+        onChange={(e) => { setDepartment(e.target.value); setOffset(0); }} aria-label="Departamento" />
+      <datalist id="task-department-options">{departments.map((area) => <option key={area} value={area} />)}</datalist>
       <select aria-label="Status" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setOffset(0); }}>
         <option value="">Todos os status</option>{Object.entries(TASK_STATUS).filter(([key]) => submitter || key !== "internal_review").map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
