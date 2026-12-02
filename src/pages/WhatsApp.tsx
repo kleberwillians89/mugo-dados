@@ -1,3 +1,4 @@
+import IntelDigest from "../components/intel/IntelDigest";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { takeWhatsAppArea } from "../app/newProjectRequest";
 import { getActiveClient, getActiveClientId, getActiveClientName } from "../app/activeClient";
@@ -218,6 +219,7 @@ export default function WhatsApp() {
           dateline={<span>De onde vêm as conversas, quantas viram venda e quanto custa cada venda.</span>}
           controls={<PeriodSelector />}
         />
+        <IntelDigest consumer="whatsapp" title="Ideias de mensagem" draftLabel="Criar rascunho de mensagem" canDraft={["agency_admin", "platform_admin", "client_admin", "owner", "admin", "account_manager"].includes(String(getActiveClient()?.role || "").toLowerCase())} />
 
         <nav className="waWorkspaceTabs" aria-label="Áreas do WhatsApp">
           {([["conversations", "Conversas"], ["ai", "Atendimento IA"], ["models", "Modelos"], ["bulk", "Disparos em massa"], ["flows", "Fluxos automáticos"], ["analytics", "Resultados"], ["connection", "Conexão"]] as const).map(([key, label]) => (

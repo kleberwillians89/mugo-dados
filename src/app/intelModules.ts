@@ -37,3 +37,22 @@ export const DRAFT_LABEL: Record<IntelModule, string> = {
   midia_on: "Criar briefing (rascunho)", ecommerce: "Criar briefing (rascunho)", social_media: "Mandar ao Calendário (rascunho)",
   prospeccao: "Salvar em oportunidades",
 };
+
+/** Inteligência já coletada para a tela (sem pesquisa nova). */
+export type IntelConsumer = "dashboard" | "crm" | "whatsapp" | "email" | "calendario" | "landing_pages" | "biblioteca";
+export type DigestItem = {
+  origin: "insight" | "clipping"; insight_id?: string; clipping_id?: string; index?: number; module: string; kind: string;
+  title: string; detail: string | null; why: string | null; collected_at: string | null;
+  sources: { title: string; url: string; source_name: string | null; published_at: string | null }[];
+  draft: { kind: string; id: string | null } | null;
+};
+export type DigestReference = { title: string; url: string; source_name: string | null; author: string | null; published_at: string | null; collected_at: string | null };
+export type IntelDigestData = { consumer: IntelConsumer; items: DigestItem[]; references: DigestReference[]; searched: false };
+
+export function getDigest(consumer: IntelConsumer) {
+  return http<IntelDigestData>(base(`/digest/${consumer}`));
+}
+export function digestToDraft(consumer: IntelConsumer, item: DigestItem) {
+  const body = item.origin === "clipping" ? { origin: "clipping", item_id: item.clipping_id } : { origin: "insight", item_id: item.insight_id, index: item.index };
+  return http<{ kind: string; id: string | null; already?: boolean }>(base(`/digest/${consumer}/draft`), { method: "POST", body: JSON.stringify(body), timeoutMs: 120_000 });
+}

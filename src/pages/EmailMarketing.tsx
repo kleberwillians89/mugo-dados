@@ -1,3 +1,4 @@
+import IntelDigest from "../components/intel/IntelDigest";
 import { useCallback, useState } from "react";
 import { getActiveClient, getActiveClientName } from "../app/activeClient";
 import { senderNotice, type SenderStatus } from "../app/emailMarketing";
@@ -37,6 +38,7 @@ export default function EmailMarketing({ initialTab = "campanhas", canOpenIntegr
         <PageHeader company={getActiveClientName()} title="E-mail marketing"
           dateline={<span>Campanhas, fluxos automáticos e recuperação de carrinho por e-mail e WhatsApp. E-mail pelo Resend.</span>}
           controls={<SegmentedControl ariaLabel="Seções" value={tab} onSelect={(id) => setTab(id as Tab)} options={TABS} />} />
+        <IntelDigest consumer="email" title="Ideias de e-mail" draftLabel="Criar rascunho de e-mail" canDraft={canEdit} />
         {/* O status do remetente é lido uma vez e vale para as três abas. */}
         <div hidden={tab !== "remetente"}><SenderPanel canEdit={canEdit} onStatus={onStatus} /></div>
         {notice ? <p className="emNotice">{notice}</p> : null}

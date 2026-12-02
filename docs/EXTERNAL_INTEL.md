@@ -8,7 +8,7 @@ Entrega em seis PRs. Este documento cresce a cada PR.
 | 2 | Banco, RLS, reserva atômica de crédito, limites por empresa, histórico, agendamento | PR 1 | `000186_external_intel` | pronto |
 | 3 | Clipping + Mugô IA | PR 2 | `000187_clipping_external_intel` | pronto |
 | 4 | Mídia On, Social Media, Prospecção, E-commerce | PR 3 | `000188_intel_module_insights` | pronto |
-| 5 | Dashboard, CRM, WhatsApp, E-mail, Calendário, LPs, Biblioteca | PR 4 | — | a fazer |
+| 5 | Dashboard, CRM, WhatsApp, E-mail, Calendário, LPs, Biblioteca | PR 4 | — | pronto |
 | 6 | Painel do super admin e experiência gratuita | PR 2 | — | pronto |
 
 ## Auditoria (o que já existia e foi reaproveitado)
@@ -199,6 +199,23 @@ Configurações → **Inteligência externa** (`/inteligencia-externa`, só plat
 Experiência gratuita: toda empresa sem configuração própria (atuais e futuras) está no plano `gratuito`.
 Quando a franquia acaba, as telas mostram o histórico e avisam que novas pesquisas estão temporariamente
 indisponíveis.
+
+## PR 5 — Demais módulos (sem nova pesquisa)
+
+`GET /api/clients/{id}/intel/digest/{tela}` monta, só com o que já está guardado (`studio_clippings`,
+`intel_insights`, `intel_results`), o bloco "Inteligência" de cada tela. Não chama fornecedor nem IA.
+
+| Tela | O que aparece | Rascunho |
+|---|---|---|
+| Dashboard | principais recomendações (Mídia On, E-commerce, Social) + notícias relevantes | Briefing / Calendário |
+| CRM (Origem das vendas) | oportunidades de prospecção e de e-commerce + mercado | Oportunidades / Briefing |
+| WhatsApp | ofertas, coleções e pautas que viram mensagem | Briefing do canal (nada é disparado) |
+| E-mail Marketing | ideias de e-mail | Briefing do canal (nada é enviado) |
+| Calendário | pautas sugeridas (fora da Social Media) | Calendário (rascunho) |
+| Landing Pages (Captação) | recomendações de LP/posicionamento + referências | Briefing de LP |
+| Biblioteca | referências salvas pelo Clipping | — |
+
+Sem nada coletado, o bloco não aparece.
 
 ## Testes
 

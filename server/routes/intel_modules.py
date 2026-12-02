@@ -11,7 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from services import intel_modules
+from services import intel_digest, intel_modules
 from services.studio_calendar import StudioError
 from services.tenant import require_client_read, require_client_role, require_user_id
 
@@ -70,5 +70,33 @@ async def recommendation_to_draft(client_id: str, insight_id: UUID, index: int, 
     uid = await require_user_id(authorization)
     try:
         return await intel_modules.to_draft(cid, str(insight_id), index, user_id=uid, author="Equipe Mugô")
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+class DraftInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    origin: str = Field(pattern=r"^(insight|clipping)$")
+    item_id: UUID
+    index: Optional[int] = Field(default=None, ge=0, le=50)
+
+
+@router.get("/digest/{consumer}")
+async def read_digest(client_id: str, consumer: str, authorization: Optional[str] = Header(default=None)):
+    """Inteligência já coletada para a tela (Dashboard, CRM, WhatsApp, E-mail, Calendário, LPs, Biblioteca). Sem pesquisa."""
+    cid = await require_client_read(client_id, authorization)
+    try:
+        return await intel_digest.digest(cid, consumer)
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/digest/{consumer}/draft")
+async def digest_to_draft(client_id: str, consumer: str, body: DraftInput, authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
+    uid = await require_user_id(authorization)
+    try:
+        return await intel_digest.to_draft(cid, consumer, origin=body.origin, item_id=str(body.item_id), index=body.index,
+                                           user_id=uid, author="Equipe Mugô")
     except StudioError as exc:
         raise _http(exc) from None
