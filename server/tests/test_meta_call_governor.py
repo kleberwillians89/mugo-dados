@@ -151,5 +151,33 @@ class FallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("fallback", unavailable[0])
 
 
+class SavedStatusTests(unittest.IsolatedAsyncioTestCase):
+    async def test_latest_status_per_campaign(self):
+        rows = [  # ordenado do mais recente para o mais antigo, como a consulta pede
+            {"campaign_id": "1", "campaign_name": "Grupo VIP", "campaign_status": "ACTIVE", "objective": "OUTCOME_TRAFFIC",
+             "stat_date": "2026-11-29", "updated_at": "2026-11-30T19:05:00+00:00"},
+            {"campaign_id": "1", "campaign_name": "Grupo VIP", "campaign_status": "PAUSED", "objective": "OUTCOME_TRAFFIC",
+             "stat_date": "2026-11-10", "updated_at": "2026-11-11T10:00:00+00:00"},
+            {"campaign_id": "2", "campaign_name": "Antiga", "campaign_status": "PAUSED", "objective": "OUTCOME_SALES",
+             "stat_date": "2026-11-01", "updated_at": "2026-11-02T10:00:00+00:00"},
+        ]
+        with patch("services.ig_supabase.sb_select", AsyncMock(return_value=rows)), \
+                patch.object(pub, "_imported_ids", AsyncMock(return_value={"2"})):
+            out, synced = await pub.saved_campaign_statuses("ruah")
+        self.assertEqual({c["id"]: c["status"] for c in out}, {"1": "ACTIVE", "2": "PAUSED"})
+        self.assertTrue(next(c for c in out if c["id"] == "2")["imported"])
+        self.assertEqual(synced, "2026-11-30T19:05:00+00:00")
+
+    async def test_overview_route_falls_back_when_meta_is_paused(self):
+        from routes import meta_ads_publish as route
+        saved = ([{"id": "1", "status": "ACTIVE"}], "2026-11-30T19:05:00+00:00")
+        with patch.object(route, "require_client_role", AsyncMock(return_value="ruah")), \
+                patch.object(pub, "list_meta_campaigns", AsyncMock(side_effect=pub.MetaAdError("AD_META_RATE_LIMITED", "x"))), \
+                patch.object(pub, "saved_campaign_statuses", AsyncMock(return_value=saved)):
+            out = await route.read_meta_campaign_overview("ruah", authorization="Bearer x")
+        self.assertEqual(out["source"], "ultima_sincronizacao")
+        self.assertEqual(out["campaigns"], saved[0])
+
+
 if __name__ == "__main__":
     unittest.main()

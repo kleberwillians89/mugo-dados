@@ -281,7 +281,7 @@ export const readMetaCampaigns = () => http<{ campaigns: MetaAccountCampaign[] }
 /** Leitura por empresa autorizada para o painel geral da agência. Não altera a seleção ativa. */
 export type MetaOverviewCampaign = MetaAccountCampaign & { stop_time?: string | null };
 export const readMetaCampaignOverview = (clientId: string) =>
-  http<{ campaigns: MetaOverviewCampaign[] }>(
+  http<{ campaigns: MetaOverviewCampaign[]; source?: "ao_vivo" | "ultima_sincronizacao"; synced_at?: string | null; message?: string }>(
     `/api/clients/${encodeURIComponent(clientId)}/studio/ads/meta-campaigns/overview`,
     { timeoutMs: 60_000 }
   );

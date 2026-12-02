@@ -24,6 +24,33 @@ import { DEFAULT_META_PLACEMENTS } from "./metaPlacements";
 import { META_STEPS, accountAudienceText, metaStepIssues, type MetaStep } from "./metaCampaignWizard";
 
 const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
+/** Filtros da Mídia On: o que importa primeiro é o que está no ar. */
+const CHIPS: { value: CampaignFilter | "drafts"; label: string; always?: boolean }[] = [
+  { value: "active", label: "No ar", always: true },
+  { value: "paused", label: "Pausadas", always: true },
+  { value: "review", label: "Em análise" },
+  { value: "issues", label: "Com problemas" },
+  { value: "finished", label: "Encerradas" },
+  { value: "other", label: "Sem status" },
+  { value: "drafts", label: "Rascunhos", always: true },
+  { value: "all", label: "Todas", always: true },
+];
+/** Selo do card pelo status real na Meta (não pelo jeito que a campanha foi criada). */
+const LIVE_BADGE: Record<CampaignFilter, { label: string; tone: "neutral" | "info" | "success" | "error" }> = {
+  active: { label: "No ar", tone: "success" },
+  paused: { label: "Pausada", tone: "neutral" },
+  finished: { label: "Encerrada", tone: "neutral" },
+  review: { label: "Em análise", tone: "info" },
+  issues: { label: "Com problemas", tone: "error" },
+  other: { label: "Status não confirmado", tone: "neutral" },
+  all: { label: "", tone: "neutral" },
+};
+const savedNotice = (iso?: string | null) => {
+  const when = iso && Number.isFinite(Date.parse(iso))
+    ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) : "";
+  return `Status da última sincronização${when ? ` (${when.replace(", ", " às ")})` : ""}. A leitura ao vivo da Meta está pausada por alguns minutos.`;
+};
+
 const STATUS: Record<AdDraft["status"], { label: string; tone: "neutral" | "info" | "success" | "error" }> = {
   rascunho: { label: "Rascunho", tone: "neutral" }, publicando: { label: "Criando no Meta…", tone: "info" },
   publicada: { label: "Criada no Meta (pausada)", tone: "success" }, erro: { label: "Erro no Meta", tone: "error" },
@@ -49,6 +76,7 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request }: { 
   const [cardFilter, setCardFilter] = useState<CampaignFilter | "drafts">("active");
   const [liveList, setLiveList] = useState<MetaOverviewCampaign[] | null>(null);
   const [liveError, setLiveError] = useState(false);
+  const [liveSaved, setLiveSaved] = useState<string | null>(null);
   const [objectives, setObjectives] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<{ draft: AdDraft; payload: AdPayload } | null>(null);
   const [step, setStep] = useState<MetaStep>(0);
@@ -108,9 +136,13 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request }: { 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     let active = true;
-    setLiveList(null); setLiveError(false); setCardFilter("active");
+    setLiveList(null); setLiveError(false); setLiveSaved(null); setCardFilter("active");
     readMetaCampaignOverview(clientId)
-      .then((r) => { if (active && getActiveClientId() === clientId) setLiveList(r.campaigns); })
+      .then((r) => {
+        if (!active || getActiveClientId() !== clientId) return;
+        setLiveList(r.campaigns);
+        setLiveSaved(r.source === "ultima_sincronizacao" ? savedNotice(r.synced_at) : null);
+      })
       .catch(() => { if (active && getActiveClientId() === clientId) setLiveError(true); });
     return () => { active = false; };
   }, [clientId]);
@@ -267,12 +299,11 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request }: { 
 
 
   const cardStatuses = new Map((liveList || []).map((c) => [c.id, campaignCategory(c)]));
-  const visibleDrafts = (drafts || []).filter((d) => {
-    if (cardFilter === "all") return true;
-    if (cardFilter === "drafts") return d.status !== "publicada";
-    if (d.status !== "publicada" || !d.meta_ids?.campaign_id) return false;
-    return cardStatuses.get(d.meta_ids.campaign_id) === cardFilter;
-  });
+  const categoryOf = (d: AdDraft): CampaignFilter | "drafts" | null => d.status !== "publicada" ? "drafts"
+    : d.meta_ids?.campaign_id ? (cardStatuses.get(d.meta_ids.campaign_id) ?? null) : null;
+  const counts = new Map<string, number>();
+  for (const d of drafts || []) { const k = categoryOf(d); if (k) counts.set(k, (counts.get(k) || 0) + 1); }
+  const visibleDrafts = (drafts || []).filter((d) => cardFilter === "all" || categoryOf(d) === cardFilter);
 
   return <section className="ds-section metaAds" aria-labelledby="media-meta-ads">
     <div className="ds-sectionHead"><div className="ds-sectionHeadText"><h2 id="media-meta-ads" className="ds-sectionTitle">Campanhas no Meta Ads</h2>
@@ -297,27 +328,24 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request }: { 
     {error ? <div className="ds-notice is-negative" role="alert"><p className="ds-noticeTitle">{error}</p></div> : null}
     {notice ? <div className="ds-notice is-positive" role="status"><p className="ds-noticeTitle">{notice}</p></div> : null}
     {busy === "generate" ? <p className="ds-caption">A IA está montando público, texto e verba… até 1 minuto.</p> : null}
-    <div className="mediaAllClientsFilters" style={{ marginTop: 16, marginBottom: 16 }}>
-      <label>Status das campanhas
-        <select aria-label="Filtrar cards por status" value={cardFilter} onChange={(e) => setCardFilter(e.target.value as CampaignFilter | "drafts")}>
-          <option value="active">Ativas (padrão)</option>
-          <option value="paused">Pausadas / desativadas</option>
-          <option value="finished">Encerradas / arquivadas</option>
-          <option value="review">Em análise</option>
-          <option value="issues">Com problemas</option>
-          <option value="other">Status não confirmado</option>
-          <option value="drafts">Rascunhos e erros de publicação</option>
-          <option value="all">Todas as campanhas</option>
-        </select>
-      </label>
+    <div className="metaAdsStatusChips" role="group" aria-label="Filtrar campanhas por status">
+      {CHIPS.filter((c) => c.always || (counts.get(c.value) || 0) > 0).map((c) => {
+        const n = c.value === "all" ? (drafts || []).length : counts.get(c.value) || 0;
+        const waiting = liveList === null && !liveError && c.value !== "all" && c.value !== "drafts";
+        return <button key={c.value} type="button" className="ds-button" aria-pressed={cardFilter === c.value}
+          onClick={() => setCardFilter(c.value)}>{c.label}{waiting ? "" : ` (${n})`}</button>;
+      })}
     </div>
-    {liveError && cardFilter !== "all" && cardFilter !== "drafts" ? <p className="studioError" role="alert">Não foi possível confirmar os status na Meta. Atualize a página ou escolha “Todas as campanhas” para consultar os registros.</p> : null}
+    {liveSaved ? <div className="ds-notice" role="status"><p>{liveSaved}</p></div> : null}
+    {liveError && cardFilter !== "all" && cardFilter !== "drafts" ? <p className="studioError" role="alert">Não foi possível confirmar os status na Meta agora. Use “Todas” para ver todas as campanhas.</p> : null}
     {!drafts || (liveList === null && !liveError && cardFilter !== "all" && cardFilter !== "drafts") ? <p className="ds-caption">Consultando as campanhas da empresa na Meta…</p>
       : !drafts.length ? <p className="ds-emptyLine">Nenhuma campanha preparada. Use “Preparar no Meta Ads” numa campanha do Meta acima ou “+ Nova campanha”.</p>
       : !visibleDrafts.length ? <p className="ds-emptyLine">Nenhuma campanha neste status. Use o filtro para visualizar campanhas pausadas, encerradas ou rascunhos.</p> :
       <div className="metaAdsCampaignCards" aria-label="Campanhas Meta Ads já preparadas">
         {visibleDrafts.map((d) => <article className="metaAdsCampaignCard" key={d.id}>
-          <StatusBadge label={STATUS[d.status].label} tone={STATUS[d.status].tone} />
+          {(() => { const live = d.status === "publicada" ? categoryOf(d) : null;
+            const badge = live && live !== "drafts" ? LIVE_BADGE[live] : STATUS[d.status];
+            return <StatusBadge label={badge.label} tone={badge.tone} />; })()}
           <h3>{d.payload.name}</h3>
           {d.source_campaign && d.source_campaign !== d.payload.name ? <p className="ds-caption">Origem: {d.source_campaign}</p> : null}
           <div className="metaAdsCampaignMeta">

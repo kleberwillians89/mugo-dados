@@ -113,6 +113,9 @@
 .mediaNowStatusFilters{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 .mediaNowStatusFilters .ds-button{gap:7px;min-height:36px}
 .mediaNowStatusFilters button[aria-pressed="true"]{background:#004f6e;border-color:#004f6e;color:#fff}
+.metaAdsStatusChips{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
+.metaAdsStatusChips .ds-button{min-height:36px}
+.metaAdsStatusChips button[aria-pressed="true"]{background:#004f6e;border-color:#004f6e;color:#fff}
 .mediaNowStatusFilters button span{font-variant-numeric:tabular-nums}
 .mediaNowResultCount{font-size:12px;color:var(--text-muted,#687178);margin:12px 0 6px}
 .mediaNowSignal summary{display:flex;align-items:center;gap:9px;cursor:pointer;width:fit-content;list-style:none}
