@@ -2087,3 +2087,14 @@
 .matrixPeriodSettings { position:relative; }
 .matrixPeriodSettings > summary { cursor:pointer; font-size:13px; padding:8px 12px; border:1px solid var(--border-subtle,#ddd); border-radius:8px; }
 .matrixPeriodOptions { position:absolute; right:0; top:calc(100% + 4px); z-index:12; display:grid; gap:8px; min-width:210px; background:var(--surface,#fff); border:1px solid var(--border-subtle,#ddd); padding:12px; border-radius:8px; box-shadow:0 4px 12px #0002; }
+/* Inteligência externa nos módulos */
+.intelPanel{display:grid;gap:10px;padding:16px;border:1px solid var(--border-subtle,#e3e9e9);border-radius:14px;background:var(--surface,#fff)}
+.intelPanelHead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.intelPanelHead h3{margin:0}
+.intelPanelAsk{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;align-items:end}
+.intelRecs{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.intelRec{display:grid;gap:6px;align-content:start;padding:12px;border-radius:12px;background:var(--surface-muted,#f4f6f6)}
+.intelRec h4{margin:0;font-size:15px}.intelRec p{margin:0;font-size:13px;line-height:1.45}
+.intelRec .newsAction{border-left:3px solid #0b6073;padding-left:8px}
+.intelRecSources{display:flex;flex-wrap:wrap;gap:6px}.intelRecSources a{font-size:12px}
+.intelSources ol{margin:6px 0 0;padding-left:20px;display:grid;gap:4px;font-size:13px}

@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/*000186*'
+      - 'supabase/migrations/*000188*'
       - 'supabase/migrations/*000187*'
       - 'server/tests/sql/external_intel*'
       - '.github/workflows/external-intel-isolated.yml'
@@ -31,3 +32,5 @@ jobs:
       - run: bash server/tests/sql/external_intel_concurrency.sh postgresql://postgres:postgres@localhost:5432/intel_test
       - run: psql postgresql://postgres:postgres@localhost:5432/intel_test -v ON_ERROR_STOP=1 -c 'create database clip_test'
       - run: psql postgresql://postgres:postgres@localhost:5432/clip_test -v ON_ERROR_STOP=1 -f server/tests/sql/clipping_intel_187.sql
+      - run: psql postgresql://postgres:postgres@localhost:5432/intel_test -v ON_ERROR_STOP=1 -c 'create database mod_test'
+      - run: psql postgresql://postgres:postgres@localhost:5432/mod_test -v ON_ERROR_STOP=1 -f server/tests/sql/intel_modules_188.sql

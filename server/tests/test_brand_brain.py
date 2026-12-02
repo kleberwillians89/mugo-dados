@@ -22,7 +22,7 @@ COVERAGE = {
     "whatsapp_ai": "propria", "ig_engagement": "propria", "ig_direct": "propria", "mugo_ia": "propria",
     "brand_agent": "propria", "studio_calendar": "propria", "studio_matrix": "propria", "studio_engines": "propria",
     "meta_ad_publisher": "propria", "benchmark_auto": "propria", "studio_brand_brain": "propria", "brand_import": "propria",
-    "business_brain": "propria", "radar_brand": "propria", "studio_clipping": "propria", "clipping_intel": "propria", "brand_health": "propria",
+    "business_brain": "propria", "radar_brand": "propria", "studio_clipping": "propria", "clipping_intel": "propria", "intel_modules": "propria", "brand_health": "propria",
     "intelligence": "propria",
     "media_briefing": "sem_marca", "brand_ocr": "sem_marca", "brand_knowledge": "sem_marca", "brand_learning": "sem_marca",
     "studio_import": "sem_marca", "studio_messages": "sem_marca", "studio_llm": "sem_marca", "ai_runtime": "sem_marca", "brand_brain": "sem_marca", "web_research": "sem_marca",

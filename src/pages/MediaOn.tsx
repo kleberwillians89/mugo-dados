@@ -1,3 +1,4 @@
+import IntelInsightsPanel from "../components/intel/IntelInsightsPanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BrandContextPanel from "../components/studio/BrandContextPanel";
 import { CartesianGrid, Line, LineChart, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -281,6 +282,8 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
       <button type="button" role="tab" aria-selected={tab === "planejamento"} className={tab === "planejamento" ? "is-active" : ""} onClick={() => setTab("planejamento")}>Planejamento</button>
     </div> : null}
     {!planning ? <>
+      <IntelInsightsPanel module="midia_on" title="Inteligência de mercado para as campanhas" canGenerate={canManage}
+        description="Desempenho das campanhas cruzado com o que o mercado e os concorrentes estão fazendo: criativos, palavras-chave, posicionamento, testes e landing pages. Tudo vira rascunho; orçamento e campanhas nunca mudam sozinhos." />
       {canManageCampaigns ? <section className="mediaCreate">
         <div className="mediaCreateBar">
           <div><strong>Criar campanha</strong><p>Escolha a plataforma para começar.</p></div>

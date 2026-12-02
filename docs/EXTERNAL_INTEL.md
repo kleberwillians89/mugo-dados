@@ -7,7 +7,7 @@ Entrega em seis PRs. Este documento cresce a cada PR.
 | 1 | Motor: adaptadores, roteamento, fallback, timeout, cache, dedup, ponte com a IA existente | — | não | pronto |
 | 2 | Banco, RLS, reserva atômica de crédito, limites por empresa, histórico, agendamento | PR 1 | `000186_external_intel` | pronto |
 | 3 | Clipping + Mugô IA | PR 2 | `000187_clipping_external_intel` | pronto |
-| 4 | Mídia On, Social Media, Prospecção, E-commerce | PR 3 | — | a fazer |
+| 4 | Mídia On, Social Media, Prospecção, E-commerce | PR 3 | `000188_intel_module_insights` | pronto |
 | 5 | Dashboard, CRM, WhatsApp, E-mail, Calendário, LPs, Biblioteca | PR 4 | — | a fazer |
 | 6 | Painel do super admin e experiência gratuita | PR 2 | — | a fazer |
 
@@ -165,6 +165,25 @@ Gerar briefing (tela Briefing, com o link) · Virar pauta (encaminhar ao planeja
 
 **Mugô IA**: perguntas sobre notícias/imprensa usam a busca de notícias (SerpAPI) com o nome da marca — nunca a
 pergunta crua.
+
+## PR 4 — Mídia On, Social Media, Prospecção e E-commerce
+
+Migration `20270201001600_000188_intel_module_insights.sql`: tabela `intel_insights` (recomendações por módulo,
+RLS por empresa) e colunas de fonte/nota/justificativa em `prospecting_companies`.
+
+Painel "Inteligência de mercado" em cada módulo (`IntelInsightsPanel`). Abre com a última recomendação guardada
+(sem pesquisar). "Gerar/Atualizar" cruza o pacote de inteligência da marca (dados internos) com pesquisa pública
+e o motor de IA existente escreve até 6 recomendações citando as fontes pelo número (URL nunca vem da IA).
+
+| Módulo | Pesquisa | Vira rascunho em | Limite gratuito |
+|---|---|---|---|
+| Mídia On | concorrentes, criativos e palavras-chave do segmento | Briefing (não mexe em orçamento/campanha) | recomendações/semana |
+| Social Media | tendências e conteúdo do segmento + Apify (só empresas liberadas: Mugô) | Calendário (rascunho) | recomendações/semana |
+| Prospecção | empresas públicas do segmento/cidade pedidos | Oportunidades (sem duplicar; sem contato pessoal) | pesquisas manuais/mês |
+| E-commerce | produtos em alta e lançamentos dos concorrentes | Briefing | análises de concorrentes/mês |
+
+Correção junto: o salvamento manual da Prospecção quebrava sempre (chave de duplicidade com erro); agora usa a
+mesma chave do fluxo novo (nome + cidade).
 
 ## Testes
 
