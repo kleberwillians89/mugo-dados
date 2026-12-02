@@ -1,6 +1,7 @@
+import IntelDigest from "../components/intel/IntelDigest";
 import { useEffect, useState } from "react";
 import { salesOriginHeadline } from "../app/plainHeadlines";
-import { getActiveClientId, getActiveClientName } from "../app/activeClient";
+import { getActiveClient, getActiveClientId, getActiveClientName } from "../app/activeClient";
 import { usePeriod } from "../app/PeriodContext";
 import { formatCurrency, formatInteger, formatPercentNumber } from "../app/dataFormat";
 import { getSalesByOrigin, type SalesByOrigin } from "../app/salesByOrigin";
@@ -88,6 +89,7 @@ export default function SalesOrigin({ canView }: { canView?: (route: AppRoute) =
           controls={<PeriodSelector />}
         />
         <ClientsSalesTabs current="origins" canView={canView} />
+        <IntelDigest consumer="crm" title="Oportunidades do mercado" canDraft={["agency_admin", "platform_admin", "client_admin", "owner", "admin", "account_manager"].includes(String(getActiveClient()?.role || "").toLowerCase())} />
         {totals ? <p className="plainHeadline" role="status">{salesOriginHeadline(totals)}</p> : null}
 
         {current.error ? (

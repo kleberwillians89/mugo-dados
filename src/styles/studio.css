@@ -2098,3 +2098,4 @@
 .intelRec .newsAction{border-left:3px solid #0b6073;padding-left:8px}
 .intelRecSources{display:flex;flex-wrap:wrap;gap:6px}.intelRecSources a{font-size:12px}
 .intelSources ol{margin:6px 0 0;padding-left:20px;display:grid;gap:4px;font-size:13px}
+.intelDigestRefs{margin:0;padding-left:20px;display:grid;gap:4px;font-size:13px}

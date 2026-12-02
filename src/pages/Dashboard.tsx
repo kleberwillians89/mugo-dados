@@ -1,3 +1,4 @@
+import IntelDigest from "../components/intel/IntelDigest";
 import { useProviderRefresh } from "../hooks/useProviderRefresh";
 import { useDataHealth } from "../app/DataHealthContext";
 import { DataFreshness, ProviderRefreshNotice } from "../components/data/DataFreshness";
@@ -1727,6 +1728,7 @@ export default function Dashboard({
             }
             controlsNote={formatCalendarRange(period.start, period.end)}
           />
+          <IntelDigest consumer="dashboard" title="Inteligência de mercado" canDraft={["agency_admin", "platform_admin", "client_admin", "owner", "admin", "account_manager"].includes(String(getActiveClient()?.role || "").toLowerCase())} />
 
           {refreshControl.error ? <p role="alert">{refreshControl.error}</p> : null}
           <ProviderRefreshNotice provider="meta" control={refreshControl} />

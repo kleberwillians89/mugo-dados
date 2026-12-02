@@ -1,3 +1,4 @@
+import IntelDigest from "../components/intel/IntelDigest";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import { LIBRARY_ACCEPT, LIBRARY_CATEGORIES, addLibraryLink, deleteLibraryItem, formatBytes, listLibrary, previewKind, uploadLibraryFile,
@@ -98,6 +99,7 @@ export default function LibraryPage() {
         <button type="button" className="ds-button" onClick={() => setAdding(adding === "link" ? null : "link")}>Adicionar link</button>
         <button type="button" className="ds-button is-primary" onClick={() => fileInput.current?.click()}>Enviar arquivo</button>
       </div>} />
+    <IntelDigest consumer="biblioteca" title="Referências salvas da inteligência" canDraft={false} />
     <p className="libIntro">{team ? "Só material da marca: logo, identidade, fotos e vídeos da marca, produto, referências e documentos. Arte de post e de anúncio não entra aqui: ela é enviada no próprio post."
       : "Mande aqui o material da marca: logo, fotos de produto, ensaios, referências e documentos. Arte de post não precisa vir para cá."}</p>
 

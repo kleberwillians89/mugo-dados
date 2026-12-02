@@ -1,3 +1,4 @@
+import IntelDigest from "../components/intel/IntelDigest";
 import { Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, useEffectEvent } from "react";
 import BrandContextPanel from "../components/studio/BrandContextPanel";
@@ -310,6 +311,7 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
       <button type="button" className="ds-button is-primary" onClick={() => openNew(view === "mes" || view === "fluxo" ? (monthOf(todayKey()) === month ? todayKey() : cursor) : cursor)} disabled={Boolean(busy)}>+ Novo conteúdo</button>
       <button type="button" className="ds-button" onClick={() => openSend()} disabled={Boolean(busy) || !monthItems.some((i) => i.status !== "rejeitado")}>Enviar ao cliente</button>
     </div> : undefined} />
+    {!embedded ? <IntelDigest consumer="calendario" title="Pautas sugeridas pela inteligência" draftLabel="Mandar ao Calendário (rascunho)" canDraft={team} /> : null}
     {team && showBrandContext ? <BrandContextPanel clientId={clientId} /> : null}
     <div className="calToolbar">
       <div className="calNav">

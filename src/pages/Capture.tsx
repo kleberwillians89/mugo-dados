@@ -6,6 +6,7 @@ import FirstAccessLeads from "../components/email/FirstAccessLeads";
 import LandingPages from "../components/email/LandingPages";
 import CompanyProspecting from "../components/email/CompanyProspecting";
 import IntelInsightsPanel from "../components/intel/IntelInsightsPanel";
+import IntelDigest from "../components/intel/IntelDigest";
 import "../styles/emailMarketing.css";
 
 /** Captação é compartilhada por e-mail e WhatsApp; nenhum envio é disparado nesta página. */
@@ -24,6 +25,7 @@ export default function Capture() {
       <IntelInsightsPanel key={`intel:${getActiveClientId()}`} module="prospeccao" askTarget canGenerate={canEdit} title="Prospecção qualificada"
         description="Empresas encontradas em fontes públicas, com nota de aderência, justificativa e fonte. Salva sem duplicar o que já está nas oportunidades." />
       <LandingPages key={getActiveClientId()} clientId={getActiveClientId()} canEdit={canEdit} onUseForCampaign={setSelectedLanding} />
+      <IntelDigest key={`digest-lp:${getActiveClientId()}`} consumer="landing_pages" title="Ideias para landing pages" draftLabel="Criar briefing de landing page" canDraft={canEdit} />
       <FirstAccessLeads canEdit={canEdit} selectedLanding={selectedLanding} />
     </div>
   </Shell>;
