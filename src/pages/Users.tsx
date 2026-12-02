@@ -219,8 +219,8 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       {editing && catalog ? <form className="usersForm" onSubmit={submit}>
         {!editing.member ? <>
           <label className="ds-field">Nome<input maxLength={120} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Ana Souza" /></label>
-          <label className="ds-field">Usuário (é com ele que a pessoa entra)<input required value={editing.login} autoCapitalize="none" spellCheck={false}
-            onChange={(e) => setEditing({ ...editing, login: e.target.value.toLowerCase().replace(/\s+/g, ".") })} placeholder="ana.roove" /></label>
+          <label className="ds-field">Usuário ou e-mail (é com ele que a pessoa entra)<input required value={editing.login} autoCapitalize="none" spellCheck={false}
+            onChange={(e) => setEditing({ ...editing, login: e.target.value.toLowerCase().replace(/\s+/g, ".") })} placeholder="ana.roove ou ana@empresa.com" /></label>
           <label className="ds-field">Senha (só para conta nova; se a pessoa já tiver conta, a senha dela não muda)
             <span className="usersPasswordRow">
               <input required minLength={8} value={editing.password} onChange={(e) => setEditing({ ...editing, password: e.target.value })} />
