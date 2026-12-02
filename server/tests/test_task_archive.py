@@ -34,6 +34,31 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(out["tasks"]), 2)
         self.assertTrue(out["has_more"])
 
+    async def test_links_are_independent_of_page_and_filters_and_reconciled_before_read(self):
+        links = [{"id": str(i), "calendar_item_id": f"post-{i}", "status": "completed"} for i in range(200)]
+        last = {"id": "last", "calendar_item_id": "post-last", "status": "changes", "archive_reopened_at": None}
+        events = []
+        async def select(table, **kw):
+            if table == "studio_tasks":
+                self.assertEqual(kw["filters"]["client_id"], "eq.tenant-a")
+                self.assertEqual(kw["filters"]["visible_to_client"], "is.true")
+                self.assertIn(UID, kw["filters"]["or"])
+                self.assertNotIn("category", kw["filters"])
+                return links if kw["offset"] == 0 else [last]
+            events.append("page")
+            return [{"id": "other", "title": "Other", "status": "pending", "is_archived": False}]
+        async def reconcile(client, rows):
+            self.assertEqual(client, "tenant-a")
+            self.assertEqual(rows[-1], last)
+            events.append("reconcile")
+            return rows
+        with patch.object(archive, "sb_select", side_effect=select), patch.object(tasks, "reconcile_calendar_tasks", side_effect=reconcile), patch.object(tasks, "add_requirement_progress", AsyncMock()):
+            out = await archive.page("tenant-a", client_view=True, only_user=UID, offset=50, department="Design")
+        self.assertEqual(events, ["reconcile", "page"])
+        self.assertEqual(len(out["linked_calendar_item_ids"]), 201)
+        self.assertIn("post-last", out["linked_calendar_item_ids"])
+        self.assertEqual([t["id"] for t in out["tasks"]], ["other"])
+
     async def test_client_status_mapping_does_not_reveal_internal_stage(self):
         with patch.object(archive, "sb_select", AsyncMock(return_value=[])) as select:
             await archive.page("a", client_view=True, only_user=None, status="in_progress")

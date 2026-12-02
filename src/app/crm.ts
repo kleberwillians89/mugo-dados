@@ -161,7 +161,7 @@ export type TaskBoardFilters = { archive: boolean; offset: number; query: string
   assignee: string; status: string; start: string; end: string; content: boolean; cancelled: boolean };
 export function listTaskBoard(filters: TaskBoardFilters) {
   const params = new URLSearchParams(Object.entries(filters).map(([key, value]) => [key, String(value)]));
-  return http<Result<{ tasks: CrmTask[]; scope?: TaskScope; has_more: boolean }>>(base(`/task-board?${params}`));
+  return http<Result<{ tasks: CrmTask[]; scope?: TaskScope; has_more: boolean; linked_calendar_item_ids: string[] }>>(base(`/task-board?${params}`));
 }
 export function getTaskArchiveSettings() { return http<{ days: number }>(base("/task-archive-settings")); }
 export function saveTaskArchiveSettings(days: number) {

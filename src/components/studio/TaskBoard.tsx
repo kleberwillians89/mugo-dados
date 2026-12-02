@@ -53,6 +53,7 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
   const clientId = getActiveClientId();
   const clientName = getActiveClientName() || "empresa";
   const [tasks, setTasks] = useState<CrmTask[]>([]);
+  const [linkedCalendarIds, setLinkedCalendarIds] = useState<string[]>([]);
   const openedNotificationTask = useRef<string | null>(null);
   const requestSeq = useRef(0);
   const [archive, setArchive] = useState(false);
@@ -98,6 +99,7 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
       if (getActiveClientId() !== clientId || seq !== requestSeq.current) return;
       if (!result.available) { setUnavailable(result.reason); setTasks([]); return; }
       setUnavailable(null); setTasks(result.tasks); setHasMore(result.has_more);
+      setLinkedCalendarIds(result.linked_calendar_item_ids ?? result.tasks.flatMap((t) => t.calendar_item_id ? [t.calendar_item_id] : []));
       if (result.scope) setScope(result.scope);
       // Posts do Calendário (este mês e o próximo): sem eles o quadro de tarefas continua funcionando.
       try {
@@ -324,9 +326,9 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
   const columns = (archive ? ["completed"] : showCancelled ? [...flow, "cancelled"] : flow) as TaskStatus[];
   const current = draft?.id ? tasks.find((t) => t.id === draft.id) : undefined;
   // Post que já virou tarefa (ajuste) aparece só como tarefa; o resto entra como card de post.
-  const linked = new Set(tasks.map((t) => t.calendar_item_id).filter(Boolean) as string[]);
+  const linked = new Set([...linkedCalendarIds, ...tasks.flatMap((t) => t.calendar_item_id ? [t.calendar_item_id] : [])]);
   const q = query.trim().toLowerCase();
-  const postCards = loading || archive || statusFilter || start || end || taskView !== "all" || department || who ? [] : posts.filter((p) => !linked.has(p.id) && (!q || `${p.title} ${p.caption_draft || ""}`.toLowerCase().includes(q)));
+  const postCards = loading || error || unavailable || archive || statusFilter || start || end || taskView !== "all" || department || who ? [] : posts.filter((p) => !linked.has(p.id) && (!q || `${p.title} ${p.caption_draft || ""}`.toLowerCase().includes(q)));
   const postsIn = (status: TaskStatus) => postCards.filter((p) => {
     const column = STAGE_COLUMN[p.stage];
     return (column === "internal_review" && !submitter ? "in_progress" : column) === status;

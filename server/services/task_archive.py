@@ -19,6 +19,22 @@ async def save_settings(client_id: str, days: int) -> dict:
     return {"days": days}
 
 
+async def scoped_calendar_links(client_id: str, *, client_view: bool, only_user: Optional[str]) -> list:
+    """Canonical links in the authorized task scope, independent of board page and filters."""
+    filters = {"client_id": f"eq.{client_id}", "calendar_item_id": "not.is.null"}
+    if client_view:
+        filters["visible_to_client"] = "is.true"
+    if only_user:
+        filters["or"] = f"(assignee_user_ids.cs.{{{only_user}}},assignee_user_id.eq.{only_user},created_by.eq.{only_user})"
+    rows = []
+    while True:
+        batch = await sb_select("studio_tasks", select="id,calendar_item_id,status,archive_reopened_at",
+                                filters=filters, order="id.asc", limit=200, offset=len(rows))
+        rows.extend(batch)
+        if len(batch) < 200:
+            return rows
+
+
 async def page(client_id: str, *, client_view: bool, only_user: Optional[str],
                archive: bool = False, offset: int = 0, limit: int = 50,
                query: str = "", department: str = "", assignee: str = "", status: str = "",
@@ -61,6 +77,9 @@ async def page(client_id: str, *, client_view: bool, only_user: Optional[str],
         filters["calendar_item_id"] = "not.is.null"
     if clauses:
         filters["and"] = "(" + ",".join(clauses) + ")"
+    linked = await scoped_calendar_links(client_id, client_view=client_view, only_user=only_user)
+    # Reuse the existing idempotent synchronization before selecting a filtered page.
+    await studio_tasks.reconcile_calendar_tasks(client_id, linked)
     rows = await sb_select("studio_task_board", select=studio_tasks.MULTI_COLUMNS + ",archived_at,is_archived",
                            filters=filters, order="due_date.asc.nullslast,created_at.asc,id.asc", limit=limit + 1, offset=offset)
     tasks = [{**studio_tasks.task_view(row, client_view=client_view), "archived": row["is_archived"],
@@ -70,7 +89,8 @@ async def page(client_id: str, *, client_view: bool, only_user: Optional[str],
         if task["id"] in notes:
             task["change_note"] = notes[task["id"]]
     await studio_tasks.add_requirement_progress(client_id, tasks)
-    return {"available": True, "tasks": tasks, "has_more": len(rows) > limit, "offset": offset}
+    return {"available": True, "tasks": tasks, "has_more": len(rows) > limit, "offset": offset,
+            "linked_calendar_item_ids": sorted({str(row["calendar_item_id"]) for row in linked if row.get("calendar_item_id")})}
 
 
 async def archive(client_id: str, task_id: str, *, user_id: str, client_view: bool, only_user: Optional[str]) -> dict:

@@ -51,20 +51,22 @@ const open = async (title: string) => {
 const drawerButtons = () => [...host.querySelectorAll("[data-drawer] button")].map((b) => b.textContent);
 
 describe("Tarefas com aprovação", () => {
-  it("limpa filtros sem refazer a consulta e oferece uma única criação com o departamento escolhido", async () => {
+  it("limpa filtros no servidor e oferece uma única criação com o departamento escolhido", async () => {
     await show(<TaskBoard canManage isAgency />);
-    const department = host.querySelector('select[aria-label="Departamento"]') as HTMLSelectElement;
-    await act(async () => { department.value = "Design"; department.dispatchEvent(new Event("change", { bubbles: true })); });
+    const department = host.querySelector('input[aria-label="Departamento"]') as HTMLInputElement;
+    crm.listTaskBoard.mockResolvedValueOnce({ available: true, tasks: [], has_more: false });
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(department, "Design"); department.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(host.textContent).toContain("Nenhuma tarefa corresponde aos filtros.");
     expect([...host.querySelectorAll("button")].filter((b) => b.textContent === "+ Nova tarefa")).toHaveLength(1);
     await click("+ Nova tarefa");
     const area = [...host.querySelectorAll('[data-drawer] label')].find((label) => label.textContent?.startsWith("Departamento"));
     expect((area?.querySelector("select") as HTMLSelectElement).value).toBe("Design");
     await click("Cancelar");
-    const calls = crm.listCrmTasks.mock.calls.length;
+    const calls = crm.listTaskBoard.mock.calls.length;
     await click("Limpar filtros");
     expect(host.textContent).not.toContain("Nenhuma tarefa corresponde aos filtros.");
-    expect(crm.listCrmTasks).toHaveBeenCalledTimes(calls);
+    expect(crm.listTaskBoard.mock.calls.length).toBeGreaterThan(calls);
+    expect(crm.listTaskBoard).toHaveBeenLastCalledWith(expect.objectContaining({ department: "", offset: 0, status: "", start: "", end: "" }));
   });
   it("oferece as três ações de Social Media no detalhe da tarefa", async () => {
     crm.listCrmTasks.mockResolvedValue({ available: true, tasks: [task("in_progress", { category: "Social Media" })] });
@@ -315,6 +317,24 @@ describe("Arquivo e paginação do Kanban", () => {
     await click("Reabrir em Em produção");
     expect(crm.transitionTask).toHaveBeenLastCalledWith("t-completed", "in_progress");
   });
+  it("não duplica post vinculado a tarefa de outra página ou arquivada", async () => {
+    const post = { id: "linked-post", title: "Post vinculado", format: "reels", stage: "com_cliente", scheduled_at: "2026-12-02T15:00:00Z" };
+    const free = { ...post, id: "free-post", title: "Post independente" };
+    studio.getPipeline.mockImplementation(async (month: string) => ({ items: month.endsWith(String(new Date().getMonth() + 1).padStart(2, "0")) ? [post, free] : [] }));
+    crm.listTaskBoard.mockImplementation(async ({ offset }) => ({
+      available: true, tasks: offset ? [task("changes", { calendar_item_id: post.id, title: "Tarefa vinculada" })] :
+        Array.from({ length: 50 }, (_, i) => task("pending", { id: "t-" + i, title: "Tarefa " + i })),
+      has_more: !offset, linked_calendar_item_ids: [post.id],
+    }));
+    await show(<TaskBoard canManage isAgency />);
+    await click("Tudo + Calendário");
+    expect(host.textContent).not.toContain("Post vinculado");
+    expect(host.textContent).toContain("Post independente");
+    await click("Próxima");
+    expect(host.textContent).toContain("Tarefa vinculada");
+    expect(host.textContent).not.toContain("Post vinculado");
+  });
+
   it("arquiva concluída sem cancelar ou mudar a aprovação", async () => {
     crm.listTaskBoard.mockResolvedValue({ available: true, tasks: [task("completed")], has_more: false });
     await show(<TaskBoard canManage isAgency />);

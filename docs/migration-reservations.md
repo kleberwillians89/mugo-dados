@@ -17,7 +17,7 @@
 ## Coordenação entre Claude e Codex
 
 1. Antes do SQL, atualizar a referência da main e conferir este registro, as PRs abertas e o ledger do ambiente alvo. Registrar uma linha por arquivo com número lógico, prefixo de 14 dígitos, nome, branch ou PR, responsável, dependências e status. Um responsável integra as reservas em sequência para evitar alocações simultâneas.
-2. Desenvolver em branches paralelas. Integrar na ordem lógica e respeitar as dependências SQL. O contrato aceita apenas a ausência integral do bloco da #611 como exceção nessa faixa. Se houver lacuna em 000180–000189, atribuir o próximo número contíguo antes de integrar novas migrations, ou aprovar uma mudança explícita no contrato antes de pular a faixa.
+2. Desenvolver em branches paralelas. Integrar na ordem lógica e respeitar as dependências SQL. O contrato aceita a exceção histórica do bloco da #611 e a reserva individual da 000183, mantida fora desta entrega. Se houver lacuna em 000180–000189, atribuir o próximo número contíguo antes de integrar novas migrations, ou aprovar uma mudança explícita no contrato antes de pular a faixa.
 3. Antes do merge, testar o resultado combinado com a main e verificar separadamente a unicidade do prefixo Supabase e do número lógico para os novos arquivos. Preservar as exceções históricas e as versões publicadas. Registrar os testes de bootstrap e de atualização incremental quando houver mudanças de schema.
 4. Antes de aplicar, comparar arquivos, dependências, schema e ledger. Validar em staging e revisar o dry-run do lote exato. Versões aplicadas ficam congeladas.
 
