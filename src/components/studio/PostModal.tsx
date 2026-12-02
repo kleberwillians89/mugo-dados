@@ -475,7 +475,13 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
           {item && !dirty ? <>
             {channel === "tiktok" && item.status === "aprovado" && (!item.publish_status || item.publish_status === "publicando")
               ? <TikTokDirectPost key={item.id} itemId={item.id} processing={item.publish_status === "publicando"} scheduledAt={item.scheduled_at} /> : null}
-            {onSendForApproval && ["rascunho", "em_revisao", "rejeitado"].includes(item.status) ? <button type="button" className="ds-button is-primary" disabled={busy} onClick={onSendForApproval}>Enviar para o cliente aprovar</button> : null}
+            {item.status !== "aprovado" && item.status !== "publicado" ? <details className="postApprovalMenu">
+              <summary className="ds-button is-primary">Enviar para</summary>
+              <div className="postApprovalOptions">
+                {["rascunho", "rejeitado"].includes(item.status) ? <button type="button" className="ds-button" disabled={busy} onClick={() => void onStatus("em_revisao")}>Aprovação interna</button> : null}
+                {onSendForApproval && ["rascunho", "em_revisao", "rejeitado"].includes(item.status) ? <button type="button" className="ds-button" disabled={busy} onClick={onSendForApproval}>Aprovação final</button> : null}
+              </div>
+            </details> : null}
             {channel !== "tiktok" && onConfirmSchedule && item.status === "aprovado" && !item.schedule_confirmed_at && new Date(item.scheduled_at).getTime() > Date.now() ? <button type="button" className="ds-button is-primary" disabled={busy} onClick={() => void onConfirmSchedule(false)}>
               Agendar para {new Date(item.scheduled_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</button> : null}
             {onConfirmSchedule && autoPublish && item.status === "aprovado" && !item.schedule_confirmed_at ? <button type="button" className={`ds-button${new Date(item.scheduled_at).getTime() > Date.now() ? "" : " is-primary"}`} disabled={busy}
@@ -485,11 +491,12 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
             {item.publish_status === "simulado" ? <span className="libHint">Publicação simulada (IG_PUBLISH_ENABLED desligado).</span> : null}
             {item.publish_status === "falhou" || item.publish_status === "manual" ? <span className="studioError">{item.publish_status === "manual" ? "Publicação manual: " : "Falhou: "}{item.publish_error}</span> : null}
             {onRetryPublish && autoPublish && (item.publish_status === "falhou" || item.publish_status === "manual") ? <button type="button" className="ds-button" disabled={busy} onClick={() => void onRetryPublish()}>Tentar de novo</button> : null}
-            {item.status !== "aprovado" && item.status !== "publicado" ? <button type="button" className="ds-button" disabled={busy} onClick={() => void onStatus("aprovado")}>Aprovar</button> : null}
+            {item.status !== "aprovado" && item.status !== "publicado" ? <details className="postApprovalMenu"><summary className="ds-button">Registrar decisão</summary><div className="postApprovalOptions">
+              <button type="button" className="ds-button" disabled={busy} onClick={() => void onStatus("aprovado")}>Aprovar</button>
+              {item.status !== "rejeitado" && rejectNote === null ? <button type="button" className="ds-button" disabled={busy} onClick={() => setRejectNote(item.review_note || "")}>Pedir ajuste</button> : null}
+            </div></details> : null}
             {item.status === "aprovado" && (!item.schedule_confirmed_at || item.publish_status === "manual") ? <button type="button" className="studioLink" disabled={busy}
               onClick={() => { if (window.confirm(`Isso NÃO publica no ${channelLabel}: só marca no Mugoverso que você já publicou à mão. Continuar?`)) void onStatus("publicado"); }}>Já publiquei à mão</button> : null}
-            {item.status === "rascunho" ? <button type="button" className="ds-button" disabled={busy} onClick={() => void onStatus("em_revisao")}>Enviar p/ revisão</button> : null}
-            {item.status !== "rejeitado" && item.status !== "publicado" && rejectNote === null ? <button type="button" className="ds-button" disabled={busy} onClick={() => setRejectNote(item.review_note || "")}>Rejeitar</button> : null}
             {item.status === "aprovado" || item.status === "rejeitado" || item.status === "publicado" ? <button type="button" className="ds-button" disabled={busy} onClick={() => void onStatus("rascunho")}>Reabrir</button> : null}
             <button type="button" className="studioLink" disabled={busy} onClick={() => void onDelete()}>Excluir</button>
           </> : null}

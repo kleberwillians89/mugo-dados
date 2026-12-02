@@ -310,14 +310,14 @@ async def task_board(client_id: str, archive: bool = False, offset: int = Query(
                      limit: int = Query(50, ge=1, le=100), query: str = Query("", max_length=200),
                      department: str = Query("", max_length=60), assignee: str = Query("", max_length=80),
                      status: str = "", start: str = "", end: str = "", content: bool = False,
-                     cancelled: bool = False, authorization: Optional[str] = Header(None)):
+                     cancelled: bool = False, overdue: bool = False, authorization: Optional[str] = Header(None)):
     from services import task_archive
     cid = await require_client_read(client_id, authorization)
     scope = await _task_scope(authorization, cid)
     try:
         out = await task_archive.page(cid, client_view=scope["client_view"], only_user=scope["only_user"],
             archive=archive, offset=offset, limit=limit, query=query, department=department, assignee=assignee,
-            status=status, start=start, end=end, content=content, cancelled=cancelled)
+            status=status, start=start, end=end, content=content, cancelled=cancelled, overdue=overdue)
         return {**out, "scope": {"mine_only": bool(scope["only_user"]), "can_approve": scope["team"]}}
     except StudioError as exc:
         raise _http(exc) from None

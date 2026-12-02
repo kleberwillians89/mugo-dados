@@ -175,7 +175,7 @@ export function cancelAgentRun(runId: string) {
 const mx = (path = "") => base(`/matrix${path}`);
 export function listMatrices() { return http<{ matrices: MatrixSummary[] }>(mx()); }
 export function getMatrix(id: string) { return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(id)}`)); }
-export function createMatrix(period: { weeks?: number; start?: string; brief_id?: string; focus?: string } = {}) {
+export function createMatrix(period: { weeks?: number; start?: string; brief_id?: string; focus?: string; manual?: boolean } = {}) {
   return http<{ matrix: ContentMatrix }>(mx(), { method: "POST", body: JSON.stringify(period), timeoutMs: 180_000 });
 }
 export function completeMatrix(id: string) {

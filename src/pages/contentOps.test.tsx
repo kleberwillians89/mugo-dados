@@ -140,6 +140,21 @@ const byText = (text: string) => [...host.querySelectorAll<HTMLButtonElement>("b
 const sendSelected = () => [...host.querySelectorAll<HTMLButtonElement>(".matrixBar button")].find((b) => b.textContent?.startsWith("Enviar selecionadas"))!;
 
 describe("Social Media: Matriz de conteúdo", () => {
+  it("cria matriz em branco sem IA e escreve diretamente em célula vazia", async () => {
+    api.createMatrix.mockResolvedValue({ matrix: matrix([]) });
+    api.addOpportunity.mockResolvedValue({ opportunity: opp("manual", { title: "Ideia manual", format: "carrossel" }) });
+    await show(<Campaigns />);
+    await act(async () => { byText("Nova matriz em branco").click(); });
+    expect(api.createMatrix).toHaveBeenCalledWith({ manual: true });
+    const field = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Escrever pauta: Carrossel em Instagram, Produto"]')!;
+    expect(field).toBeTruthy();
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Ideia manual"); field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+    expect(api.addOpportunity).toHaveBeenCalledWith("m1", expect.objectContaining({ title: "Ideia manual", format: "carrossel", platform: "instagram", pillar: "Produto" }));
+    expect(host.querySelector('[aria-label="Ideia manual"]')).not.toBeNull();
+    expect(api.createOpportunityContent).not.toHaveBeenCalled();
+  });
+
   it("layout da iAgência: Canal × Pilar × Formato, com data sugerida no card", async () => {
     api.listMatrices.mockResolvedValue({ matrices: [matrix([])] });
     api.getMatrix.mockResolvedValue({ matrix: matrix([opp("a"), opp("b", { platform: "tiktok", format: "video", week: 3, pillar: "Bastidores" })]) });
@@ -183,7 +198,7 @@ describe("Social Media: Matriz de conteúdo", () => {
   it("gera diretamente com as premissas do Perfil, sem configuração intermediária", async () => {
     api.createMatrix.mockResolvedValue({ matrix: matrix([opp("a")]) });
     await show(<Campaigns />);
-    await act(async () => { byText("Gerar matriz").click(); }); await act(async () => {});
+    await act(async () => { byText("Gerar com IA").click(); }); await act(async () => {});
     expect(api.createMatrix).toHaveBeenCalledWith({});  // sem período escolhido: 4 semanas, premissas do Perfil
     expect(host.textContent).not.toContain("Semana inicial (segunda)");
     expect(host.querySelector(".matrixStats")?.textContent).toContain("2 pilares");
@@ -202,7 +217,7 @@ describe("Social Media: Matriz de conteúdo", () => {
     const start = host.querySelector<HTMLInputElement>('input[aria-label="Início do período da nova matriz"]')!;
     await act(async () => { brief.value = "b1"; brief.dispatchEvent(new Event("change", { bubbles: true }));
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(start, "2026-12-07"); start.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { byText("Gerar matriz").click(); }); await act(async () => {});
+    await act(async () => { byText("Gerar com IA").click(); }); await act(async () => {});
     expect(api.createMatrix).toHaveBeenCalledWith({ start: "2026-12-07", brief_id: "b1" });
   });
 
@@ -296,7 +311,7 @@ describe("Social Media: Matriz de conteúdo", () => {
     api.listMatrices.mockResolvedValue({ matrices: [matrix([])] });
     api.getMatrix.mockResolvedValue({ matrix: matrix([opp("a")]) });
     await show(<Campaigns canManage={false} />);
-    expect(byText("Gerar matriz")).toBeUndefined();
+    expect(byText("Gerar com IA")).toBeUndefined();
     expect(sendSelected()).toBeUndefined();
     expect(host.querySelector('.matrixCard input[type="checkbox"]')).toBeNull();
   });
@@ -305,7 +320,7 @@ describe("Social Media: Matriz de conteúdo", () => {
     studioApi.getBrandProfile.mockResolvedValue({ profile: { pillars: [], editorial_platforms: [] }, saved: true });
     await show(<Campaigns />);
     expect(host.textContent).toContain("Falta configurar pilares editoriais e plataformas");
-    expect(byText("Gerar matriz").disabled).toBe(true);
+    expect(byText("Gerar com IA").disabled).toBe(true);
   });
 
   it("edita o texto de pauta já no Calendário direto no card, sem abrir o painel", async () => {
@@ -447,10 +462,10 @@ describe("Redação (página própria, editor de texto)", () => {
 });
 
 describe("Matriz relê o Perfil da marca salvo em outra aba", () => {
-  it("destrava Gerar matriz assim que as plataformas são salvas, sem recarregar a página", async () => {
+  it("destrava Gerar com IA assim que as plataformas são salvas, sem recarregar a página", async () => {
     studioApi.getBrandProfile.mockResolvedValue({ profile: { pillars: [{ name: "Produto", weight: 60, description: "" }], editorial_platforms: [] }, saved: true });
     await show(<Campaigns />);
-    const generate = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Gerar matriz")!;
+    const generate = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Gerar com IA")!;
     expect(host.textContent).toContain("Falta configurar plataformas");
     expect(generate().disabled).toBe(true);
     await act(async () => {

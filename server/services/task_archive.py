@@ -1,5 +1,7 @@
 """Paginação do Kanban sobre as tarefas existentes; arquivo calculado no banco."""
 from typing import Optional
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from .ig_supabase import sb_select, sb_update, sb_rpc
 from .studio_calendar import StudioError
 from . import studio_tasks
@@ -38,7 +40,7 @@ async def scoped_calendar_links(client_id: str, *, client_view: bool, only_user:
 async def page(client_id: str, *, client_view: bool, only_user: Optional[str],
                archive: bool = False, offset: int = 0, limit: int = 50,
                query: str = "", department: str = "", assignee: str = "", status: str = "",
-               start: str = "", end: str = "", content: bool = False, cancelled: bool = False) -> dict:
+               start: str = "", end: str = "", content: bool = False, cancelled: bool = False, overdue: bool = False) -> dict:
     filters = {"client_id": f"eq.{client_id}", "is_archived": f"is.{str(archive).lower()}"}
     clauses = []
     if client_view:
@@ -54,6 +56,10 @@ async def page(client_id: str, *, client_view: bool, only_user: Optional[str],
             filters["status"] = "eq.__hidden__"
     elif not cancelled and not archive:
         filters["status"] = "neq.cancelled"
+    if overdue:
+        # Same open statuses and São Paulo date as the dashboard; apply before pagination.
+        clauses.append(f"status.in.({','.join(studio_tasks.OPEN_STATUSES)})")
+        clauses.append(f"due_date.lt.{datetime.now(ZoneInfo('America/Sao_Paulo')).date().isoformat()}")
     if department:
         filters["category"] = f"eq.{department}"
     if assignee == "-":

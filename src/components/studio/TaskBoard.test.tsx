@@ -51,6 +51,18 @@ const open = async (title: string) => {
 const drawerButtons = () => [...host.querySelectorAll("[data-drawer] button")].map((b) => b.textContent);
 
 describe("Tarefas com aprovação", () => {
+  it("abre atrasadas direto da URL e atualiza o quadro após decisão externa", async () => {
+    window.history.replaceState({}, "", "/tarefas?atrasadas=1");
+    try {
+      await show(<TaskBoard canManage isAgency />);
+      expect(crm.listTaskBoard).toHaveBeenLastCalledWith(expect.objectContaining({ overdue: true, offset: 0 }));
+      crm.listTaskBoard.mockResolvedValueOnce({ available: true, tasks: [task("client_review", { id: "next", title: "Aprovada" })], has_more: false });
+      await act(async () => { window.dispatchEvent(new CustomEvent("mugo:tasks-changed")); });
+      expect(host.textContent).toContain("Aprovada");
+      expect(host.textContent).not.toContain("Post internal_review");
+    } finally { window.history.replaceState({}, "", "/"); }
+  });
+
   it("limpa filtros no servidor e oferece uma única criação com o departamento escolhido", async () => {
     await show(<TaskBoard canManage isAgency />);
     const department = host.querySelector('input[aria-label="Departamento"]') as HTMLInputElement;

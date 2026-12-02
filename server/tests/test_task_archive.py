@@ -59,6 +59,16 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("post-last", out["linked_calendar_item_ids"])
         self.assertEqual([t["id"] for t in out["tasks"]], ["other"])
 
+    async def test_overdue_uses_dashboard_open_statuses_before_pagination(self):
+        with patch.object(archive, "sb_select", AsyncMock(return_value=[])) as select:
+            await archive.page("tenant-a", client_view=True, only_user=UID, offset=50, overdue=True)
+        kw = select.await_args.kwargs
+        self.assertEqual(kw["offset"], 50)
+        self.assertEqual(kw["filters"]["visible_to_client"], "is.true")
+        self.assertIn("status.in.(" + ",".join(tasks.OPEN_STATUSES) + ")", kw["filters"]["and"])
+        self.assertIn("due_date.lt." + archive.datetime.now(archive.ZoneInfo("America/Sao_Paulo")).date().isoformat(), kw["filters"]["and"])
+        self.assertIn(UID, kw["filters"]["and"])
+
     async def test_client_status_mapping_does_not_reveal_internal_stage(self):
         with patch.object(archive, "sb_select", AsyncMock(return_value=[])) as select:
             await archive.page("a", client_view=True, only_user=None, status="in_progress")

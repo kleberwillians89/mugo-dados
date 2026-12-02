@@ -53,7 +53,7 @@ describe("Calendário: Direcionamento Criativo", () => {
     expect(host.querySelector("details[aria-label='Direcionamento Criativo']")).toBeNull();
     expect(host.textContent).not.toContain("Gerar briefing com IA");
     expect(host.textContent).not.toContain("Refazer com IA");
-    expect(btn("Enviar para o cliente aprovar")).toBeTruthy();
+    expect(btn("Aprovação final")).toBeTruthy();
     expect(btn("Aprovar")).toBeTruthy();
   });
 

@@ -18,7 +18,6 @@ import ImportCalendar from "../components/studio/ImportCalendar";
 import PostModal from "../components/studio/PostModal";
 import MeetingsStrip from "../components/studio/MeetingsStrip";
 import ApprovalDelivery from "../components/studio/ApprovalDelivery";
-import Approval from "./Approval";
 import { DayView, MonthView, WeekView } from "../components/studio/CalendarViews";
 import { addDays, draftFrom, fromKey, pieceFrom, piecePatch, mondayOf, todayKey, type PostDraft, type ViewMode } from "../app/studioCalendar";
 import { getPlan as getMediaPlan, type BoostPost } from "../app/media";
@@ -42,8 +41,8 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
   const clientName = getActiveClientName() || "marca";
   const handle = "@" + clientName.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
   const isMobile = typeof window !== "undefined" && Boolean(window.matchMedia?.("(max-width: 640px)").matches);
-  // /aprovacao (endereço antigo) abre direto o Fluxo de aprovação.
-  const [view, setView] = useState<ViewMode>(() => (typeof window !== "undefined" && window.location.pathname.startsWith("/aprovacao") ? "fluxo" : isMobile ? "semana" : "mes"));
+  // O endereço legado também abre o calendário; as decisões ficam na área de aprovação existente.
+  const [view, setView] = useState<ViewMode>(() => (isMobile ? "semana" : "mes"));
   // No celular abre na 1ª semana cheia do próximo mês (a semana do dia 1º costuma ser quase toda do mês anterior).
   const [cursor, setCursor] = useState(() => {
     const requested = new URLSearchParams(window.location.search).get("data") || "";
@@ -320,7 +319,7 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
         <h2 className="calRange">{rangeLabel.charAt(0).toUpperCase() + rangeLabel.slice(1)}</h2>
       </div>
       <div className="studioTabs" role="tablist" aria-label="Visão">
-        {(["mes", "semana", "dia", "fluxo"] as const).map((v) => <button key={v} role="tab" aria-selected={view === v} className={view === v ? "is-active" : ""} onClick={() => setView(v)}>{v === "mes" ? "Mês" : v === "semana" ? "Semana" : v === "dia" ? "Dia" : "Fluxo de aprovação"}</button>)}
+        {(["mes", "semana", "dia"] as const).map((v) => <button key={v} role="tab" aria-selected={view === v} className={view === v ? "is-active" : ""} onClick={() => setView(v)}>{v === "mes" ? "Mês" : v === "semana" ? "Semana" : "Dia"}</button>)}
       </div>
     </div>
     {view !== "fluxo" ? <div className="studioTabs calStatus" role="tablist" aria-label="Filtrar por status">
@@ -348,8 +347,6 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
     {view === "semana" ? <WeekView weekStart={mondayOf(cursor)} {...common} onPickDay={(d) => { setCursor(d); setView("dia"); }} /> : null}
     <MeetingsStrip month={month} clientId={clientId} />
     {view === "dia" ? <DayView day={cursor} {...common} /> : null}
-    {view === "fluxo" ? <Approval embedded month={month} tabs={["funil"]} canManage={canManage} isAgency={isAgency}
-      onOpenItem={(id) => { const it = items.find((i) => i.id === id); if (it) openItem(it); }} onChanged={() => void load()} /> : null}
 
 
     {modal ? <PostModal key={modal.item ? `${modal.item.id}:${modal.item.updated_at || ""}:${modal.item.status}` : "new"} item={modal.item} initial={modal.draft} handle={handle} pillars={(profile?.pillars || []).map((p) => p.name)}

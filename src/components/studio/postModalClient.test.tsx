@@ -45,7 +45,7 @@ describe("PostModal da equipe: aprovação e agendamento", () => {
     onStatus={noop} onDelete={noop} onSendForApproval={() => undefined} onConfirmSchedule={noop} />);
 
   it("pauta em revisão oferece enviar para o cliente aprovar", () => {
-    expect(team("em_revisao")).toContain("Enviar para o cliente aprovar");
+    expect(team("em_revisao")).toContain("Aprovação final");
   });
 
   it("aprovado oferece agendar na data sugerida e, depois, mostra agendado", () => {
@@ -53,7 +53,7 @@ describe("PostModal da equipe: aprovação e agendamento", () => {
     expect(team("aprovado", { scheduled_at: future })).toContain("Agendar para");
     expect(team("aprovado", { scheduled_at: future })).toContain("Publicar agora");
     expect(team("aprovado", { scheduled_at: future })).toContain("ainda não vai para o Instagram");
-    expect(team("aprovado", { scheduled_at: future })).not.toContain("Enviar para o cliente aprovar");
+    expect(team("aprovado", { scheduled_at: future })).not.toContain("Aprovação final");
     expect(team("aprovado", { scheduled_at: "2020-01-01T12:00:00Z" })).not.toContain("Agendar para");
     expect(team("aprovado", { scheduled_at: "2020-01-01T12:00:00Z" })).toContain("Publicar agora");
     expect(team("aprovado", { scheduled_at: future, schedule_confirmed_at: "2026-11-04T12:00:00Z" })).toContain("✓ Agendado para");

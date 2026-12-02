@@ -2060,3 +2060,30 @@
 .taskToolbar label,.taskWorkstreamNav label{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
 .taskWorkstreamNav label{margin-left:auto}
 @media(max-width:680px){.taskWorkstreamNav label{grid-column:1/-1;margin-left:0}.taskToolbar label{min-width:0}.taskToolbar input[type=date],.taskToolbar input[list]{width:100%}}
+
+/* Homologação: matriz editorial em grade, com ações contextuais sem cartões pesados. */
+.matrixAdvanced { margin: 8px 0; }
+.matrixAdvanced > summary, .matrixApproval > summary { cursor:pointer; font-size:13px; color:var(--text-muted); padding:8px 0; }
+.matrixAdvanced .matrixBriefSetup { margin-top:8px; }
+.matrixPanel .tacticalGrid { min-width:960px; table-layout:fixed; }
+.matrixPanel .tacticalGrid .tacticalChannel { padding:12px 8px; vertical-align:middle; }
+.matrixPanel .tacticalGrid .tacticalPillar { overflow-wrap:anywhere; vertical-align:middle; }
+.matrixPanel .tacticalGrid td { padding:7px; vertical-align:top; }
+.matrixPanel .tacticalGrid .matrixCard { border:0; border-radius:0; box-shadow:none; padding:4px; background:transparent; gap:3px; }
+.matrixPanel .tacticalGrid .matrixCard + .matrixCard { border-top:1px solid var(--border-subtle); margin-top:6px; padding-top:8px; }
+.matrixPanel .matrixCellEditor { width:100%; box-sizing:border-box; min-height:64px; resize:vertical; line-height:1.45; border:1px solid transparent; background:transparent; padding:6px; }
+.matrixPanel .matrixCellEditor:focus { border-color:#b79830; outline:1px solid #b79830; background:var(--surface,#fff); }
+.matrixPanel .matrixCard header, .matrixPanel .matrixCard footer, .matrixPanel .matrixCreate { font-size:11px; }
+.matrixPanel .tacticalCellActions { opacity:.55; }
+.matrixPanel .matrixCard:hover .tacticalCellActions, .matrixPanel .matrixCard:focus-within .tacticalCellActions { opacity:1; }
+.matrixPanel .matrixCellAdd { min-height:24px; font-size:16px; border-color:transparent; opacity:.65; }
+.matrixAddRow { display:flex; justify-content:flex-end; padding-top:12px; }
+.postApprovalMenu { position:relative; }
+.postApprovalMenu > summary { list-style:none; cursor:pointer; }
+.postApprovalMenu > summary::-webkit-details-marker { display:none; }
+.postApprovalMenu > summary::after { content:" ▾"; }
+.postApprovalOptions { display:grid; gap:5px; position:absolute; bottom:calc(100% + 5px); left:0; z-index:10; min-width:170px; background:var(--surface,#fff); border:1px solid var(--border-subtle,#ddd); border-radius:8px; padding:8px; box-shadow:0 4px 12px #0002; }
+
+.matrixPeriodSettings { position:relative; }
+.matrixPeriodSettings > summary { cursor:pointer; font-size:13px; padding:8px 12px; border:1px solid var(--border-subtle,#ddd); border-radius:8px; }
+.matrixPeriodOptions { position:absolute; right:0; top:calc(100% + 4px); z-index:12; display:grid; gap:8px; min-width:210px; background:var(--surface,#fff); border:1px solid var(--border-subtle,#ddd); padding:12px; border-radius:8px; box-shadow:0 4px 12px #0002; }

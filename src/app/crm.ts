@@ -52,7 +52,7 @@ type Result<T> = ({ available: true } & T) | CrmUnavailable;
 const base = (path: string) => clientClientPath(`/crm${path}`);
 
 export const TASKS_CHANGED_EVENT = "mugo:tasks-changed";
-function taskChanged<T>(result: T): T {
+export function taskChanged<T>(result: T): T {
   window.dispatchEvent(new CustomEvent(TASKS_CHANGED_EVENT));
   return result;
 }
@@ -158,7 +158,7 @@ export function taskHistory(id: string) {
 }
 
 export type TaskBoardFilters = { archive: boolean; offset: number; query: string; department: string;
-  assignee: string; status: string; start: string; end: string; content: boolean; cancelled: boolean };
+  assignee: string; status: string; start: string; end: string; content: boolean; cancelled: boolean; overdue?: boolean };
 export function listTaskBoard(filters: TaskBoardFilters) {
   const params = new URLSearchParams(Object.entries(filters).map(([key, value]) => [key, String(value)]));
   return http<Result<{ tasks: CrmTask[]; scope?: TaskScope; has_more: boolean; linked_calendar_item_ids: string[] }>>(base(`/task-board?${params}`));
