@@ -122,6 +122,7 @@ describe("Acessos — criar", () => {
     await render();
     await click(button("Criar acesso"));
     await type("client-access-form", "Nome", "Nova Pessoa");
+    await type("client-access-form", "Tipo de usuário", "real");
     await type("client-access-form", "E-mail", "nova@empresa.com.br");
     await type("client-access-form", "Senha inicial", "fixture-senha-nao-real-1");
     await type("client-access-form", "Confirmar senha", "fixture-senha-nao-real-1");
@@ -130,7 +131,7 @@ describe("Acessos — criar", () => {
     expect(api.createClientAccess).toHaveBeenCalledWith({
       name: "Nova Pessoa", email: "nova@empresa.com.br",
       password: "fixture-senha-nao-real-1", password_confirmation: "fixture-senha-nao-real-1",
-      role: "client_admin",
+      role: "client_admin", account_kind: "real",
     });
     expect(container.textContent).toContain("Acesso criado");
     // Recarrega a lista depois de criar.
@@ -149,6 +150,7 @@ describe("Acessos — criar", () => {
   it("a senha sai do formulário depois de criar", async () => {
     await render();
     await click(button("Criar acesso"));
+    await type("client-access-form", "Tipo de usuário", "real");
     await type("client-access-form", "E-mail", "nova@empresa.com.br");
     await type("client-access-form", "Senha inicial", "fixture-senha-nao-real-1");
     await type("client-access-form", "Confirmar senha", "fixture-senha-nao-real-1");
@@ -174,6 +176,7 @@ describe("Acessos — criar", () => {
     api.createClientAccess.mockRejectedValue(new Error("Este e-mail já tem acesso a esta empresa."));
     await render();
     await click(button("Criar acesso"));
+    await type("client-access-form", "Tipo de usuário", "real");
     await type("client-access-form", "E-mail", "pessoa@empresa.com.br");
     await type("client-access-form", "Senha inicial", "fixture-senha-nao-real-1");
     await type("client-access-form", "Confirmar senha", "fixture-senha-nao-real-1");

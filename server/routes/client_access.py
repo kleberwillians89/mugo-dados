@@ -61,6 +61,8 @@ async def access_create(
     authorization: str | None = Header(default=None),
 ):
     cid, actor = await _manage_context(client_id, x_client_id, authorization)
+    if payload.get("account_kind") != "real":
+        raise HTTPException(403, "Cadastro de usuários fictícios indisponível até comprovação do isolamento do ambiente.")
     try:
         return await create_client_access(
             client_id=cid,

@@ -778,6 +778,7 @@ export async function listClientAccess(
 }
 
 export async function createClientAccess(input: {
+  account_kind: "real" | "demo";
   name: string;
   email: string;
   password: string;

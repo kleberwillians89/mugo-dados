@@ -62,6 +62,8 @@ describe("Usuários: vincular conta existente (briefing integrado, PR 1)", () =>
     await show(<Users canManage isTeam />);
     await act(async () => { button("+ Novo usuário")!.click(); });
     const form = host.querySelector("form")!;
+    const kind = form.querySelector("select")!;
+    await act(async () => { kind.value = "real"; kind.dispatchEvent(new Event("change", { bubbles: true })); });
     const [, login] = form.querySelectorAll("input");
     await type(login as HTMLInputElement, "ana@ruah.com");
     await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await act(async () => {});
@@ -74,6 +76,8 @@ describe("Usuários: vincular conta existente (briefing integrado, PR 1)", () =>
     await show(<Users canManage isTeam />);
     await act(async () => { button("+ Novo usuário")!.click(); });
     const form = host.querySelector("form")!;
+    const kind = form.querySelector("select")!;
+    await act(async () => { kind.value = "real"; kind.dispatchEvent(new Event("change", { bubbles: true })); });
     const [, login] = form.querySelectorAll("input");
     await type(login as HTMLInputElement, "teste");
     await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });

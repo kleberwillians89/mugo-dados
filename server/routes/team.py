@@ -6,7 +6,7 @@ Leitura da lista: ``team.view``; mudanças: ``team.edit`` — os dois checados p
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
@@ -53,6 +53,7 @@ class Permissions(Strict):
 
 
 class NewMember(Permissions):
+    account_kind: Literal["real", "demo"]
     name: str = Field(default="", max_length=120)
     login: str = Field(min_length=3, max_length=200)
     # Só usada se a conta for NOVA; conta que já existe é vinculada sem tocar na senha.
@@ -122,6 +123,8 @@ async def team_create(body: NewMember, client_id: Optional[str] = Query(default=
                       x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
                       authorization: Optional[str] = Header(default=None)):
     cid, actor = await _manager(client_id or x_client_id, authorization)
+    if body.account_kind != "real":
+        raise HTTPException(403, "Cadastro de usuários fictícios indisponível até comprovação do isolamento do ambiente.")
     try:
         return await team_admin.create_member(client_id=cid, actor=actor, name=body.name, login=body.login,
                                               password=body.password, preset=body.preset, view_all=body.view_all,

@@ -18,7 +18,7 @@ function message(cause: unknown, fallback: string) {
   return cause instanceof Error && cause.message ? cause.message : fallback;
 }
 
-type Editing = { member: TeamMember | null; name: string; login: string; password: string } & PermissionInput;
+type Editing = { member: TeamMember | null; name: string; login: string; password: string; accountKind: "real" | "demo" | "" } & PermissionInput;
 
 /**
  * Usuários da empresa ativa (modelo "Equipe e acessos" do CRM Ruah): quem entra e o que cada pessoa pode
@@ -62,13 +62,13 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   function openNew() {
     const preset = presetOf("visualizacao");
     setSecret(null);
-    setEditing({ member: null, name: "", login: "", password: generatePassword(), preset: "visualizacao",
+    setEditing({ member: null, name: "", login: "", password: generatePassword(), accountKind: "", preset: "visualizacao",
       view_all: preset?.view_all ?? true, access_total: false, codes: preset?.codes ?? [] });
   }
 
   function openEdit(member: TeamMember) {
     setSecret(null);
-    setEditing({ member, name: member.name || "", login: member.login, password: "", preset: member.preset,
+    setEditing({ member, name: member.name || "", login: member.login, password: "", accountKind: "real", preset: member.preset,
       view_all: member.view_all, access_total: member.access_total, codes: member.codes });
   }
 
@@ -107,10 +107,12 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     if (!login.includes("@") && !USERNAME_RE.test(login)) {
       setError("Usuário: 3 a 32 caracteres, só letras minúsculas, números, ponto, hífen ou _."); return;
     }
+    if (!editing.accountKind) { setError("Informe se a conta é de uma pessoa real ou fictícia."); return; }
     const password = editing.password;
+    const accountKind = editing.accountKind;
     const results: Awaited<ReturnType<typeof createTeamMember>>[] = [];
     const ok = await run("save", async () => {
-      results.push(await createTeamMember({ ...input, name: editing.name.trim(), login, password }));
+      results.push(await createTeamMember({ ...input, name: editing.name.trim(), login, password, account_kind: accountKind }));
     }, "Não foi possível criar o usuário.");
     const created = results[0];
     if (!ok || !created) {
@@ -218,6 +220,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       description="Escolha um perfil pronto e ajuste tela por tela. Alterar exige ver." onClose={() => { if (!busy) setEditing(null); }}>
       {editing && catalog ? <form className="usersForm" onSubmit={submit}>
         {!editing.member ? <>
+          <label className="ds-field">Tipo de usuário<select required value={editing.accountKind} onChange={(e) => setEditing({ ...editing, accountKind: e.target.value as Editing["accountKind"] })}><option value="">Selecione</option><option value="real">Pessoa real</option><option value="demo">Usuário fictício (indisponível)</option></select></label>
           <label className="ds-field">Nome<input maxLength={120} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Ana Souza" /></label>
           <label className="ds-field">Usuário (é com ele que a pessoa entra)<input required value={editing.login} autoCapitalize="none" spellCheck={false}
             onChange={(e) => setEditing({ ...editing, login: e.target.value.toLowerCase().replace(/\s+/g, ".") })} placeholder="ana.roove" /></label>

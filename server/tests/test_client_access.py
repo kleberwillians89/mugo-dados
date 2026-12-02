@@ -133,6 +133,20 @@ class AccessHarness(unittest.IsolatedAsyncioTestCase):
         return lambda: client_access.create_client_access(**payload)
 
 
+class ProvisioningRouteSafetyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_demo_and_missing_classification_cannot_provision(self):
+        from routes import client_access as routes
+        from fastapi import HTTPException
+        for payload in ({"account_kind": "demo"}, {}):
+            with self.subTest(payload=payload), \
+                 patch.object(routes, "_manage_context", AsyncMock(return_value=("demo", "admin"))), \
+                 patch.object(routes, "create_client_access", AsyncMock()) as create:
+                with self.assertRaises(HTTPException) as raised:
+                    await routes.access_create(payload, client_id="demo", x_client_id=None, authorization="Bearer token")
+                self.assertEqual(raised.exception.status_code, 403)
+                create.assert_not_awaited()
+
+
 class CreateAccessTests(AccessHarness):
     async def test_creates_account_and_membership_in_the_company(self):
         result, error = await self.run_action(self.create())

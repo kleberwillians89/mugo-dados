@@ -151,7 +151,7 @@ class GrantRuleTests(unittest.IsolatedAsyncioTestCase):
         from routes.team import NewMember, PasswordInput
 
         password = " fictitious password "
-        self.assertEqual(NewMember(login="user@example.com", preset="visualizacao", password=password).password, password)
+        self.assertEqual(NewMember(login="user@example.com", preset="visualizacao", password=password, account_kind="real").password, password)
         self.assertEqual(PasswordInput(password=password).password, password)
 
     def test_username_becomes_internal_login(self):
@@ -159,6 +159,21 @@ class GrantRuleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(team_admin.display_login("joao.vendas@acesso.mugo.ag", None), "joao.vendas")
         with self.assertRaises(AccessError):
             team_admin.login_email("a b")
+
+    async def test_demo_creation_rejected_before_provisioning(self):
+        from routes import team as team_routes
+        from fastapi import HTTPException
+        actor = {"user_id": "admin", "team": True, "access_total": True, "codes": set()}
+        from pydantic import ValidationError
+        with self.assertRaises(ValidationError):
+            team_routes.NewMember(login="demo", preset="visualizacao")
+        body = team_routes.NewMember(login="demo", preset="visualizacao", account_kind="demo")
+        with patch.object(team_routes, "_manager", AsyncMock(return_value=("demo", actor))), \
+             patch.object(team_routes.team_admin, "create_member", AsyncMock()) as create:
+            with self.assertRaises(HTTPException) as raised:
+                await team_routes.team_create(body, client_id="demo", authorization="Bearer token")
+        self.assertEqual(raised.exception.status_code, 403)
+        create.assert_not_awaited()
 
     async def test_cannot_grant_what_actor_lacks(self):
         with self.assertRaises(AccessError) as raised:
