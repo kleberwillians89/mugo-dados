@@ -211,14 +211,14 @@ async def _run(query: IntelQuery, key: str, deadline_seconds: float,
 async def _tenant_ai(query: IntelQuery, tried: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """Última reserva: a IA da própria empresa busca (só chave própria; custo na conta dela)."""
     from ..ai_runtime import AiRuntimeError, resolve
-    from .tenant_ai import TenantSearchUnavailable, search_items, supports
+    from .tenant_ai import TenantSearchUnavailable, provider_label, search_items, supports
     try:
         runtime = await resolve(query.client_id)
     except (AiRuntimeError, Exception):  # noqa: BLE001 — IA desligada/sem chave: só não usa a reserva
         return None
     if runtime.mode != "byok" or not supports(runtime):
         return None
-    name = "claude_empresa" if runtime.provider == "anthropic" else "openai_empresa"
+    name = provider_label(runtime)
     try:
         items = await search_items(runtime, query=query.query, need=query.need, feature=query.feature,
                                    max_results=query.max_results)

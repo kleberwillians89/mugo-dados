@@ -51,20 +51,20 @@ async def research(client_id: str, question: str, *, feature: str, timeout: floa
         runtime = await resolve(client_id, requested_model=research_model())
     except AiRuntimeError:
         return ""
-    if runtime.provider == "anthropic":
-        # Claude da empresa (chave própria) com a ferramenta de busca da Anthropic; custo na conta da empresa.
+    if runtime.provider in ("anthropic", "google"):
+        # Claude/Gemini da empresa (chave própria) com a busca do próprio provedor; custo na conta da empresa.
         from .external_intel.tenant_ai import TenantSearchUnavailable, research_text
         try:
             text = (await research_text(runtime, question.strip(), instructions=INSTRUCTIONS, feature=feature,
                                         max_tokens=max_output_tokens, timeout=timeout))[:MAX_CHARS]
         except TenantSearchUnavailable as exc:
-            print(f"[web_research] feature={feature} provider=anthropic status={exc}")
+            print(f"[web_research] feature={feature} provider={runtime.provider} status={exc}")
             return ""
         if text:
             _CACHE[key] = (time.monotonic(), text)
         return text
     if runtime.provider != "openai":
-        return ""  # Gemini ainda sem busca aqui; não usar outra credencial nem fallback.
+        return ""  # provedor sem busca: não usar outra credencial nem fallback.
     payload = {"model": runtime.model, "instructions": INSTRUCTIONS, "input": question.strip()[:2000],
                "tools": [{"type": "web_search", "search_context_size": depth if depth in ("low", "medium", "high") else "low",
                           "user_location": {"type": "approximate", "country": "BR"}}],

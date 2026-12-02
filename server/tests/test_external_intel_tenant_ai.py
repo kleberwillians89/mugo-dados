@@ -84,6 +84,36 @@ class CallTests(unittest.IsolatedAsyncioTestCase):
         web_research._CACHE.clear()
 
 
+GEMINI_BODY = {
+    "candidates": [{"content": {"parts": [{"text": "Mercado de skinwear cresce."}]}, "finishReason": "STOP",
+                    "groundingMetadata": {
+                        "groundingChunks": [
+                            {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AAA", "title": "moda.com"}},
+                            {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/BBB", "title": "quebrado.com"}}],
+                        "groundingSupports": [{"segment": {"text": "skinwear cresce"}, "groundingChunkIndices": [0]}]}}],
+    "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 20},
+}
+
+
+class GeminiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_grounding_redirects_resolved_to_original(self):
+        def handler(request):
+            if request.url.host == "generativelanguage.googleapis.com":
+                assert request.headers["x-goog-api-key"] == "g-key"
+                assert json.loads(request.content)["tools"] == [{"google_search": {}}]
+                return httpx.Response(200, json=GEMINI_BODY)
+            if request.url.path.endswith("/AAA"):
+                return httpx.Response(302, headers={"location": "https://moda.com/skinwear"})
+            return httpx.Response(404)
+        runtime = ai_runtime.AiRuntime("x", "byok", "google", "gemini-2.5-flash", "g-key")
+        with patch("services.ai_usage.track"):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+                items = await tenant_ai.search_items(runtime, query="skinwear", need="market", feature="f", client=http)
+        self.assertEqual([i["url"] for i in items], ["https://moda.com/skinwear"])  # quebrado é descartado
+        self.assertEqual(items[0]["provider"], "gemini_empresa")
+        self.assertEqual(items[0]["snippet"], "skinwear cresce")
+
+
 class Failing(Provider):
     name = "brave"
     needs = frozenset({NEED_NEWS})
