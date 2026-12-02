@@ -72,6 +72,77 @@ class TenantAiRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["encrypted_api_key"], "cipher")
         self.assertNotIn("sk-client-secret", str(result))
 
+    async def test_revocation_removes_secret_without_platform_fallback(self):
+        row = {"mode": "byok", "model": "gpt-4.1-mini", "encrypted_api_key": "old-cipher"}
+        async def update(table, *, filters, patch, returning):
+            self.assertEqual(filters, {"client_id": "eq.tenant-a"})
+            row.update(patch)
+        with patch.object(ai_runtime, "_row", AsyncMock(return_value=row)), \
+             patch.object(ai_runtime, "sb_update", AsyncMock(side_effect=update)), \
+             patch.dict(os.environ, {"OPENAI_API_KEY": "must-not-be-used"}):
+            result = await ai_runtime.revoke_credential(client_id="tenant-a", user_id="admin-a")
+            self.assertEqual(result["mode"], "byok")
+            self.assertFalse(result["has_credential"])
+            self.assertNotIn("old-cipher", str(result))
+            with self.assertRaises(ai_runtime.AiRuntimeError) as raised:
+                await ai_runtime.resolve("tenant-a")
+        self.assertEqual(raised.exception.code, "AI_BYOK_CREDENTIAL_MISSING")
+        self.assertEqual(row["updated_by"], "admin-a")
+
+    def test_runtime_representation_never_contains_credential(self):
+        runtime = ai_runtime.AiRuntime("a", "byok", "openai", "gpt-4.1-mini", "secret-fixture")
+        self.assertNotIn("secret-fixture", repr(runtime))
+
+    async def test_missing_production_storage_config_cannot_fall_back(self):
+        with patch.dict(os.environ, {"APP_ENV": "production", "SUPABASE_URL": "", "OPENAI_API_KEY": "global"}):
+            with self.assertRaises(ai_runtime.AiRuntimeError) as raised:
+                await ai_runtime._row("tenant-a")
+        self.assertEqual(raised.exception.status_code, 503)
+
+    async def test_remaining_text_engines_use_byok_and_reasoning_model_parameters(self):
+        import httpx
+        from services import ai_summary, intelligence
+        runtime = ai_runtime.AiRuntime("tenant-a", "byok", "openai", "gpt-5-mini", "fixture-key")
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.post.return_value = httpx.Response(200, json={"output_text": '{"ok": true}'})
+        with patch.object(ai_runtime, "resolve", AsyncMock(return_value=runtime)), \
+             patch("services.brand_brain.brand_block", AsyncMock(return_value="")), \
+             patch("services.ai_usage.track_response"), \
+             patch.object(httpx, "AsyncClient", return_value=client):
+            await ai_summary._call_openai_json("fixture", "tenant-a")
+            payload = client.post.await_args.kwargs
+            self.assertEqual(payload["headers"]["Authorization"], "Bearer fixture-key")
+            self.assertNotIn("temperature", payload["json"])
+            self.assertEqual(payload["json"]["model"], "gpt-5-mini")
+            await intelligence._call_provider(client_id="tenant-a", payload={},
+                schema={"name": "fixture", "schema": {"type": "object"}}, instructions="fixture")
+            payload = client.post.await_args.kwargs
+            self.assertEqual(payload["headers"]["Authorization"], "Bearer fixture-key")
+            self.assertNotIn("temperature", payload["json"])
+            self.assertLessEqual(payload["json"]["max_output_tokens"], 4096)
+
+    def test_provider_permission_and_model_errors_are_distinct(self):
+        from services.studio_llm import provider_error_code
+        self.assertEqual(provider_error_code("http_403:insufficient_permissions"), "AI_PROVIDER_PERMISSION")
+        self.assertEqual(provider_error_code("http_404:model_not_found"), "AI_MODEL_UNAVAILABLE")
+        self.assertEqual(provider_error_code("http_429:insufficient_quota"), "AI_PROVIDER_QUOTA")
+
+    async def test_key_validation_classifies_errors_without_echoing_provider_body(self):
+        import httpx
+        for status, code in [(401, "AI_PROVIDER_AUTH"), (403, "AI_PROVIDER_PERMISSION"),
+                             (404, "AI_MODEL_UNAVAILABLE"), (429, "AI_PROVIDER_RATE")]:
+            with self.subTest(status=status):
+                client = AsyncMock()
+                client.__aenter__.return_value = client
+                client.get.return_value = httpx.Response(status, json={"error": {"message": "fixture-secret"}})
+                with patch.object(httpx, "AsyncClient", return_value=client):
+                    with self.assertRaises(ai_runtime.AiRuntimeError) as raised:
+                        await ai_runtime.validate_openai_key("fixture-secret", "gpt-4.1-mini")
+                self.assertEqual(raised.exception.code, code)
+                self.assertNotIn("fixture-secret", str(raised.exception))
+                client.post.assert_not_awaited()
+
     def test_limits_and_model_allowlist(self):
         self.assertEqual(ai_runtime.bounded_output_tokens("chat", 9000, "gpt-4.1-mini"), 4096)
         with self.assertRaises(ai_runtime.AiRuntimeError):

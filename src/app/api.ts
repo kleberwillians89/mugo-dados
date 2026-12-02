@@ -143,7 +143,7 @@ export async function getApiVersion(): Promise<ApiVersion> {
 export type AiSettings = {
   client_id: string;
   mode: "platform_managed" | "byok";
-  provider: "openai";
+  provider: "openai" | "anthropic" | "google";
   model: string;
   credential_status: "platform" | "missing" | "valid" | "invalid" | "unchecked";
   has_credential: boolean;
@@ -151,7 +151,7 @@ export type AiSettings = {
   validated_at?: string | null;
 };
 
-export type AiModelOption = { provider: "openai"; model: string; max_output_tokens: number };
+export type AiModelOption = { provider: AiSettings["provider"]; model: string; max_output_tokens: number };
 
 function aiSettingsPath(suffix = ""): string {
   return `/api/clients/${encodeURIComponent(getActiveClientId())}/ai-settings${suffix}`;
@@ -161,7 +161,7 @@ export function getAiSettings(): Promise<{ settings: AiSettings; models: AiModel
   return http(aiSettingsPath());
 }
 
-export function saveAiSettings(input: { mode: AiSettings["mode"]; model: string; api_key?: string }): Promise<{ settings: AiSettings }> {
+export function saveAiSettings(input: { mode: AiSettings["mode"]; provider?: AiSettings["provider"]; model: string; api_key?: string }): Promise<{ settings: AiSettings }> {
   return http(aiSettingsPath(), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
 }
 

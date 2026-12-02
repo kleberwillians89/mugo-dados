@@ -93,6 +93,15 @@ async def _call_openai_json(prompt: str, client_id: str) -> Dict[str, Any]:
         },
     }
 
+    from .studio_llm import _accepts_temperature
+    if not _accepts_temperature(model):
+        payload.pop("temperature", None)
+
+    if runtime.provider != "openai":
+        from .ai_providers import structured_json
+        return await structured_json(runtime, instructions=payload["instructions"], prompt=prompt,
+                                     schema=AI_SCHEMA["schema"], feature="ai_summary", operation="summary")
+
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",

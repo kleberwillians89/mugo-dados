@@ -39,6 +39,27 @@ class AiSettingsAuthorizationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.status_code, 403)
         save.assert_not_awaited()
 
+    async def test_validation_error_never_echoes_invalid_key(self):
+        import httpx
+        from fastapi import FastAPI
+        app = FastAPI()
+        app.include_router(ai_settings.router)
+        secret = "sensitive-fixture-" * 40
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.put("/api/clients/tenant-a/ai-settings", json={
+                "mode": "byok", "model": "gpt-4.1-mini", "api_key": secret,
+            })
+        self.assertEqual(response.status_code, 422)
+        self.assertNotIn(secret, response.text)
+        self.assertNotIn("sensitive-fixture", response.text)
+
+    async def test_denied_revoke_never_touches_credentials(self):
+        with patch.object(ai_settings, "require_client_role", AsyncMock(side_effect=HTTPException(403))), \
+             patch.object(ai_settings, "revoke_credential", AsyncMock()) as revoke:
+            with self.assertRaises(HTTPException):
+                await ai_settings.delete_credential("tenant-b", authorization="Bearer admin-a")
+        revoke.assert_not_awaited()
+
     async def test_authorized_update_uses_guarded_tenant_and_authenticated_author(self):
         guard = AsyncMock(return_value="tenant-a")
         user = AsyncMock(return_value="user-a")
@@ -48,7 +69,7 @@ class AiSettingsAuthorizationTests(unittest.IsolatedAsyncioTestCase):
              patch.object(ai_settings, "save_settings", save):
             result = await ai_settings.put_settings("tenant-a", body, authorization="Bearer tenant-admin")
         save.assert_awaited_once_with(client_id="tenant-a", user_id="user-a", mode="byok",
-                                      model="gpt-4.1-mini", api_key="sk-client-secret-value")
+                                      model="gpt-4.1-mini", api_key="sk-client-secret-value", provider="openai")
         self.assertNotIn("api_key", result["settings"])
 
 
