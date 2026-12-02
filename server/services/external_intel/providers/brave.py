@@ -19,6 +19,14 @@ def freshness(days: Optional[int]) -> Optional[str]:
     return "pd" if days <= 1 else "pw" if days <= 7 else "pm" if days <= 31 else "py"
 
 
+def search_lang(lang: str, country: str) -> str:
+    """A Brave não aceita "pt" (422): português precisa ser "pt-br" ou "pt-pt"."""
+    lang = (lang or "").lower()
+    if lang == "pt":
+        return "pt-pt" if (country or "").upper() == "PT" else "pt-br"
+    return lang or "pt-br"
+
+
 def monthly_remaining(headers: httpx.Headers) -> Optional[int]:
     """``X-RateLimit-Remaining: 1, 1999`` → 1999 (segunda janela = mês)."""
     raw = headers.get("x-ratelimit-remaining") or ""
@@ -55,7 +63,8 @@ class BraveProvider(Provider):
     async def fetch(self, query: IntelQuery, client: httpx.AsyncClient) -> FetchResult:
         news = query.need == NEED_NEWS
         params: Dict[str, Any] = {"q": query.query, "count": min(20, max(1, query.max_results)),
-                                  "country": query.country, "search_lang": query.lang, "safesearch": "moderate"}
+                                  "country": query.country, "search_lang": search_lang(query.lang, query.country),
+                                  "safesearch": "moderate"}
         fresh = freshness(query.freshness_days)
         if fresh:
             params["freshness"] = fresh

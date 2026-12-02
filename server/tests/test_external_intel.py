@@ -112,6 +112,10 @@ class ParserTests(unittest.TestCase):
                             news=False, need="market")
         self.assertIsNone(items[0]["published_at"])
         self.assertEqual(brave.monthly_remaining(httpx.Headers({"X-RateLimit-Remaining": "1, 1999"})), 1999)
+        # A Brave responde 422 para "pt": português vai como pt-br.
+        self.assertEqual(brave.search_lang("pt", "BR"), "pt-br")
+        self.assertEqual(brave.search_lang("pt", "PT"), "pt-pt")
+        self.assertEqual(brave.search_lang("en", "US"), "en")
 
     def test_tavily_and_firecrawl(self):
         t = tavily.parse_search({"results": [{"title": "T", "url": "https://t.com", "content": "c",

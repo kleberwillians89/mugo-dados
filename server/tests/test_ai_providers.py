@@ -1,6 +1,7 @@
 """Contratos HTTP dos provedores: somente MockTransport, sem chamadas externas."""
 import os
 import sys
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -228,3 +229,63 @@ class ProviderErrorDetailTests(unittest.TestCase):
         self.assertIn("max_tokens: 40000 > 32000", detail)
         self.assertNotIn("sk-ant", detail)
         self.assertEqual(provider_error_detail(httpx.Response(400, text="not json")), "-")
+
+
+class ClaudeForcedToolFallbackTests(unittest.IsolatedAsyncioTestCase):
+    SCHEMA = {"type": "object", "additionalProperties": False, "required": ["answer"],
+              "properties": {"answer": {"type": "string"}}}
+
+    def setUp(self):
+        from services import ai_providers
+        ai_providers._AUTO_TOOL_MODELS.clear()
+
+    async def _run(self, responses):
+        from services import ai_providers
+        sent = []
+
+        def handler(request):
+            sent.append(json.loads(request.content))
+            return responses.pop(0)
+        transport = httpx.MockTransport(handler)
+        real = httpx.AsyncClient
+        runtime = ai_runtime.AiRuntime("roove", "byok", "anthropic", "claude-sonnet-5-5", "sk-ant-x")
+        with patch.object(ai_providers.httpx, "AsyncClient", lambda **kw: real(transport=transport)), \
+             patch.object(ai_providers, "track"):
+            result = await ai_providers.structured_json(runtime, instructions="sys", prompt="p", schema=self.SCHEMA,
+                                                        feature="mugo_ia")
+        return result, sent
+
+    async def test_retries_with_auto_when_model_rejects_forced_tool(self):
+        refused = httpx.Response(400, json={"type": "error", "error": {"type": "invalid_request_error",
+                                 "message": 'tool_choice: type "tool" and "any" are not supported for this model.'}})
+        ok = httpx.Response(200, json={"stop_reason": "tool_use", "usage": {"input_tokens": 5, "output_tokens": 3},
+                                       "content": [{"type": "tool_use", "name": "submit_result", "input": {"answer": "oi"}}]})
+        result, sent = await self._run([refused, ok])
+        self.assertEqual(result, {"answer": "oi"})
+        self.assertEqual(sent[0]["tool_choice"]["type"], "tool")
+        self.assertEqual(sent[1]["tool_choice"]["type"], "auto")
+        self.assertIn("submit_result", sent[1]["system"])
+        # Próxima chamada já vai direto em "auto" (sem a recusa de novo).
+        ok2 = httpx.Response(200, json={"stop_reason": "tool_use", "usage": {},
+                                        "content": [{"type": "tool_use", "name": "submit_result", "input": {"answer": "b"}}]})
+        _, sent2 = await self._run([ok2])
+        self.assertEqual(len(sent2), 1)
+        self.assertEqual(sent2[0]["tool_choice"]["type"], "auto")
+
+    async def test_auto_text_json_accepted_only_if_valid(self):
+        from services import ai_providers
+        ai_providers._AUTO_TOOL_MODELS.add("claude-sonnet-5-5")
+        text = httpx.Response(200, json={"stop_reason": "end_turn", "usage": {},
+                                         "content": [{"type": "text", "text": '```json\n{"answer": "texto"}\n```'}]})
+        result, _ = await self._run([text])
+        self.assertEqual(result, {"answer": "texto"})
+        bad = httpx.Response(200, json={"stop_reason": "end_turn", "usage": {},
+                                        "content": [{"type": "text", "text": "não sei"}]})
+        with self.assertRaises(ai_runtime.AiRuntimeError) as ctx:
+            await self._run([bad])
+        self.assertEqual(ctx.exception.code, "AI_INVALID_OUTPUT")
+
+    async def test_other_400_is_not_retried(self):
+        bad = httpx.Response(400, json={"type": "error", "error": {"type": "invalid_request_error", "message": "prompt is too long"}})
+        with self.assertRaises(ai_runtime.AiRuntimeError):
+            await self._run([bad])
