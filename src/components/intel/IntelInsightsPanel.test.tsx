@@ -84,6 +84,19 @@ describe("IntelInsightsPanel", () => {
     expect(host.querySelector(".intelRecSources a")?.textContent).toContain("[1]");
   });
 
+  it("mostra o preço literal, a data de coleta e a página original no Benchmarking", async () => {
+    const saved = insight();
+    saved.module = "benchmarking";
+    saved.sources[0].facts = [{ kind: "preco", text: "R$ 89,90" }];
+    api.getInsights.mockResolvedValue({ items: [saved] });
+    const host = await mount({ module: "benchmarking" });
+    expect(api.getInsights).toHaveBeenCalledWith("benchmarking");
+    expect(api.generateInsights).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("R$ 89,90");
+    expect(host.textContent).toContain("Coletado em 02/12/2026");
+    expect([...host.querySelectorAll("a")].find((a) => a.textContent?.includes("Ver página original"))?.href).toBe("https://news.com/alo");
+  });
+
   it("limite esgotado mostra a mensagem do servidor", async () => {
     api.getInsights.mockResolvedValue({ items: [] });
     api.generateInsights.mockRejectedValue(new Error("O limite gratuito desta ação no período acabou."));

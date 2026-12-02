@@ -13,6 +13,7 @@ type Props = {
 
 const day = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }) : "");
 const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
+const FACT_LABEL: Record<string, string> = { preco: "Preço", promocao: "Promoção", frete: "Frete", lancamento: "Lançamento" };
 const DONE_LABEL: Record<string, string> = { briefing: "Virou briefing", calendario: "Está no Calendário", prospeccao: "Salva em oportunidades" };
 
 /**
@@ -94,6 +95,13 @@ export default function IntelInsightsPanel({ module, title, description, canGene
         {canGenerate ? (rec.draft ? <span className="studioOk">{DONE_LABEL[rec.draft.kind] || "Rascunho criado"}</span>
           : <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => void draft(i, rec)}>{busy === `d:${i}` ? "Criando…" : DRAFT_LABEL[module]}</button>) : null}
       </article>)}</div>
+      {module === "benchmarking" ? insight.sources.filter((source) => source.facts?.length).map((source) =>
+        <article className="intelRec" key={source.n}>
+          <h4>{source.title}</h4>
+          <ul>{source.facts?.map((fact) => <li key={fact.kind}><b>{FACT_LABEL[fact.kind] || fact.kind}</b> {fact.text}</li>)}</ul>
+          <p><a href={source.url} target="_blank" rel="noreferrer noopener">[{source.n}] Ver página original</a>
+            {source.collected_at ? <> · Coletado em {new Date(source.collected_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</> : null}</p>
+        </article>) : null}
       {insight.sources.length ? <details className="intelSources"><summary>Fontes pesquisadas ({insight.sources.length})</summary><ol>
         {insight.sources.map((s) => <li key={s.n} value={s.n}><a href={s.url} target="_blank" rel="noreferrer noopener">{s.title}</a>
           <small className="libHint"> · {[s.source_name, s.author, s.published_at ? `publicada ${day(s.published_at)}` : "sem data", s.collected_at ? `coletada ${day(s.collected_at)}` : ""].filter(Boolean).join(" · ")}</small></li>)}

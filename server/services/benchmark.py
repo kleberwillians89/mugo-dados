@@ -200,3 +200,92 @@ async def register_competitor(client_id: str, fields: Dict[str, Any]) -> tuple[s
     if not saved:
         raise RuntimeError("COMPETITOR_SAVE_FAILED")
     return "criado", saved
+
+
+async def public_page_evidence(client_id: str) -> List[Dict[str, Any]]:
+    """Até três páginas públicas por concorrente ativo com site cadastrado."""
+    import re
+    from urllib.parse import urljoin, urlsplit, urlunsplit
+
+    from .benchmark_auto import TABLE as COMPETITORS
+    from .benchmark_prices import PRODUCTS, page_facts, public_robots
+    from .external_intel import engine
+    from .external_intel.safety import canonical_url, clean_text, safe_https_url
+    from .studio_calendar import StudioError
+
+    try:
+        competitors = await sb_select(COMPETITORS, select="id,name,website",
+                                      filters={"client_id": f"eq.{client_id}", "active": "eq.true"}, order="id.asc")
+    except Exception as exc:  # tabela de Benchmarking ainda indisponível
+        raise StudioError("INTEL_UNAVAILABLE") from exc
+    try:
+        products = await sb_select(PRODUCTS, select="competitor_id,url",
+                                   filters={"client_id": f"eq.{client_id}", "active": "eq.true"}, order="created_at.desc")
+    except Exception:
+        products = []
+    product_urls = {}
+    for product in products:
+        product_urls.setdefault(product.get("competitor_id"), []).append(product.get("url"))
+
+    async def collect(competitor: Dict[str, Any]) -> List[Dict[str, Any]]:
+        website = safe_https_url(competitor.get("website"))
+        if website is None:
+            return []
+        host = (urlsplit(website).hostname or "").removeprefix("www.")
+        origin = urlsplit(website)
+        home = urlunsplit(("https", origin.netloc, "/", "", ""))
+        policy = await public_robots(home)
+        if policy is None:
+            return []
+
+        def allowed(raw: Any) -> Optional[str]:
+            if not isinstance(raw, str):
+                return None
+            url = safe_https_url(urljoin(home, raw))
+            if not url:
+                return None
+            parts = urlsplit(url)
+            path = parts.path or "/"
+            if (parts.hostname or "").removeprefix("www.") != host:
+                return None
+            if re.search(r"/(?:account|login|checkout|cart|admin|minha-conta|carrinho)(?:/|$)", path, re.I):
+                return None
+            public_url = urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+            return public_url if policy.can_fetch("MugoversoBenchmark", public_url) else None
+
+        async def read(url: str) -> Optional[Dict[str, Any]]:
+            result = await engine.read_page(url, client_id=client_id, feature="modulo_benchmarking", transient=True)
+            for item in result.get("items") or []:
+                final = safe_https_url(item.get("url"))
+                if final and allowed(final) and canonical_url(final) == canonical_url(url) and item.get("content"):
+                    return {**item, "url": final}
+            return None
+
+        homepage = await read(home) if allowed(home) else None
+        links = re.findall(r"\]\(([^\s)]+)\)", (homepage or {}).get("content") or "")
+        product = next((url for link in [*product_urls.get(competitor["id"], []), *links]
+                        if (url := allowed(link)) and (link in product_urls.get(competitor["id"], []) or
+                            re.search(r"/(?:products?|produtos?)/[^/]+", urlsplit(url).path, re.I))), None)
+        promo = next((url for link in links if (url := allowed(link)) and
+                      re.search(r"/(?:promoc(?:ao|oes)|sale|ofertas?|descontos?|outlet)(?:/|$)", urlsplit(url).path, re.I)), None)
+        pages = [homepage] if homepage else []
+        for url in dict.fromkeys([product, promo]):
+            if url and canonical_url(url) != canonical_url(home) and (page := await read(url)):
+                pages.append(page)
+        name = clean_text(competitor.get("name"), 100) or host
+        out = []
+        for page in pages:
+            facts = page_facts(page["content"])
+            if facts and page.get("collected_at"):
+                out.append({"title": f"{name} · {clean_text(page.get('title'), 100) or 'Site oficial'}",
+                            "source_name": name, "url": page["url"], "provider": page.get("provider"),
+                            "collected_at": page["collected_at"], "facts": facts,
+                            "snippet": " | ".join(f"{fact['kind']}: {fact['text']}" for fact in facts)})
+        return out
+
+    # Limita execuções simultâneas, mantendo o limite de páginas por concorrente.
+    out = []
+    for start in range(0, len(competitors), PARALLEL):
+        batches = await asyncio.gather(*(collect(c) for c in competitors[start:start + PARALLEL]))
+        out.extend(item for batch in batches for item in batch)
+    return out
