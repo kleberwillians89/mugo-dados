@@ -401,6 +401,8 @@ async def fetch_shop(shop_domain: str, access_token: str) -> Dict[str, Any]:
         except Exception as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
             print(f"[shopify_oauth] stage=shop_fetch shop={shop} status={status if status is not None else 'network_error'}")
+            if status == 403:
+                return await _fetch_shop_graphql(client, shop, access_token)
             raise from_httpx_error(
                 "shopify",
                 exc,
@@ -408,6 +410,36 @@ async def fetch_shop(shop_domain: str, access_token: str) -> Dict[str, Any]:
             ) from exc
     print(f"[shopify_oauth] stage=shop_fetch shop={shop} status={response.status_code}")
     return response.json().get("shop") or {}
+
+
+async def _fetch_shop_graphql(client: httpx.AsyncClient, shop: str, access_token: str) -> Dict[str, Any]:
+    try:
+        response = await client.post(
+            shopify_admin_url(shop, "graphql.json"),
+            headers={"X-Shopify-Access-Token": access_token},
+            json={"query": "{ shop { id name currencyCode ianaTimezone } }"},
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        print(f"[shopify_oauth] stage=shop_fetch_graphql shop={shop} status={status or 'network_error'}")
+        raise from_httpx_error("shopify", exc, operation="consultar a loja via GraphQL") from exc
+
+    try:
+        payload = response.json()
+        data = (payload.get("data") or {}).get("shop")
+        shop_id = str(data.get("id") or "").rsplit("/", 1)[-1] if isinstance(data, dict) else ""
+    except (ValueError, AttributeError):
+        shop_id = ""
+    if not shop_id:
+        print(f"[shopify_oauth] stage=shop_fetch_graphql shop={shop} status=invalid_response")
+        raise IntegrationError(
+            "A Shopify não retornou os dados da loja via GraphQL.",
+            status_code=502, code="SHOPIFY_SHOP_LOOKUP_FAILED", provider="shopify",
+        )
+    print(f"[shopify_oauth] stage=shop_fetch_graphql shop={shop} status=ok")
+    return {"id": shop_id, "name": data.get("name"), "currency": data.get("currencyCode"),
+            "iana_timezone": data.get("ianaTimezone")}
 
 
 async def register_webhooks(shop_domain: str, access_token: str) -> Dict[str, Any]:
