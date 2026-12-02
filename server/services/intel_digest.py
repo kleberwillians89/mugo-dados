@@ -129,5 +129,7 @@ async def to_draft(client_id: str, consumer: str, *, origin: str, item_id: str, 
     request = (f"[{channel}] {rec.get('company') or rec.get('title')}\n{rec.get('description') or ''}\n"
                f"Por quê: {rec.get('why') or ''}\nAção sugerida: {rec.get('action') or ''}\n"
                f"Rascunho para {channel}: nada é enviado, disparado ou publicado sem aprovação da equipe.")
-    brief = await create_brief(client_id, request=request, links=links, user_id=user_id, author=author, team=True)
+    from .intel_modules import brief_from
+    brief = await create_brief(client_id, request=request, links=links, user_id=user_id, author=author, team=True,
+                               prebuilt=brief_from(rec, consumer, channel))
     return {"kind": "briefing", "id": brief.get("id"), "already": False}

@@ -28,9 +28,13 @@ ERRORS = {
 }
 
 
-def _http(exc: StudioError) -> HTTPException:
-    status, detail = ERRORS.get(exc.code, (502, "Não foi possível gerar as recomendações agora. Tente de novo."))
+def _http(exc: StudioError, fallback: str = "Não foi possível gerar as recomendações agora. Tente de novo.") -> HTTPException:
+    status, detail = ERRORS.get(exc.code, (502, fallback))
+    print(f"[intel_modules] error code={exc.code}")
     return HTTPException(status_code=status, detail=detail)
+
+
+DRAFT_FAIL = "Não foi possível criar o rascunho agora. Tente de novo."
 
 
 class GenerateInput(BaseModel):
@@ -72,7 +76,7 @@ async def recommendation_to_draft(client_id: str, insight_id: UUID, index: int, 
     try:
         return await intel_modules.to_draft(cid, str(insight_id), index, user_id=uid, author="Equipe Mugô")
     except StudioError as exc:
-        raise _http(exc) from None
+        raise _http(exc, DRAFT_FAIL) from None
 
 
 class DraftInput(BaseModel):
@@ -100,4 +104,4 @@ async def digest_to_draft(client_id: str, consumer: str, body: DraftInput, autho
         return await intel_digest.to_draft(cid, consumer, origin=body.origin, item_id=str(body.item_id), index=body.index,
                                            user_id=uid, author="Equipe Mugô")
     except StudioError as exc:
-        raise _http(exc) from None
+        raise _http(exc, DRAFT_FAIL) from None

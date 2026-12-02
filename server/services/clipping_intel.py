@@ -204,8 +204,11 @@ async def to_brief(client_id: str, clipping_id: str, *, user_id: str, author: st
         parts.append(f"Por que importa: {clip['justification']}")
     if clip.get("recommended_action"):
         parts.append(f"Ação sugerida: {clip['recommended_action']}")
+    from .intel_modules import brief_from
+    rec = {"title": f"Pauta: {clip['title']}"[:120], "description": clip.get("summary") or clip["title"],
+           "why": clip.get("justification"), "action": clip.get("recommended_action")}
     brief = await create_brief(client_id, request="\n".join(parts), links=[clip["url"]], user_id=user_id,
-                               author=author, team=True)
+                               author=author, team=True, prebuilt=brief_from(rec, "clipping", "Clipping"))
     brief_id = brief.get("id")
     if brief_id:
         await sb_update(CLIPPINGS, filters={"client_id": f"eq.{client_id}", "id": f"eq.{clipping_id}"},

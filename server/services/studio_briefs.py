@@ -220,10 +220,13 @@ async def get_brief(client_id: str, brief_id: str, *, team: bool) -> Dict[str, A
     return {**rows[0], "progress": progress} if team else client_view(rows[0], progress)
 
 
-async def create_brief(client_id: str, *, request: str, links: List[str], user_id: str, author: str, team: bool) -> Dict[str, Any]:
+async def create_brief(client_id: str, *, request: str, links: List[str], user_id: str, author: str, team: bool,
+                       prebuilt: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """``prebuilt``: briefing já escrito (ex.: recomendação da inteligência de mercado, que a IA já redigiu).
+    Entra direto, sem nova chamada à IA: rápido e sem custo, e a equipe edita na tela Briefing."""
     _forget(client_id)  # o pacote da IA relê na próxima geração
     clean_links = [u.strip()[:500] for u in links if isinstance(u, str) and u.strip().startswith("https://")][:10]
-    brief = await _brief_or_manual(client_id, request, clean_links)
+    brief = clean_brief(prebuilt) if prebuilt else await _brief_or_manual(client_id, request, clean_links)
     row = await sb_insert(TABLE, {"client_id": client_id, "request": request.strip()[:4000], "links": clean_links, "brief": brief,
                                   "status": "pronto" if team else "aguardando_equipe", "created_by": user_id,
                                   "created_by_name": (author or "")[:120] or None, "created_side": "mugo" if team else "cliente",
