@@ -10,7 +10,8 @@
 | 000182 | 20270201001000 | Permissões de tarefas | #639 (extraída da #630) | client_member_permissions | Integrada localmente; aplicação pendente |
 | 000183 | 20270201001100 | Último administrador | #630 | client_memberships | Reservada; fora desta entrega |
 | 000184 | 20270201001200 | BYOK Anthropic e Google | #642 | client_ai_settings (000122) | Integrada localmente; aplicação pendente |
-| 000185–000189 | A atribuir por arquivo | LinkedIn e Pinterest | A atribuir | Declarar na reserva individual | Faixa preferencial |
+| 000185 | 20270201001300 | Arquivo do Kanban | #643 | 000178 | Integrada localmente; aplicação pendente |
+| 000186–000189 | A atribuir por arquivo | LinkedIn e Pinterest | A atribuir | Declarar na reserva individual | Faixa preferencial |
 | 000190 em diante | A atribuir por arquivo | Próximas funcionalidades | A atribuir | Declarar na reserva individual | Faixa planejada |
 
 ## Coordenação entre Claude e Codex

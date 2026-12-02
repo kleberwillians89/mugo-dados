@@ -31,7 +31,7 @@ const fixture: CentralView = {
     upcoming: [{ id: "post-1", title: "Editorial de verão", format: "reels", scheduled_at: "2026-11-20T15:00:00Z", stage: "aprovado", pillar: "Marca" }],
   },
   media: null, social: { start: "2026-11-01", end: "2026-11-15", reach: 1000, interactions: 80, new_followers: 12, days: 15, previous: null }, clipping: null,
-  tasks: { available: true, open: 4, late: 0, next: [{ title: "Revisar campanha", due_date: "2026-11-18", status: "doing" }] },
+  tasks: { available: true, open: 4, progress: 2, approval: 2, late: 0, next: [{ title: "Revisar campanha", due_date: "2026-11-18", status: "doing" }] },
   approval_history: { months: [{ month: "2026-11", approved: 2, internal_changes: 1, client_changes: 0 }], definition: "Eventos registrados." },
   campaigns: [], alerts: [{ level: "atencao", module: "tasks", text: "Uma tarefa precisa de revisão." }],
 };
@@ -57,7 +57,7 @@ describe("Dashboard gerencial", () => {
   });
 
   it("distingue zero de dado indisponível e usa apenas estados reais", () => {
-    expect(buildDashboardSummary(fixture)).toEqual({ inProgress: 4, waitingApproval: 3, overdue: 0, completed: null, onTime: null });
+    expect(buildDashboardSummary(fixture)).toEqual({ inProgress: 2, waitingApproval: 2, overdue: 0, completed: null, onTime: null });
     expect(buildDashboardSummary({ ...fixture, tasks: { available: false }, calendar: null })).toEqual({ inProgress: null, waitingApproval: null, overdue: null, completed: null, onTime: null });
   });
 

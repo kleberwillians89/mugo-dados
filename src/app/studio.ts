@@ -413,7 +413,7 @@ export type CentralView = {
     previous: { start: string; end: string; reach: number | null; interactions: number | null; new_followers: number | null; days: number } | null } | null;
   clipping: { week: { current: Record<string, number>; previous: Record<string, number>; marca_variacao: number };
     latest: { id: string; title: string; source: string | null; url: string; kind: string; sentiment: string | null }[] } | null;
-  tasks: { available: boolean; reason?: string; open?: number; late?: number; stalled?: number; rework?: number;
+  tasks: { available: boolean; reason?: string; open?: number; progress?: number; approval?: number; late?: number; stalled?: number; rework?: number;
     next?: { title: string; due_date: string | null; status: string }[];
     workload?: { departments: { name: string; tasks: number }[]; people: { name: string; tasks: number; late: number; rework: number }[] } } | null;
   approval_history: { months: { month: string; approved: number; internal_changes: number; client_changes: number }[]; definition: string } | null;

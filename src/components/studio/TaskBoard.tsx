@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../../app/activeClient";
-import { CRM_UNAVAILABLE_TEXT, TASK_EVENT, TASK_PRIORITY, TASK_STATUS, cancelTask, createTask, dueInfo, listAssignees, listCrmTasks, taskApproval, taskHistory, transitionTask, updateTask, type CrmTask, type CrmUnavailable, type Person, type TaskScope, type TaskAction, type TaskEvent, type TaskInput, type TaskStatus } from "../../app/crm";
+import { CRM_UNAVAILABLE_TEXT, TASK_EVENT, TASK_PRIORITY, TASK_STATUS, cancelTask, createTask, dueInfo, listAssignees, listTaskBoard, getTaskArchiveSettings, saveTaskArchiveSettings, archiveTask, taskApproval, taskHistory, transitionTask, updateTask, type CrmTask, type CrmUnavailable, type Person, type TaskScope, type TaskAction, type TaskEvent, type TaskInput, type TaskStatus } from "../../app/crm";
 import Drawer from "../Drawer";
 import TaskProduced from "./TaskProduced";
 import SocialTaskActions from "./SocialTaskActions";
@@ -9,7 +9,7 @@ import { STUDIO_FORMATS, decideCalendarItem, getPipeline, listContacts, localPar
 import PostReview from "./PostReview";
 import AssigneePicker from "./AssigneePicker";
 import { OPEN, displayName, handleFromName, monthKey, sortTasks } from "./taskBoard.helpers";
-import { OPEN_TASK_EVENT } from "../shell/workKanban.helpers";
+import { OPEN_TASK_EVENT, kanbanCache } from "../shell/workKanban.helpers";
 import "../../styles/studio.css";  // o quadro também aparece no Início, fora das telas do Studio
 
 const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
@@ -54,6 +54,14 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
   const clientName = getActiveClientName() || "empresa";
   const [tasks, setTasks] = useState<CrmTask[]>([]);
   const openedNotificationTask = useRef<string | null>(null);
+  const requestSeq = useRef(0);
+  const [archive, setArchive] = useState(false);
+  const [archiveDays, setArchiveDays] = useState<number | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
   const [who, setWho] = useState<string>("");
   const [department, setDepartment] = useState("");
@@ -82,29 +90,31 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
   const submitter = approver || scope.mine_only;
 
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current;
     setLoading(true); setError(null);
     try {
-      const calls: Promise<Awaited<ReturnType<typeof listCrmTasks>>>[] = [listCrmTasks(), listCrmTasks("completed")];
-      if (showCancelled) calls.push(listCrmTasks("cancelled"));
-      const results = await Promise.all(calls);
-      if (getActiveClientId() !== clientId) return;
-      const down = results.find((r) => !r.available);
-      if (down && !down.available) { setUnavailable(down.reason); setTasks([]); return; }
-      const byId = new Map<string, CrmTask>();
-      for (const r of results) if (r.available) for (const t of r.tasks || []) byId.set(t.id, t);
-      setUnavailable(null); setTasks([...byId.values()]);
-      const first = results.find((r) => r.available && "scope" in r) as { scope?: TaskScope } | undefined;
-      if (first?.scope) setScope(first.scope);
+      const result = await listTaskBoard({ archive, offset, query, department, assignee: who,
+        status: statusFilter, start, end, content: taskView === "content", cancelled: showCancelled });
+      if (getActiveClientId() !== clientId || seq !== requestSeq.current) return;
+      if (!result.available) { setUnavailable(result.reason); setTasks([]); return; }
+      setUnavailable(null); setTasks(result.tasks); setHasMore(result.has_more);
+      if (result.scope) setScope(result.scope);
       // Posts do Calendário (este mês e o próximo): sem eles o quadro de tarefas continua funcionando.
       try {
-        const months = await Promise.all([getPipeline(monthKey(0)), getPipeline(monthKey(1))]);
-        if (getActiveClientId() === clientId) setPosts(months.flatMap((m) => m.items || []));
-      } catch { setPosts([]); }
-    } catch (cause) { setError(message(cause, "Não foi possível carregar as tarefas.")); }
-    finally { setLoading(false); }
-  }, [clientId, showCancelled]);
-  useEffect(() => { void load(); }, [load]);
+        const months = taskView === "all" && !archive ? await Promise.all([getPipeline(monthKey(0)), getPipeline(monthKey(1))]) : [];
+        if (getActiveClientId() === clientId && seq === requestSeq.current) setPosts(months.flatMap((m) => m.items || []));
+      } catch { if (seq === requestSeq.current) setPosts([]); }
+    } catch (cause) { if (seq === requestSeq.current && getActiveClientId() === clientId) { setTasks([]); setError(message(cause, "Não foi possível carregar as tarefas.")); } }
+    finally { if (seq === requestSeq.current) setLoading(false); }
+  }, [clientId, showCancelled, archive, offset, query, department, who, statusFilter, start, end, taskView]);
+  useEffect(() => { void load(); return () => { requestSeq.current += 1; }; }, [load]);
   useEffect(() => { onRefreshRef?.(() => void load()); }, [load, onRefreshRef]);
+  useEffect(() => {
+    let alive = true;
+    getTaskArchiveSettings().then((out) => { if (alive) setArchiveDays(out.days); })
+      .catch(() => { if (alive) setArchiveDays(null); });
+    return () => { alive = false; };
+  }, [clientId]);
   // Integrantes da empresa para escolher o responsável (sem a lista, volta ao nome digitado).
   useEffect(() => {
     let alive = true;
@@ -117,18 +127,39 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
     for (const t of tasks) for (const person of (t.assignees?.length ? t.assignees : t.assignee ? [t.assignee] : [])) {
       if (person.name) map.set(person.name, person.color || "#9aa3ad");
     }
+    if (who && who !== "-") map.set(who, "#9aa3ad");
+    for (const person of team || []) if (person.name) map.set(person.name, "#9aa3ad");
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [tasks]);
+  }, [tasks, team, who]);
 
   const departments = useMemo(() => [...new Set([...DEPARTMENTS, ...tasks.map((t) => t.category).filter((v): v is string => Boolean(v))])].sort((a, b) => a.localeCompare(b)), [tasks]);
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return tasks.filter((t) => (!who || (who === "-" ? !(t.assignees?.length || t.assignee) :
-      (t.assignees?.length ? t.assignees : t.assignee ? [t.assignee] : []).some((a) => a.name === who)))
-      && (!department || t.category === department)
-      && (taskView !== "content" || Boolean(t.calendar_item_id))
-      && (!q || `${t.title} ${t.notes || ""} ${t.category || ""}`.toLowerCase().includes(q)));
-  }, [tasks, who, department, taskView, query]);
+  // Busca e filtros são aplicados no banco antes do limite/página.
+  const visible = loading ? [] : tasks;
+
+  async function archiveCurrent(task: CrmTask) {
+    setBusy(true); setError(null);
+    try {
+      await archiveTask(task.id); kanbanCache.clear(); setDraft(null);
+      setNotice("Tarefa arquivada. Histórico e entregáveis preservados."); await load();
+    } catch (cause) { setError(message(cause, "Não foi possível arquivar.")); }
+    finally { setBusy(false); }
+  }
+
+  async function reopenArchived(task: CrmTask) {
+    setBusy(true); setError(null);
+    try {
+      await transitionTask(task.id, "in_progress"); kanbanCache.clear(); setDraft(null);
+      setNotice("Tarefa reaberta em Em produção."); await load();
+    } catch (cause) { setError(message(cause, "Não foi possível reabrir.")); }
+    finally { setBusy(false); }
+  }
+
+  async function configureArchive(days: number) {
+    setBusy(true); setError(null);
+    try { const out = await saveTaskArchiveSettings(days); setArchiveDays(out.days); await load(); }
+    catch (cause) { setError(message(cause, "Não foi possível salvar a configuração.")); }
+    finally { setBusy(false); }
+  }
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -170,7 +201,7 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
   async function move(task: CrmTask, status: TaskStatus) {
     setError(null);
     setTasks((current) => current.map((t) => (t.id === task.id ? { ...t, status } : t)));
-    try { await transitionTask(task.id, status as "pending" | "in_progress" | "completed" | "cancelled"); }
+    try { await transitionTask(task.id, status as "pending" | "in_progress" | "completed" | "cancelled"); kanbanCache.clear(); }
     catch (cause) { setError(message(cause, "Não foi possível mudar a etapa.")); await load(); }
   }
 
@@ -290,12 +321,12 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
 
   const flow: TaskStatus[] = submitter ? ["pending", "in_progress", "changes", "internal_review", "client_review", "completed"]
     : ["pending", "in_progress", "changes", "client_review", "completed"];
-  const columns = (showCancelled ? [...flow, "cancelled"] : flow) as TaskStatus[];
+  const columns = (archive ? ["completed"] : showCancelled ? [...flow, "cancelled"] : flow) as TaskStatus[];
   const current = draft?.id ? tasks.find((t) => t.id === draft.id) : undefined;
   // Post que já virou tarefa (ajuste) aparece só como tarefa; o resto entra como card de post.
   const linked = new Set(tasks.map((t) => t.calendar_item_id).filter(Boolean) as string[]);
   const q = query.trim().toLowerCase();
-  const postCards = taskView !== "all" || department || who ? [] : posts.filter((p) => !linked.has(p.id) && (!q || `${p.title} ${p.caption_draft || ""}`.toLowerCase().includes(q)));
+  const postCards = loading || archive || statusFilter || start || end || taskView !== "all" || department || who ? [] : posts.filter((p) => !linked.has(p.id) && (!q || `${p.title} ${p.caption_draft || ""}`.toLowerCase().includes(q)));
   const postsIn = (status: TaskStatus) => postCards.filter((p) => {
     const column = STAGE_COLUMN[p.stage];
     return (column === "internal_review" && !submitter ? "in_progress" : column) === status;
@@ -304,29 +335,40 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
   const late = visible.filter((t) => OPEN.includes(t.status) && dueInfo(t.due_date).late).length;
 
   return <div className="taskBoardWrap">
+    <div className="taskWorkstreamNav" role="group" aria-label="Área do Kanban">
+      <button type="button" className={!archive ? "is-active" : ""} aria-pressed={!archive} onClick={() => { setArchive(false); setOffset(0); }}>Quadro</button>
+      <button type="button" className={archive ? "is-active" : ""} aria-pressed={archive} onClick={() => { setArchive(true); setOffset(0); }}>Arquivo</button>
+      {canManage && !scope.mine_only && archiveDays !== null ? <label>Arquivar concluídas após <select aria-label="Arquivamento automático" value={archiveDays} disabled={busy} onChange={(e) => void configureArchive(Number(e.target.value))}>
+        <option value={7}>7 dias</option><option value={15}>15 dias</option><option value={30}>30 dias</option><option value={0}>Nunca</option>
+      </select></label> : null}
+    </div>
     <div className="taskWorkstreamNav" role="group" aria-label="Visão de tarefas">
-      <button type="button" className={taskView === "team" ? "is-active" : ""} aria-pressed={taskView === "team"} onClick={() => setTaskView("team")}>Equipe e projetos</button>
-      <button type="button" className={taskView === "all" ? "is-active" : ""} aria-pressed={taskView === "all"} onClick={() => setTaskView("all")}>Tudo + Calendário</button>
-      <button type="button" className={taskView === "content" ? "is-active" : ""} aria-pressed={taskView === "content"} onClick={() => setTaskView("content")}>Conteúdo</button>
+      <button type="button" className={taskView === "team" ? "is-active" : ""} aria-pressed={taskView === "team"} onClick={() => { setOffset(0); setTaskView("team"); }}>Equipe e projetos</button>
+      <button type="button" className={taskView === "all" ? "is-active" : ""} aria-pressed={taskView === "all"} onClick={() => { setOffset(0); setTaskView("all"); }}>Tudo + Calendário</button>
+      <button type="button" className={taskView === "content" ? "is-active" : ""} aria-pressed={taskView === "content"} onClick={() => { setOffset(0); setTaskView("content"); }}>Conteúdo</button>
     </div>
     <div className="taskToolbar">
-      <input type="search" placeholder="Buscar tarefa" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Buscar tarefa" />
-      <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Responsável">
+      <input type="search" placeholder="Buscar tarefa" value={query} onChange={(e) => { setQuery(e.target.value); setOffset(0); }} aria-label="Buscar tarefa" />
+      <select value={who} onChange={(e) => { setWho(e.target.value); setOffset(0); }} aria-label="Responsável">
         <option value="">Todos os responsáveis</option>
         {people.map(([name]) => <option key={name} value={name}>{name}</option>)}
         <option value="-">Sem responsável</option>
       </select>
-      <select value={department} onChange={(e) => setDepartment(e.target.value)} aria-label="Departamento">
-        <option value="">Todos os departamentos</option>
-        {departments.map((area) => <option key={area} value={area}>{area}</option>)}
+      <input type="text" list="task-department-options" value={department} placeholder="Todos os departamentos"
+        onChange={(e) => { setDepartment(e.target.value); setOffset(0); }} aria-label="Departamento" />
+      <datalist id="task-department-options">{departments.map((area) => <option key={area} value={area} />)}</datalist>
+      <select aria-label="Status" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setOffset(0); }}>
+        <option value="">Todos os status</option>{Object.entries(TASK_STATUS).filter(([key]) => submitter || key !== "internal_review").map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
-      <label className="taskToggle"><input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} /> Mostrar canceladas</label>
+      <label>Prazo de <input type="date" aria-label="Prazo de" value={start} onChange={(e) => { setStart(e.target.value); setOffset(0); }} /></label>
+      <label>até <input type="date" aria-label="Prazo até" value={end} min={start} onChange={(e) => { setEnd(e.target.value); setOffset(0); }} /></label>
+      <label className="taskToggle"><input type="checkbox" checked={showCancelled} onChange={(e) => { setShowCancelled(e.target.checked); setOffset(0); }} /> Mostrar canceladas</label>
       {late ? <span className="taskLateBadge">{late} atrasada{late > 1 ? "s" : ""}</span> : null}
       {canManage ? <button type="button" className="ds-button is-primary taskNew" onClick={() => setDraft(emptyDraft(isAgency))}>+ Nova tarefa</button> : null}
     </div>
     {scope.mine_only ? <p className="libHint taskMineOnly">Você vê as tarefas em que é responsável (ou que criou). Ao terminar, envie para a aprovação interna.</p> : null}
     <p className="libHint">{isAgency ? "Quadro independente de tarefas para todas as áreas. Arraste os cartões entre as colunas de execução ou abra para editar e comentar. Itens em aprovação seguem seu próprio fluxo." : "Tarefas da sua empresa, com responsáveis, prazos e etapas."}</p>
-    <div className="taskSummary" role="status"><strong>{visible.length}</strong> tarefas nesta visão <span>·</span> <strong>{visible.filter((t) => OPEN.includes(t.status)).length}</strong> abertas <span>·</span> <strong>{late}</strong> atrasadas</div>
+    <div className="taskSummary" role="status"><strong>{visible.length}</strong> tarefas nesta página <span>·</span> <strong>{visible.filter((t) => OPEN.includes(t.status)).length}</strong> abertas <span>·</span> <strong>{late}</strong> atrasadas</div>
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     {notice && !draft ? <p role="status" className="studioOk">{notice}{sentLink ? <> <a href={sentLink.href} target="_blank" rel="noreferrer noopener">{sentLink.label}</a></> : null}</p> : null}
     {unavailable ? <div className="studioEmpty"><p>{CRM_UNAVAILABLE_TEXT[unavailable]}</p></div> : null}
@@ -355,6 +397,12 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
         </section>;
       })}
     </div> : null}
+    <nav aria-label="Paginação de tarefas" className="taskToolbar">
+      <button type="button" disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Anterior</button>
+      <span>Página {Math.floor(offset / 50) + 1}</span>
+      <button type="button" disabled={loading || !hasMore} onClick={() => setOffset(offset + 50)}>Próxima</button>
+    </nav>
+    {archive ? <p className="libHint">Arquivo de tarefas concluídas. Use os filtros de prazo para localizar uma entrega; reabrir retorna a tarefa para Em produção.</p> : null}
     {review ? <PostReview item={review} handle={handleFromName(clientName)} busy={busy}
       error={reviewError} onClose={() => setReview(null)} onDecide={(status, note) => decidePost(review, status, note)} /> : null}
     <Drawer open={Boolean(draft)} title={draft?.id ? (canManage ? "Editar tarefa" : draft.title) : "Nova tarefa"} onClose={() => { if (!busy) setDraft(null); }}>
@@ -385,6 +433,10 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
         {current ? <section className="taskApproval" aria-label="Aprovação">
           <p className={`taskStage is-${current.status}`}><b>{TASK_STATUS[current.status]}</b>{current.approval_round ? ` · rodada ${current.approval_round}` : ""}</p>
           {current.deliverable_url ? <a href={current.deliverable_url} target="_blank" rel="noreferrer noopener">Abrir a entrega ↗</a> : null}
+          {current.status === "completed" && canManage ? <div className="taskApprovalActions">
+            {archive ? <button type="button" className="ds-button" disabled={busy} onClick={() => void reopenArchived(current)}>Reabrir em Em produção</button>
+              : <button type="button" className="ds-button" disabled={busy} onClick={() => void archiveCurrent(current)}>Arquivar tarefa</button>}
+          </div> : null}
           <TaskProduced key={current.id} taskId={current.id} canComplete={canManage} onRequirementsChanged={() => void load()} />
           {current.category?.toLowerCase() === "social media" ? <SocialTaskActions taskId={current.id} /> : null}
           {current.calendar_item_id ? <p className="libHint">Ligada a um post do <b>Calendário</b>: o que fizer aqui vale lá também (e vice-versa). <a href={getPathForRoute("calendar")}>Abrir no Calendário →</a></p> : null}

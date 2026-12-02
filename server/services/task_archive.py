@@ -1,0 +1,85 @@
+"""Paginação do Kanban sobre as tarefas existentes; arquivo calculado no banco."""
+from typing import Optional
+from .ig_supabase import sb_select, sb_update, sb_rpc
+from .studio_calendar import StudioError
+from . import studio_tasks
+
+
+async def settings(client_id: str) -> dict:
+    rows = await sb_select("clients", select="task_archive_days", filters={"id": f"eq.{client_id}"}, limit=1)
+    if not rows:
+        raise StudioError("TASK_NOT_FOUND")
+    return {"days": rows[0]["task_archive_days"]}
+
+
+async def save_settings(client_id: str, days: int) -> dict:
+    if days not in (0, 7, 15, 30):
+        raise StudioError("STATUS_INVALID")
+    await sb_update("clients", patch={"task_archive_days": days}, filters={"id": f"eq.{client_id}"})
+    return {"days": days}
+
+
+async def page(client_id: str, *, client_view: bool, only_user: Optional[str],
+               archive: bool = False, offset: int = 0, limit: int = 50,
+               query: str = "", department: str = "", assignee: str = "", status: str = "",
+               start: str = "", end: str = "", content: bool = False, cancelled: bool = False) -> dict:
+    filters = {"client_id": f"eq.{client_id}", "is_archived": f"is.{str(archive).lower()}"}
+    clauses = []
+    if client_view:
+        filters["visible_to_client"] = "is.true"
+    if only_user:
+        clauses.append(f"or(assignee_user_ids.cs.{{{only_user}}},assignee_user_id.eq.{only_user},created_by.eq.{only_user})")
+    if status:
+        if status not in studio_tasks.STATUSES:
+            raise StudioError("STATUS_INVALID")
+        # A etapa interna continua oculta na visão cliente.
+        filters["status"] = "in.(in_progress,internal_review)" if client_view and status == "in_progress" else f"eq.{status}"
+        if client_view and status == "internal_review":
+            filters["status"] = "eq.__hidden__"
+    elif not cancelled and not archive:
+        filters["status"] = "neq.cancelled"
+    if department:
+        filters["category"] = f"eq.{department}"
+    if assignee == "-":
+        clauses.append("and(assignee_name.is.null,assignee_user_id.is.null,assignee_user_ids.eq.{})")
+    elif assignee:
+        # Quote PostgREST scalar values; never interpolate raw filter syntax.
+        name = '"' + assignee.replace('\\', '\\\\').replace('"', '\\"') + '"'
+        clauses.append(f"or(assignee_name.eq.{name},assignee_names.cs.{{{name}}})")
+    if query.strip():
+        term = query.strip().replace('\\', '\\\\').replace('"', '\\"').replace('%', '\\%').replace('_', '\\_').replace('*', '\\*')
+        clauses.append(f'or(title.ilike."%{term}%",notes.ilike."%{term}%",category.ilike."%{term}%")')
+    for value, op in ((start, "gte"), (end, "lte")):
+        if value:
+            from datetime import date
+            try:
+                value = date.fromisoformat(value).isoformat()
+            except ValueError:
+                raise StudioError("DUE_DATE_INVALID") from None
+            clauses.append(f"due_date.{op}.{value}")
+    if content:
+        filters["calendar_item_id"] = "not.is.null"
+    if clauses:
+        filters["and"] = "(" + ",".join(clauses) + ")"
+    rows = await sb_select("studio_task_board", select=studio_tasks.MULTI_COLUMNS + ",archived_at,is_archived",
+                           filters=filters, order="due_date.asc.nullslast,created_at.asc,id.asc", limit=limit + 1, offset=offset)
+    tasks = [{**studio_tasks.task_view(row, client_view=client_view), "archived": row["is_archived"],
+              "completed_at": row.get("completed_at")} for row in rows[:limit]]
+    notes = await studio_tasks.change_notes(client_id, [t["id"] for t in tasks if t["status"] == "changes"], client_view=client_view)
+    for task in tasks:
+        if task["id"] in notes:
+            task["change_note"] = notes[task["id"]]
+    await studio_tasks.add_requirement_progress(client_id, tasks)
+    return {"available": True, "tasks": tasks, "has_more": len(rows) > limit, "offset": offset}
+
+
+async def archive(client_id: str, task_id: str, *, user_id: str, client_view: bool, only_user: Optional[str]) -> dict:
+    await studio_tasks._owned(client_id, task_id, client_view=client_view, only_user=only_user)
+    try:
+        row = await sb_rpc("archive_studio_task", {"p_client_id": client_id, "p_task_id": task_id, "p_actor_id": user_id})
+    except Exception as exc:
+        for code in ("REVIEW_PENDING", "STAGE_INVALID", "TASK_NOT_FOUND"):
+            if code in str(exc):
+                raise StudioError(code) from None
+        raise
+    return studio_tasks.task_view(row, client_view=client_view)

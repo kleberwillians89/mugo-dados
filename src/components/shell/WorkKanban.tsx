@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bell, ChevronDown, ChevronUp, KanbanSquare } from "lucide-react";
-import { dueInfo, listClientTasks, listCrmTasks, listTaskNotifications, markTaskNotificationRead, type TaskAssignmentMessage, type TaskStatus } from "../../app/crm";
+import { TASKS_CHANGED_EVENT, dueInfo, listClientTasks, listCrmTasks, listTaskNotifications, markTaskNotificationRead, type TaskAssignmentMessage, type TaskStatus } from "../../app/crm";
 import { useWork } from "../../app/WorkContext";
 import TaskBoard from "../studio/TaskBoard";
 import ClientTasks from "../studio/ClientTasks";
@@ -53,6 +53,11 @@ export default function WorkKanban({ place = "shell" }: { place?: "shell" | "hom
     } catch { setCounts(null); }
   }, [mode, clientId, userId]);
   const [touched, setTouched] = useState(false);
+  useEffect(() => {
+    const changed = () => { kanbanCache.clear(); if (!open) void loadCounts(true); };
+    window.addEventListener(TASKS_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(TASKS_CHANGED_EVENT, changed);
+  }, [loadCounts, open]);
 
   // Pendências na faixa: ao abrir a tela, ao recolher (depois de mexer no quadro) e ao voltar para a aba.
   useEffect(() => {

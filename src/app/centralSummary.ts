@@ -11,10 +11,9 @@ export type DashboardSummary = {
 /** Só transforma contagens já existentes; ausência de dado nunca vira zero. */
 export function buildDashboardSummary(view: CentralView | null): DashboardSummary {
   const tasksAvailable = Boolean(view?.tasks?.available);
-  const counts = view?.calendar?.counts;
   return {
-    inProgress: tasksAvailable && typeof view?.tasks?.open === "number" ? view.tasks.open : null,
-    waitingApproval: counts ? (counts.revisao_interna ?? 0) + (counts.com_cliente ?? 0) : null,
+    inProgress: tasksAvailable && typeof view?.tasks?.progress === "number" ? view.tasks.progress : null,
+    waitingApproval: tasksAvailable && typeof view?.tasks?.approval === "number" ? view.tasks.approval : null,
     overdue: tasksAvailable && typeof view?.tasks?.late === "number" ? view.tasks.late : null,
     // O contrato atual da Central não fornece concluídas nem cumprimento de prazo.
     completed: null,

@@ -113,6 +113,8 @@ describe("Kanban integrado e recolhível", () => {
     collapsed("u1");
     await show(TEAM);
     const bell = host.querySelector<HTMLButtonElement>(".workKanbanBell")!;
+    // A primeira leitura do sino é agendada por setTimeout(0).
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
     expect(bell.getAttribute("aria-label")).toContain("1 não lido");
     await act(async () => { bell.click(); });
     await act(async () => { [...host.querySelectorAll(".workKanbanNoticeList button")][0].dispatchEvent(new MouseEvent("click", { bubbles: true })); });

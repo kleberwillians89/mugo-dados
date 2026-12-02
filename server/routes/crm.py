@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any, Dict, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from services import studio_tasks
@@ -296,5 +296,58 @@ async def crm_messages(client_id: str, conversation_id: str, limit: int = 100,
     cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY_ONLY)
     try:
         return await list_messages(cid, conversation_id, limit=limit)
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+class ArchiveSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    days: Literal[0, 7, 15, 30]
+
+
+@router.get("/task-board")
+async def task_board(client_id: str, archive: bool = False, offset: int = Query(0, ge=0),
+                     limit: int = Query(50, ge=1, le=100), query: str = Query("", max_length=200),
+                     department: str = Query("", max_length=60), assignee: str = Query("", max_length=80),
+                     status: str = "", start: str = "", end: str = "", content: bool = False,
+                     cancelled: bool = False, authorization: Optional[str] = Header(None)):
+    from services import task_archive
+    cid = await require_client_read(client_id, authorization)
+    scope = await _task_scope(authorization, cid)
+    try:
+        out = await task_archive.page(cid, client_view=scope["client_view"], only_user=scope["only_user"],
+            archive=archive, offset=offset, limit=limit, query=query, department=department, assignee=assignee,
+            status=status, start=start, end=end, content=content, cancelled=cancelled)
+        return {**out, "scope": {"mine_only": bool(scope["only_user"]), "can_approve": scope["team"]}}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.get("/task-archive-settings")
+async def task_archive_settings(client_id: str, authorization: Optional[str] = Header(None)):
+    from services import task_archive
+    cid = await require_client_read(client_id, authorization)
+    return await task_archive.settings(cid)
+
+
+@router.put("/task-archive-settings")
+async def task_archive_settings_save(client_id: str, body: ArchiveSettings, authorization: Optional[str] = Header(None)):
+    from services import task_archive
+    cid = await require_client_role(client_id, authorization, allowed_roles=TASK_MANAGERS)
+    scope = await _task_scope(authorization, cid)
+    if scope["only_user"]:
+        raise HTTPException(403, "Só gestores podem configurar o arquivo da empresa.")
+    return await task_archive.save_settings(cid, body.days)
+
+
+@router.post("/tasks/{task_id}/archive")
+async def task_archive_manual(client_id: str, task_id: UUID, authorization: Optional[str] = Header(None)):
+    from services import task_archive
+    cid = await require_client_role(client_id, authorization, allowed_roles=TASK_MANAGERS)
+    scope = await _task_scope(authorization, cid)
+    uid = await require_user_id(authorization)
+    try:
+        return {"task": await task_archive.archive(cid, str(task_id), user_id=uid,
+            client_view=scope["client_view"], only_user=scope["only_user"])}
     except StudioError as exc:
         raise _http(exc) from None

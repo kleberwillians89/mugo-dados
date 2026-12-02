@@ -32,6 +32,8 @@ export type CrmTask = {
   needs_client_approval?: boolean;
   approval_round?: number;
   approved_at?: string | null;
+  archived?: boolean;
+  completed_at?: string | null;
   /** Tarefa criada por ajuste num post do Calendário: acompanha o post e é aprovada por lá. */
   calendar_item_id?: string | null;
   deliverable_progress?: { total: number; completed: number };
@@ -49,6 +51,12 @@ export type CrmMessage = {
 type Result<T> = ({ available: true } & T) | CrmUnavailable;
 const base = (path: string) => clientClientPath(`/crm${path}`);
 
+export const TASKS_CHANGED_EVENT = "mugo:tasks-changed";
+function taskChanged<T>(result: T): T {
+  window.dispatchEvent(new CustomEvent(TASKS_CHANGED_EVENT));
+  return result;
+}
+
 /** mine_only: a pessoa vê só as tarefas dela; can_approve: faz a aprovação interna. */
 export type TaskScope = { mine_only: boolean; can_approve: boolean };
 export function listCrmTasks(status?: TaskStatus) {
@@ -62,18 +70,18 @@ export type TaskInput = Partial<{ title: string; notes: string | null; status: T
   due_time: string | null; category: string | null; assignee_name: string | null; assignee_user_id: string | null;
   assignee_user_ids: string[]; visible_to_client: boolean ; needs_client_approval: boolean; send_whatsapp: boolean; deliverable_url: string | null}>;
 export function createTask(input: TaskInput) {
-  return http<{ task: CrmTask }>(base("/tasks"), { method: "POST", body: JSON.stringify(input) });
+  return http<{ task: CrmTask }>(base("/tasks"), { method: "POST", body: JSON.stringify(input) }).then(taskChanged);
 }
 export function updateTask(id: string, input: TaskInput) {
-  return http<{ task: CrmTask }>(base(`/tasks/${encodeURIComponent(id)}`), { method: "PATCH", body: JSON.stringify(input) });
+  return http<{ task: CrmTask }>(base(`/tasks/${encodeURIComponent(id)}`), { method: "PATCH", body: JSON.stringify(input) }).then(taskChanged);
 }
 export function transitionTask(id: string, status: Extract<TaskStatus, "pending" | "in_progress" | "completed" | "cancelled">) {
   return http<{ task: CrmTask }>(base(`/tasks/${encodeURIComponent(id)}/transition`), {
     method: "POST", body: JSON.stringify({ status }),
-  });
+  }).then(taskChanged);
 }
 export function cancelTask(id: string) {
-  return http<{ ok: true; task: CrmTask }>(base(`/tasks/${encodeURIComponent(id)}`), { method: "DELETE" });
+  return http<{ ok: true; task: CrmTask }>(base(`/tasks/${encodeURIComponent(id)}`), { method: "DELETE" }).then(taskChanged);
 }
 export type TaskAssignmentMessage = {
   id: string; task_id: string; title: string; body: string; task_url: string;
@@ -143,8 +151,22 @@ export const TASK_EVENT: Record<TaskEvent["kind"], string> = {
   movido_manual: "Moveu a tarefa", reaberto: "Reabriu a tarefa", cancelado: "Cancelou a tarefa",
 };
 export function taskApproval(id: string, action: TaskAction, comment?: string, internal = false) {
-  return http<{ task: CrmTask; events: TaskEvent[] }>(base(`/tasks/${encodeURIComponent(id)}/approval`), { method: "POST", body: JSON.stringify({ action, comment: comment || null, internal }) });
+  return http<{ task: CrmTask; events: TaskEvent[] }>(base(`/tasks/${encodeURIComponent(id)}/approval`), { method: "POST", body: JSON.stringify({ action, comment: comment || null, internal }) }).then(taskChanged);
 }
 export function taskHistory(id: string) {
   return http<{ events: TaskEvent[] }>(base(`/tasks/${encodeURIComponent(id)}/history`));
+}
+
+export type TaskBoardFilters = { archive: boolean; offset: number; query: string; department: string;
+  assignee: string; status: string; start: string; end: string; content: boolean; cancelled: boolean };
+export function listTaskBoard(filters: TaskBoardFilters) {
+  const params = new URLSearchParams(Object.entries(filters).map(([key, value]) => [key, String(value)]));
+  return http<Result<{ tasks: CrmTask[]; scope?: TaskScope; has_more: boolean }>>(base(`/task-board?${params}`));
+}
+export function getTaskArchiveSettings() { return http<{ days: number }>(base("/task-archive-settings")); }
+export function saveTaskArchiveSettings(days: number) {
+  return http<{ days: number }>(base("/task-archive-settings"), { method: "PUT", body: JSON.stringify({ days }) });
+}
+export function archiveTask(id: string) {
+  return http<{ task: CrmTask }>(base(`/tasks/${encodeURIComponent(id)}/archive`), { method: "POST" }).then(taskChanged);
 }
