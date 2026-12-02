@@ -16,6 +16,7 @@ create function public.is_platform_admin() returns boolean language sql stable s
   select exists (select 1 from public.platform_admins where user_id = auth.uid()) $$;
 grant execute on function public.is_client_member(text), public.is_platform_admin() to authenticated;
 insert into public.clients values ('ruah','Ruah'), ('roove','Roove');
+grant select, insert, delete on public.clients to service_role;
 insert into public.client_memberships values ('00000000-0000-4000-8000-0000000000aa', 'ruah');
 
 \ir ../../../supabase/migrations/20270201001400_000186_external_intel.sql
@@ -92,6 +93,21 @@ begin
     assert (public.intel_reserve('firecrawl', null, 1, 'leitura', 'page') ->> 'ok')::boolean;
   end loop;
   assert (public.intel_reserve('firecrawl', null, 1, 'leitura', 'page') ->> 'source') = 'provider_balance';
+
+  -- Sem franquia configurada, vale a informada pelo fornecedor (500 → 400 utilizáveis).
+  update public.intel_providers set enabled = true where provider = 'apify';
+  assert (public.intel_reserve('apify', 'ruah', 1, 'f', 'social') ->> 'reason') = 'limit_unknown';
+  perform public.intel_report_quota('apify', 500, 500, null);
+  -- Lista de empresas permitidas: Apify só na Mugô.
+  insert into public.clients values ('mugo', 'Mugô');
+  update public.intel_providers set allowed_client_ids = array['mugo'] where provider = 'apify';
+  assert (public.intel_reserve('apify', 'ruah', 1, 'f', 'social') ->> 'reason') = 'tenant_not_allowed';
+  assert (public.intel_reserve('apify', null, 1, 'f', 'social') ->> 'reason') = 'tenant_not_allowed';
+  r := public.intel_reserve('apify', 'mugo', 1, 'f', 'social');
+  assert (r ->> 'ok')::boolean and (r ->> 'usable')::int = 400, r::text;
+  update public.intel_providers set allowed_client_ids = null, reported_remaining = null, reported_limit = null where provider = 'apify';
+  delete from public.intel_usage_ledger where provider = 'apify';
+  delete from public.clients where id = 'mugo';
 
   -- Controle de frequência.
   update public.intel_providers set enabled = true, monthly_limit_units = 100, min_interval_ms = 60000 where provider = 'brave';

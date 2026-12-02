@@ -126,6 +126,29 @@ async def sync_quotas() -> Dict[str, Any]:
     return {name: {k: info.get(k) for k in ("status", "remaining", "limit", "renews_at")} for name, info in report.items()}
 
 
+async def sync_provider(name: str) -> bool:
+    """Lê saldo/franquia de UM fornecedor e grava. True se o fornecedor informou a franquia."""
+    from .. import ig_supabase
+    from . import providers
+    import httpx
+    provider = providers.build(name, require_enabled=False)
+    if provider is None:
+        return False
+    try:
+        async with httpx.AsyncClient() as http:
+            acct = await provider.account(http)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[external_intel] quota_sync_failed provider={name} error_type={type(exc).__name__}")
+        return False
+    # Sem franquia informada (ex.: Firecrawl só devolve o saldo), o saldo vira o teto: nunca maior que o real.
+    limit = acct.limit if acct.limit is not None else acct.remaining
+    if limit is None:
+        return False
+    await ig_supabase.sb_rpc("intel_report_quota", {"p_provider": name, "p_remaining": acct.remaining,
+                                                    "p_limit": limit, "p_renews_at": acct.renews_at})
+    return True
+
+
 UNAVAILABLE_MESSAGE = ("Novas pesquisas externas estão temporariamente indisponíveis (franquia do período "
                        "esgotada). Mostramos o histórico já coletado; a busca volta na renovação dos créditos.")
 

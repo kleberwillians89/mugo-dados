@@ -35,6 +35,21 @@ class SupabaseBudgetTests(unittest.IsolatedAsyncioTestCase):
             denied = await gate.reserve(provider="serpapi", units=1, client_id="ruah", feature="f", need="news", query_hash="h")
         self.assertEqual(denied.reason, "tenant_limit")
 
+    async def test_unknown_limit_asks_provider_once(self):
+        answers = [{"ok": False, "reason": "limit_unknown"}, {"ok": True, "id": "r9"}]
+        rpc = AsyncMock(side_effect=lambda name, payload: answers.pop(0))
+        gate = SupabaseBudget()
+        with patch("services.ig_supabase.sb_rpc", new=rpc), \
+                patch("services.external_intel.store.sync_provider", new=AsyncMock(return_value=True)) as sync:
+            decision = await gate.reserve(provider="tavily", units=1, client_id=None, feature="f", need="news", query_hash="h")
+        self.assertTrue(decision.ok)
+        sync.assert_awaited_once_with("tavily")
+        with patch("services.ig_supabase.sb_rpc", new=AsyncMock(return_value={"ok": False, "reason": "limit_unknown"})), \
+                patch("services.external_intel.store.sync_provider", new=AsyncMock(return_value=True)) as sync2:
+            again = await gate.reserve(provider="tavily", units=1, client_id=None, feature="f", need="news", query_hash="h")
+        self.assertFalse(again.ok)
+        sync2.assert_not_awaited()  # não pergunta de novo antes de 6 h
+
     async def test_database_down_blocks(self):
         with patch("services.ig_supabase.sb_rpc", new=AsyncMock(side_effect=RuntimeError("down"))):
             decision = await SupabaseBudget().reserve(provider="serpapi", units=1, client_id=None, feature="f",

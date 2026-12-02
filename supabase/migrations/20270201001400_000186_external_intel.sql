@@ -25,6 +25,8 @@ create table if not exists public.intel_providers (
   min_interval_ms integer not null default 0 check (min_interval_ms between 0 and 600000),
   allow_persist boolean not null default false,
   allow_cross_tenant boolean not null default false,
+  -- Preenchido = só essas empresas podem usar o fornecedor (ex.: Apify só na Mugô até o plano pago).
+  allowed_client_ids text[],
   last_call_at timestamptz,
   last_error_code text,
   last_error_at timestamptz,
@@ -37,6 +39,9 @@ insert into public.intel_providers (provider, unit) values
 on conflict (provider) do nothing;
 
 -- ------------------------------------------------------------------ planos e empresas
+-- Reaplicação sobre versão anterior desta migration (sem a coluna).
+alter table public.intel_providers add column if not exists allowed_client_ids text[];
+
 create table if not exists public.intel_plan_limits (
   plan text primary key check (length(plan) between 1 and 40),
   limits jsonb not null,
@@ -225,6 +230,7 @@ declare
   v_tenant_enabled boolean;
   v_tenant_cap integer;
   v_id uuid;
+  v_limit bigint;
 begin
   if p_units is null or p_units <= 0 or p_units > 100000 then
     return jsonb_build_object('ok', false, 'reason', 'invalid_units');
@@ -235,8 +241,13 @@ begin
   if not found or not v_p.enabled then
     return jsonb_build_object('ok', false, 'reason', 'provider_disabled');
   end if;
-  if v_p.monthly_limit_units is null then
+  -- Franquia: a configurada pela equipe; sem ela, a informada pelo próprio fornecedor (intel_report_quota).
+  v_limit := coalesce(v_p.monthly_limit_units, v_p.reported_limit);
+  if v_limit is null then
     return jsonb_build_object('ok', false, 'reason', 'limit_unknown');
+  end if;
+  if v_p.allowed_client_ids is not null and (p_client_id is null or not (p_client_id = any (v_p.allowed_client_ids))) then
+    return jsonb_build_object('ok', false, 'reason', 'tenant_not_allowed');
   end if;
   if v_p.min_interval_ms > 0 and v_p.last_call_at is not null
      and now() - v_p.last_call_at < make_interval(secs => v_p.min_interval_ms / 1000.0) then
@@ -264,7 +275,7 @@ begin
     from public.intel_usage_ledger
    where provider = p_provider and cycle_start = v_cycle and status in ('reserved', 'committed');
 
-  v_usable := floor(v_p.monthly_limit_units * (100 - v_p.safety_reserve_pct) / 100.0);
+  v_usable := floor(v_limit * (100 - v_p.safety_reserve_pct) / 100.0);
   if v_used + p_units > v_usable then
     return jsonb_build_object('ok', false, 'reason', 'insufficient_credits', 'usable', v_usable, 'used', v_used);
   end if;
@@ -275,7 +286,7 @@ begin
       into v_since
       from public.intel_usage_ledger
      where provider = p_provider and created_at >= v_p.reported_at and status in ('reserved', 'committed');
-    v_floor := ceil(coalesce(v_p.reported_limit, v_p.monthly_limit_units) * v_p.safety_reserve_pct / 100.0);
+    v_floor := ceil(coalesce(v_p.reported_limit, v_limit) * v_p.safety_reserve_pct / 100.0);
     if v_p.reported_remaining - v_since - p_units < v_floor then
       return jsonb_build_object('ok', false, 'reason', 'insufficient_credits', 'source', 'provider_balance');
     end if;

@@ -4,14 +4,33 @@ Qualquer falha ao falar com o banco = bloqueado (nunca chamar fornecedor sem res
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+import time
+from typing import Any, Dict, Optional
 
-from .budget import DENY_UNAVAILABLE, Decision, Reservation
+from .budget import DENY_LIMIT_UNKNOWN, DENY_UNAVAILABLE, Decision, Reservation
+
+SYNC_EVERY = 6 * 3600
 
 
 class SupabaseBudget:
+    def __init__(self) -> None:
+        self._synced: Dict[str, float] = {}
+
     async def reserve(self, *, provider: str, units: int, client_id: Optional[str], feature: str,
                       need: str, query_hash: str) -> Decision:
+        decision = await self._reserve(provider=provider, units=units, client_id=client_id, feature=feature,
+                                       need=need, query_hash=query_hash)
+        # Franquia ainda não conhecida: pergunta ao fornecedor (consulta de conta, não gasta busca) e tenta 1x.
+        if decision.reason == DENY_LIMIT_UNKNOWN and time.monotonic() - self._synced.get(provider, -SYNC_EVERY) >= SYNC_EVERY:
+            self._synced[provider] = time.monotonic()
+            from .store import sync_provider
+            if await sync_provider(provider):
+                decision = await self._reserve(provider=provider, units=units, client_id=client_id, feature=feature,
+                                               need=need, query_hash=query_hash)
+        return decision
+
+    async def _reserve(self, *, provider: str, units: int, client_id: Optional[str], feature: str,
+                       need: str, query_hash: str) -> Decision:
         from ..ig_supabase import sb_rpc
         try:
             result: Any = await sb_rpc("intel_reserve", {

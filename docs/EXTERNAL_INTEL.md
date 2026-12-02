@@ -34,13 +34,13 @@ Entrega em seis PRs. Este documento cresce a cada PR.
 | Tavily | `TAVILY_API_KEY` | — | |
 | SerpAPI | `SERPAPI_API_KEY` | `SERPAPI_KEY` | |
 | Firecrawl | `FIRECRAWL_API_KEY` | — | |
-| Apify | `APIFY_API_TOKEN` | `APIFY_TOKEN` | opt-in no motor |
+| Apify | `APIFY_API_TOKEN` | `APIFY_TOKEN` | liberado por empresa na tabela |
 
 ⚠️ **Divergência encontrada:** Criadores, Prospecção e Radar leem `APIFY_TOKEN`, não `APIFY_API_TOKEN`.
 O motor aceita os dois; os módulos atuais não foram mudados para não ligar gasto novo neles sem
 autorização. Se a intenção é usar a mesma conta Apify nesses módulos, crie também `APIFY_TOKEN`.
 
-Interruptores: `EXTERNAL_INTEL_ENGINE` (off), `EXTERNAL_INTEL_PROVIDERS`, `EXTERNAL_INTEL_BUDGET`,
+Interruptores: `EXTERNAL_INTEL_ENGINE` (ligado; `off` desliga), `EXTERNAL_INTEL_PROVIDERS`, `EXTERNAL_INTEL_BUDGET`,
 `EXTERNAL_INTEL_ROUTE_<NECESSIDADE>` (ex.: `EXTERNAL_INTEL_ROUTE_NEWS=tavily,serpapi`).
 
 ## Como o motor decide
@@ -75,7 +75,7 @@ Interruptores: `EXTERNAL_INTEL_ENGINE` (off), `EXTERNAL_INTEL_PROVIDERS`, `EXTER
 
 ## Ativação (PR 1)
 
-1. Merge e deploy normais. Com `EXTERNAL_INTEL_ENGINE` ausente/off nada muda.
+1. Merge e deploy normais. Só com o PR 1 (sem a migration), o motor usa o controle em memória e bloqueia quem não tem franquia em `INTEL_<FORNECEDOR>_MONTHLY_UNITS`.
 2. Super admin: `GET /api/platform/intel/providers?live=true` — confirma chave e saldo de SerpAPI,
    Tavily, Firecrawl e Apify (consulta de conta, sem gastar busca). Brave não tem endpoint de saldo.
 3. Para homologar só com o PR 1: `EXTERNAL_INTEL_BUDGET=memory` + `INTEL_<FORNECEDOR>_MONTHLY_UNITS` com a
@@ -120,16 +120,17 @@ segredo `MUGO_JOBS_ENV` do GitHub, que é o ambiente dos jobs.
 
 ### Ativação (PR 2)
 
-1. Aplicar a migration 000186 no Supabase.
-2. Conferir a franquia contratada de cada fornecedor e gravar (exemplo; trocar pelos números reais):
-   ```sql
-   update public.intel_providers set enabled = true, monthly_limit_units = <franquia>, cycle_anchor_day = <dia da renovação>
-    where provider = 'tavily';
-   ```
-   Sem `monthly_limit_units`, o fornecedor fica bloqueado (regra: limite desconhecido = sem chamada).
-3. Render: `EXTERNAL_INTEL_BUDGET=supabase` (padrão) e `EXTERNAL_INTEL_ENGINE=on`.
-4. Rodar `intel-quota-sync` uma vez (Ações → Sincronizações) e conferir `reported_remaining`.
-5. Rollback: `EXTERNAL_INTEL_ENGINE=off`. Para desligar só um fornecedor: `enabled = false` na tabela.
+O motor vem **ligado** por padrão, mas não gasta nada até a tabela liberar cada fornecedor.
+
+1. Aplicar a migration `000186_external_intel.sql` no Supabase.
+2. Rodar `supabase/manual/external_intel_ativacao.sql`:
+   - Brave com teto fixo de 1.000/mês (crédito grátis de US$ 5; acima disso a Brave cobra no cartão);
+   - Tavily, SerpAPI e Firecrawl ligados com a franquia **informada pelo próprio fornecedor** (lida na primeira
+     busca e pelo job diário; quando o fornecedor só informa saldo, o saldo vira o teto);
+   - Apify ligado **só para a Mugô** (`allowed_client_ids`) até o plano pago.
+3. Render: nenhuma variável nova obrigatória. As chaves já cadastradas bastam.
+4. Rollback: `EXTERNAL_INTEL_ENGINE=off` no Render (volta ao Brave direto). Desligar um fornecedor:
+   `enabled = false` na tabela.
 
 ## Testes
 
