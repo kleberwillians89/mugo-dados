@@ -21,6 +21,10 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan[0]["need"], "news")
         self.assertLessEqual(len(plan), 5)
         self.assertEqual(len(clipping_intel.plan_queries({**SETTINGS, "competitor_terms": []}, "")), 1)
+        # SerpAPI (franquia pequena) fica para marca e concorrentes; o resto vai pela Tavily primeiro.
+        self.assertNotIn("route", plan[0])
+        self.assertNotIn("route", plan[1])
+        self.assertTrue(all(p["route"][0] == "tavily" for p in plan[2:]))
 
     def test_item_keeps_only_real_metadata(self):
         raw = make_item(title="Ruah lança perfume", url="https://folha.com/ruah", provider="serpapi", need="news",

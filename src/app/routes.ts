@@ -45,6 +45,7 @@ export type AppRoute =
   | "intelligence"
   | "companies"
   | "ai_usage"
+  | "intel_admin"
   | "integration_health"
   | "email_marketing"
   | "capture"
@@ -81,6 +82,7 @@ export function getAppRouteFromPath(pathname: string): AppRoute {
   if (normalized === "/redes-sociais" || normalized.startsWith("/redes-sociais/")) return "process_social";
   if (normalized.startsWith("/empresas")) return "companies";
   if (normalized === "/consumo-ia" || normalized.startsWith("/consumo-ia/")) return "ai_usage";
+  if (normalized === "/inteligencia-externa" || normalized.startsWith("/inteligencia-externa/")) return "intel_admin";
   if (normalized === "/saude-integracoes" || normalized.startsWith("/saude-integracoes/")) return "integration_health";
   if (normalized === "/captacao" || normalized.startsWith("/captacao/")) return "capture";
   if (normalized === "/email-marketing" || normalized.startsWith("/email-marketing/")) return "email_marketing";
@@ -158,6 +160,7 @@ export function getPathForRoute(route: AppRoute): string {
   if (route === "process_social") return "/redes-sociais";
   if (route === "companies") return "/empresas";
   if (route === "ai_usage") return "/consumo-ia";
+  if (route === "intel_admin") return "/inteligencia-externa";
   if (route === "integration_health") return "/saude-integracoes";
   if (route === "capture") return "/captacao";
   if (route === "email_marketing") return "/email-marketing";
