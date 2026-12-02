@@ -23,14 +23,15 @@ from .ig_supabase import sb_insert, sb_select, sb_update
 from .studio_calendar import StudioError
 
 TABLE = "intel_insights"
-MODULES = ("midia_on", "social_media", "prospeccao", "ecommerce", "eventos")
-SOURCED_MODULES = ("eventos",)
-CALENDAR_MODULES = ("social_media", "eventos")
+MODULES = ("midia_on", "social_media", "prospeccao", "ecommerce", "eventos", "radar_cultural")
+SOURCED_MODULES = ("eventos", "radar_cultural")
+CALENDAR_MODULES = ("social_media", "eventos", "radar_cultural")
+CONTENT_MODULES = ("social_media", "radar_cultural")
 MAX_SOURCES = 12
 
 # Ação do limite gratuito consumida por geração (ver store.LIMIT_KEYS).
 LIMIT_ACTION = {"midia_on": "recomendacoes", "social_media": "recomendacoes", "ecommerce": "concorrentes",
-                "prospeccao": "pesquisa_manual", "eventos": "recomendacoes"}
+                "prospeccao": "pesquisa_manual", "eventos": "recomendacoes", "radar_cultural": "recomendacoes"}
 SECTIONS = {
     "midia_on": ["marca", "negocio", "campanhas_ativas", "criativos_pagos", "kpis", "campanhas_que_mais_venderam",
                  "vendas_por_origem", "plano_de_midia", "concorrentes", "funil_do_site"],
@@ -39,6 +40,7 @@ SECTIONS = {
     "ecommerce": ["marca", "negocio", "produtos_mais_vendidos", "vendas_por_origem", "kpis", "concorrentes"],
     "prospeccao": ["marca", "negocio"],
     "eventos": ["marca", "negocio", "calendario_do_mes"],
+    "radar_cultural": ["marca", "negocio", "aprendizados_da_marca", "calendario_do_mes"],
 }
 KIND_ENUM = {
     "midia_on": ["criativo", "palavra_chave", "posicionamento", "teste", "landing_page"],
@@ -46,8 +48,12 @@ KIND_ENUM = {
     "ecommerce": ["produto", "preco", "colecao", "oportunidade", "benchmarking"],
     "prospeccao": ["empresa"],
     "eventos": ["evento"],
+    "radar_cultural": ["tendencia", "pauta"],
 }
 ROLE = {
+    "radar_cultural": ("Identifique comportamentos e assuntos da última semana documentados pelas fontes. "
+                       "Cruze cada sinal com o tom de voz e um pilar da marca e proponha uma pauta com gancho, "
+                       "formato e roteiro quando relevante. Se o sinal não tiver evidência, descarte."),
     "eventos": ("Identifique datas comerciais, feiras, shows e eventos relevantes para a marca nos próximos 90 dias. "
                 "Cada título identifica um evento real documentado. Informe a cidade se documentada e a data em "
                 "AAAA-MM-DD somente se o texto da fonte citar a data do próprio evento com ano. Caso contrário, "
@@ -100,6 +106,9 @@ def plan_searches(module: str, terms: Dict[str, str], extra: Optional[Dict[str, 
             plan.append({"need": NEED_TRENDS, "query": f"produtos em alta {seg} Brasil"})
         if comp:
             plan.append({"need": NEED_COMPETITORS, "query": f"{comp} lançamento coleção preço"})
+    elif module == "radar_cultural":
+        from .radar_brand import cultural_searches
+        plan = cultural_searches(seg, terms.get("brand", ""))
     elif module == "eventos":
         from .event_radar import planning_searches
         plan = planning_searches(seg or terms.get("brand", ""), (extra or {}).get("location") or terms.get("city", ""))
@@ -165,7 +174,7 @@ def validate_recommendations(module: str, rows: Any, n_sources: int, *, items: O
             from .event_radar import sourced_event_date
             rec.update({"event_date": sourced_event_date(row.get("data_evento"), refs, items) if items else "data a confirmar",
                         "location": _clean(row.get("cidade"), 120)})
-        if module == "social_media":
+        if module in CONTENT_MODULES:
             rec.update({"hook": _clean(row.get("gancho"), 200), "caption": _clean(row.get("legenda"), 1500),
                         "script": _clean(row.get("roteiro"), 1500), "format": _clean(row.get("formato"), 30)})
         if module == "prospeccao":
@@ -183,7 +192,7 @@ def _schema(module: str) -> Dict[str, Any]:
     from .studio_llm import INT, STR, arr, obj
     fields: Dict[str, Any] = {"tipo": {"type": "string", "enum": KIND_ENUM[module]}, "titulo": STR, "descricao": STR,
                               "por_que": STR, "acao": STR, "fontes": arr(INT)}
-    if module == "social_media":
+    if module in CONTENT_MODULES:
         fields.update({"gancho": STR, "legenda": STR, "roteiro": STR, "formato": STR})
     if module == "eventos":
         fields.update({"data_evento": STR, "cidade": STR})

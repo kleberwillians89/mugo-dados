@@ -1,7 +1,7 @@
 import { clientClientPath, http } from "./api";
 
 /** Inteligência externa nos módulos: recomendações com fontes numeradas; rascunho até aprovação da equipe. */
-export type IntelModule = "midia_on" | "social_media" | "prospeccao" | "ecommerce" | "eventos";
+export type IntelModule = "midia_on" | "social_media" | "prospeccao" | "ecommerce" | "eventos" | "radar_cultural";
 export type IntelSource = { n: number; title: string; url: string; source_name: string | null; author: string | null; published_at: string | null; collected_at: string | null; provider: string | null };
 export type IntelRecommendation = {
   title: string; kind: string; description: string; why: string; action: string; sources: number[]; evidence: string;
@@ -37,7 +37,7 @@ export const KIND_LABEL: Record<string, string> = {
 };
 export const DRAFT_LABEL: Record<IntelModule, string> = {
   midia_on: "Criar briefing (rascunho)", ecommerce: "Criar briefing (rascunho)", social_media: "Mandar ao Calendário (rascunho)",
-  eventos: "Mandar ao Calendário (rascunho)",
+  eventos: "Mandar ao Calendário (rascunho)", radar_cultural: "Mandar ao Calendário (rascunho)",
   prospeccao: "Salvar em oportunidades",
 };
 

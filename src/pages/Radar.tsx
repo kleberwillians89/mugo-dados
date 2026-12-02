@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Lightbulb, RefreshCw, TrendingUp, Users } from "lucide-react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import { getClipping, getClippingInsights, type Clipping, type ClippingInsights, type ClippingView } from "../app/contentOps";
+import IntelInsightsPanel from "../components/intel/IntelInsightsPanel";
 import PageHeader from "../components/data/PageHeader";
 import { getRadarOverview, type RadarOverview } from "../app/radar";
 import Shell from "../components/Shell";
@@ -24,7 +25,7 @@ const short = (n: number | null) => n == null ? "—" : n >= 1_000_000 ? `${(n /
  * 3) oportunidades e temas (só quando existem); 4) criadores ligados; 5) notícias em cards.
  * Usa só o Clipping desta empresa e as tendências selecionadas para ela; nada é inventado quando falta dado.
  */
-export default function Radar({ embedded = false }: { embedded?: boolean } = {}) {
+export default function Radar({ embedded = false, canGenerateIntel = false }: { embedded?: boolean; canGenerateIntel?: boolean } = {}) {
   const clientId = getActiveClientId();
   const company = getActiveClientName() || "Empresa";
   const [view, setView] = useState<ClippingView | null>(null);
@@ -90,6 +91,9 @@ export default function Radar({ embedded = false }: { embedded?: boolean } = {})
   </button>;
 
   const body = <div className="radarPage">
+    <IntelInsightsPanel module="radar_cultural" title="Tendências da semana"
+      description="Comportamentos e assuntos em alta ligados ao tom e aos pilares da marca."
+      canGenerate={canGenerateIntel} />
     <div className="radarTop">
       <p className="clipHeadline" role="status">{headline}</p>
       {embedded ? refresh : null}
