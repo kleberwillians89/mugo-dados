@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronsUpDown } from "lucide-react";
+import { supabase } from "../../app/supabase";
 
 type Props = {
   /** Nome exibido (metadado do perfil ou parte local do e-mail). */
@@ -17,6 +18,11 @@ type Props = {
  */
 export default function UserMenu({ name, email, roleLabel, onLogout }: Props) {
   const [open, setOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState("");
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -49,6 +55,23 @@ export default function UserMenu({ name, email, roleLabel, onLogout }: Props) {
     else if (event.key === "ArrowDown") { event.preventDefault(); items[(index + 1) % items.length]?.focus(); }
     else if (event.key === "ArrowUp") { event.preventDefault(); items[(index - 1 + items.length) % items.length]?.focus(); }
     else if (event.key === "Tab") setOpen(false);
+  }
+
+  async function changePassword(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPasswordMessage("");
+    if (password.length < 10) { setPasswordMessage("A senha deve ter pelo menos 10 caracteres."); return; }
+    if (password !== confirmation) { setPasswordMessage("As senhas não coincidem."); return; }
+    if (!supabase) { setPasswordMessage("Não foi possível verificar sua sessão."); return; }
+    setPasswordBusy(true);
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error || !data.session) throw new Error("Sessão indisponível. Entre novamente.");
+      const result = await supabase.auth.updateUser({ password });
+      if (result.error) throw result.error;
+      setPassword(""); setConfirmation(""); setPasswordMessage("Senha alterada com sucesso.");
+    } catch { setPasswordMessage("Não foi possível alterar a senha. Verifique sua sessão e tente novamente."); }
+    finally { setPasswordBusy(false); }
   }
 
   return (
@@ -89,10 +112,22 @@ export default function UserMenu({ name, email, roleLabel, onLogout }: Props) {
           >
             Sair
           </button>
+          {supabase ? <button type="button" role="menuitem" className="userMenuItem" onClick={() => { setOpen(false); setChangingPassword(true); setPasswordMessage(""); }}>
+            Alterar minha senha
+          </button> : null}
           <a href="/conectar-claude" role="menuitem" className="userMenuItem">Conectar ao Claude</a>
           <a href="/conectar-chatgpt" role="menuitem" className="userMenuItem">Conectar ao ChatGPT</a>
         </div>
       ) : null}
+      {changingPassword ? <div className="userMenuPanel" role="dialog" aria-label="Alterar minha senha">
+        <form onSubmit={(event) => void changePassword(event)}>
+          <label>Nova senha<input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={10} required /></label>
+          <label>Confirmar nova senha<input type="password" autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} minLength={10} required /></label>
+          {passwordMessage ? <p role="status">{passwordMessage}</p> : null}
+          <button type="submit" disabled={passwordBusy}>Salvar senha</button>
+          <button type="button" disabled={passwordBusy} onClick={() => { setChangingPassword(false); setPassword(""); setConfirmation(""); setPasswordMessage(""); }}>Fechar</button>
+        </form>
+      </div> : null}
     </div>
   );
 }

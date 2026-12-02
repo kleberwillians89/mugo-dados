@@ -100,6 +100,18 @@ describe("Login — fluxo preservado", () => {
     expect(onSuccess).toHaveBeenCalledWith(session);
   });
 
+  it("aceita usuário provisionado sem e-mail real e preserva a senha inicial", async () => {
+    const session = { access_token: "fake-token", user: { id: "demo-user", email: "demo@acesso.mugo.ag" } };
+    auth.signInWithPassword.mockResolvedValue({ data: { session }, error: null });
+    const onSuccess = vi.fn();
+    await act(async () => root.render(<Login onPasswordLoginSuccess={onSuccess} />));
+    await type("#email", " Demo ");
+    await type("#password", " senha-inicial ");
+    await submit();
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: "demo@acesso.mugo.ag", password: " senha-inicial " });
+    expect(onSuccess).toHaveBeenCalledWith(session);
+  });
+
   it("credencial inválida: mensagem em português, sem nomes internos de infraestrutura", async () => {
     auth.signInWithPassword.mockResolvedValue({ data: { session: null }, error: new Error("Invalid login credentials") });
     await act(async () => root.render(<Login />));

@@ -188,6 +188,25 @@ class GrantRuleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(activate.await_args.kwargs["patch"], {"status": "active"})
         self.assertEqual({r["permission_code"] for r in upsert.await_args.args[1]}, {"creators.view", "creators.edit"})
 
+    async def test_admin_provisions_confirmed_username_with_exact_password_and_active_tenant(self):
+        auth = AsyncMock(return_value={"id": "new-user"})
+        with patch.object(team_admin, "find_auth_user_by_email", AsyncMock(return_value=None)), \
+             patch("services.client_access._admin_request", auth), \
+             patch.object(team_admin, "sb_insert", AsyncMock()) as membership, \
+             patch.object(team_admin, "_save_overrides", AsyncMock()), \
+             patch.object(team_admin, "sb_update", AsyncMock(return_value=[{"status": "active"}])) as activate, \
+             redirect_stdout(io.StringIO()):
+            result = await team_admin.create_member(client_id="roove", actor=self.ACTOR, name="Conta fictícia", login="demo.roove",
+                password=" senha-ficticia ", preset="visualizacao", view_all=False, access_total=False, codes=[])
+        payload = auth.await_args.kwargs["json"]
+        self.assertEqual(payload["email"], "demo.roove@acesso.mugo.ag")
+        self.assertEqual(payload["password"], " senha-ficticia ")
+        self.assertIs(payload["email_confirm"], True)
+        self.assertEqual(membership.await_args.args[1]["client_id"], "roove")
+        self.assertEqual(activate.await_args.kwargs["patch"], {"status": "active"})
+        self.assertTrue(result["password_applied"])
+        self.assertNotIn(" senha-ficticia ", str(result))
+
     async def test_partial_enrollment_never_activates_membership(self):
         with patch.object(team_admin, "find_auth_user_by_email", AsyncMock(return_value=None)), \
              patch.object(team_admin, "_create_auth_user", AsyncMock(return_value={"id": "fictitious"})), \
@@ -205,6 +224,15 @@ class GrantRuleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(insert.await_args.args[1]["status"], "inactive")
         activate.assert_not_awaited()
         auth.assert_not_awaited()
+
+    async def test_denied_membership_delete_preserves_permissions(self):
+        delete = AsyncMock(side_effect=RuntimeError("LAST_CLIENT_ADMIN"))
+        with patch.object(team_admin, "_linked_team_row", AsyncMock(return_value=False)), \
+             patch.object(team_admin, "_target", AsyncMock()), patch.object(team_admin, "sb_delete", delete):
+            with self.assertRaises(RuntimeError):
+                await team_admin.remove_member(client_id="roove", actor=self.ACTOR, user_id="other")
+        self.assertEqual(delete.await_count, 1)
+        self.assertEqual(delete.await_args.args[0], "client_memberships")
 
     async def test_taken_username_is_rejected(self):
         with patch.object(team_admin, "find_auth_user_by_email", AsyncMock(return_value={"id": "x"})):
