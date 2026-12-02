@@ -22,6 +22,7 @@ ERRORS = {
     "INTEL_UNAVAILABLE": (503, "Novas pesquisas externas estão temporariamente indisponíveis. O histórico continua disponível."),
     "INTEL_MODULE_INVALID": (400, "Módulo inválido."),
     "INTEL_INSIGHT_NOT_FOUND": (404, "Recomendação não encontrada."),
+    "INTEL_PROSPECT_UNAVAILABLE": (503, "As oportunidades da Prospecção ainda não estão ativas neste ambiente (falta a migração da Prospecção)."),
     "AI_PROVIDER_QUOTA": (503, "A IA está sem crédito no provedor desta empresa."),
     "AI_DISABLED": (409, "A IA está desligada para esta empresa. Siga no modo manual."),
 }

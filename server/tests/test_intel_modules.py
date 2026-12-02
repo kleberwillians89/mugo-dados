@@ -136,3 +136,13 @@ class ProspectKeyTests(unittest.TestCase):
         from routes.prospecting import Company, company_record
         row = company_record(Company(name="  Odonto   Vida ", location="Campinas", category="odonto"))
         self.assertEqual(row["external_key"], intel_modules.prospect_key("Odonto Vida", "campinas"))
+
+
+class ProspectTableMissingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_friendly_error_when_prospecting_migration_missing(self):
+        insight = {**INSIGHT, "module": "prospeccao", "recommendations": [{"title": "X", "kind": "empresa", "company": "X", "sources": [1]}]}
+        with patch.object(intel_modules, "_insight", new=AsyncMock(return_value=insight)), \
+                patch.object(intel_modules, "sb_select", new=AsyncMock(side_effect=RuntimeError("relation does not exist"))):
+            with self.assertRaises(StudioError) as ctx:
+                await intel_modules.to_draft("mugo", "i1", 0, user_id="u", author="Equipe")
+        self.assertEqual(ctx.exception.code, "INTEL_PROSPECT_UNAVAILABLE")

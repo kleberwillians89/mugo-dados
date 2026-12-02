@@ -275,8 +275,11 @@ async def _save_prospect(client_id: str, rec: Dict[str, Any], links: List[str]) 
     from .ig_supabase import sb_upsert
     name, location = rec.get("company") or rec["title"], rec.get("location") or ""
     key = prospect_key(name, location)
-    exists = await sb_select("prospecting_companies", select="external_key",
-                             filters={"client_id": f"eq.{client_id}", "external_key": f"eq.{key}"}, limit=1)
+    try:
+        exists = await sb_select("prospecting_companies", select="external_key",
+                                 filters={"client_id": f"eq.{client_id}", "external_key": f"eq.{key}"}, limit=1)
+    except Exception as exc:  # noqa: BLE001 — migração 000181 (Prospecção) não aplicada
+        raise StudioError("INTEL_PROSPECT_UNAVAILABLE") from exc
     if exists:
         return {"kind": "prospeccao", "id": key, "duplicate": True}
     website = rec.get("website") or ""

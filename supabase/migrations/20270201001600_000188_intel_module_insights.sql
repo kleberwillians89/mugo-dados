@@ -1,4 +1,4 @@
--- LOCAL: NAO APLICADA. 000188; depende de 000186 (intel) e 000181 (prospecting_companies). Aditiva e idempotente.
+-- LOCAL: NAO APLICADA. 000188; depende de 000186 (intel). Usa 000181 (prospecting_companies) só se existir. Aditiva e idempotente.
 -- Inteligência externa nos módulos (PR 4/5): recomendações por módulo (Mídia On, Social Media, Prospecção,
 -- E-commerce) guardadas por empresa e reaproveitadas pelos demais módulos sem nova pesquisa.
 
@@ -26,11 +26,18 @@ create policy intel_insights_member_read on public.intel_insights for select to 
   using (public.is_client_member(client_id) or public.is_platform_admin());
 
 -- Prospecção qualificada: fonte, nota de aderência e justificativa (sem dado pessoal).
-alter table public.prospecting_companies
-  add column if not exists source_url text check (source_url is null or (source_url ~ '^https://' and length(source_url) <= 2048)),
-  add column if not exists fit_score integer check (fit_score is null or fit_score between 0 and 100),
-  add column if not exists justification text check (justification is null or length(justification) <= 700),
-  add column if not exists origin text check (origin is null or length(origin) <= 40);
+-- Só se a tabela da Prospecção (000181) já existir; sem ela, esta parte é pulada e roda de novo quando
+-- a 000181 for aplicada (basta rodar esta migration outra vez: é idempotente).
+do $$
+begin
+  if to_regclass('public.prospecting_companies') is not null then
+    alter table public.prospecting_companies
+      add column if not exists source_url text check (source_url is null or (source_url ~ '^https://' and length(source_url) <= 2048)),
+      add column if not exists fit_score integer check (fit_score is null or fit_score between 0 and 100),
+      add column if not exists justification text check (justification is null or length(justification) <= 700),
+      add column if not exists origin text check (origin is null or length(origin) <= 40);
+  end if;
+end $$;
 
 notify pgrst, 'reload schema';
 
