@@ -111,7 +111,10 @@ class ParserTests(unittest.TestCase):
         items = brave.parse({"web": {"results": [{"title": "X", "url": "https://x.com", "age": "2 days ago"}]}},
                             news=False, need="market")
         self.assertIsNone(items[0]["published_at"])
-        self.assertEqual(brave.monthly_remaining(httpx.Headers({"X-RateLimit-Remaining": "1, 1999"})), 1999)
+        self.assertEqual(brave.monthly_remaining(httpx.Headers({"X-RateLimit-Limit": "1, 2000", "X-RateLimit-Remaining": "1, 1999"})), 1999)
+        # Plano por créditos: limite mensal 0 → o "restante 0" não é saldo e não pode bloquear a Brave.
+        self.assertIsNone(brave.monthly_remaining(httpx.Headers({"X-RateLimit-Limit": "2, 0", "X-RateLimit-Remaining": "1, 0"})))
+        self.assertIsNone(brave.monthly_remaining(httpx.Headers({"X-RateLimit-Remaining": "1, 0"})))
         # A Brave responde 422 para "pt": português vai como pt-br.
         self.assertEqual(brave.search_lang("pt", "BR"), "pt-br")
         self.assertEqual(brave.search_lang("pt", "PT"), "pt-pt")
