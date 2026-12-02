@@ -33,6 +33,9 @@ ERRORS = {
     "CLIPPING_NOT_CONFIGURED": (409, "Configure os termos da marca antes de buscar notícias."),
     "CLIPPING_COOLDOWN": (429, "Acabamos de buscar. Tente de novo em alguns minutos."),
     "CLIPPING_NOT_FOUND": (404, "Notícia não encontrada."),
+    "INTEL_LIMIT": (429, "O limite gratuito desta ação no período acabou. O histórico continua disponível; o limite "
+                         "renova na próxima semana (ou mês)."),
+    "INTEL_UNAVAILABLE": (503, "Novas pesquisas externas estão temporariamente indisponíveis. O histórico continua disponível."),
     "STATUS_INVALID": (400, "Status inválido."),
     "BRIEFING_REQUIRED": (422, "Dê um nome e um objetivo para a campanha."),
     "BRIEFING_DATE_INVALID": (422, "Data do briefing inválida."),
@@ -162,13 +165,14 @@ CLIENT_HIDDEN = {"justification", "evidence", "alert_status", "url_hash"}
 
 @router.get("/clipping")
 async def read_clipping(client_id: str, kind: Optional[str] = None, sentiment: Optional[str] = None,
+                        category: Optional[str] = None,
                         q: Optional[str] = Query(default=None, max_length=60), theme: Optional[str] = Query(default=None, max_length=60),
                         min_relevance: Optional[int] = Query(default=None, ge=0, le=100), criticality: Optional[str] = None,
                         authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
     # Cliente lê o clipping da própria empresa; configurar, buscar e tratar notícias é da agência.
     cid = await require_client_read(client_id, authorization)
     view = await clipping.list_clippings(cid, kind=kind, sentiment=sentiment, q=q, theme=theme,
-                                         min_relevance=min_relevance, criticality=criticality)
+                                         min_relevance=min_relevance, criticality=criticality, category=category)
     if await is_agency_user(authorization):
         return view
     settings = view.get("settings") or {}
@@ -260,6 +264,47 @@ async def clipping_to_calendar(client_id: str, clipping_id: UUID, body: Clipping
         return await clipping.to_calendar(cid, str(clipping_id), user_id=uid, date_iso=body.date)
     except StudioError as exc:
         raise _http(exc) from None
+
+
+@router.post("/clipping/{clipping_id}/analyze")
+async def clipping_deep_analysis(client_id: str, clipping_id: UUID, authorization: Optional[str] = Header(default=None)):
+    """Lê a matéria original e refaz a análise com o texto completo (limite de recomendações da semana)."""
+    from services import clipping_intel
+    from services.studio_engines import throttle
+    cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY_ONLY)
+    try:
+        throttle(cid)
+        return await clipping_intel.deep_analysis(cid, str(clipping_id))
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/clipping/{clipping_id}/reference")
+async def clipping_save_reference(client_id: str, clipping_id: UUID, authorization: Optional[str] = Header(default=None)):
+    from services import clipping_intel
+    cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY_ONLY)
+    try:
+        return await clipping_intel.save_reference(cid, str(clipping_id))
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/clipping/{clipping_id}/briefing")
+async def clipping_to_briefing(client_id: str, clipping_id: UUID, authorization: Optional[str] = Header(default=None)):
+    from services import clipping_intel
+    cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY_ONLY)
+    uid = await require_user_id(authorization)
+    try:
+        return await clipping_intel.to_brief(cid, str(clipping_id), user_id=uid, author="Equipe Mugô")
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.get("/clipping/intel-status")
+async def clipping_intel_status(client_id: str, authorization: Optional[str] = Header(default=None)):
+    from services import clipping_intel
+    cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY_ONLY)
+    return await clipping_intel.intel_status(cid)
 
 
 # ---------------------------------------------------------------- campanhas

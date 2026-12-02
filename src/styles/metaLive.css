@@ -77,6 +77,9 @@
 .newsActions .ds-button{min-height:34px;font-size:12px;padding:0 10px}
 .newsCard.is-compact .newsMedia{aspect-ratio:2/1}
 .newsAnalysis{width:100%;font-size:12px}.newsAnalysis p{-webkit-line-clamp:unset;display:block}
+/* Inteligência externa: por que importa e ação recomendada (mesma identidade dos cards) */
+.newsBody p.newsWhy,.newsBody p.newsAction{-webkit-line-clamp:4;font-size:12.5px}
+.newsBody p.newsAction{color:var(--text-primary,#1f2a30);border-left:3px solid #0b6073;padding-left:8px}
 
 /* Radar cultural */
 .radarPage{display:grid;gap:16px;padding-bottom:32px}
