@@ -47,6 +47,21 @@ const open = async (title: string) => {
 const drawerButtons = () => [...host.querySelectorAll("[data-drawer] button")].map((b) => b.textContent);
 
 describe("Tarefas com aprovação", () => {
+  it("limpa filtros sem refazer a consulta e oferece uma única criação com o departamento escolhido", async () => {
+    await show(<TaskBoard canManage isAgency />);
+    const department = host.querySelector('select[aria-label="Departamento"]') as HTMLSelectElement;
+    await act(async () => { department.value = "Design"; department.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(host.textContent).toContain("Nenhuma tarefa corresponde aos filtros.");
+    expect([...host.querySelectorAll("button")].filter((b) => b.textContent === "+ Nova tarefa")).toHaveLength(1);
+    await click("+ Nova tarefa");
+    const area = [...host.querySelectorAll('[data-drawer] label')].find((label) => label.textContent?.startsWith("Departamento"));
+    expect((area?.querySelector("select") as HTMLSelectElement).value).toBe("Design");
+    await click("Cancelar");
+    const calls = crm.listCrmTasks.mock.calls.length;
+    await click("Limpar filtros");
+    expect(host.textContent).not.toContain("Nenhuma tarefa corresponde aos filtros.");
+    expect(crm.listCrmTasks).toHaveBeenCalledTimes(calls);
+  });
   it("oferece as três ações de Social Media no detalhe da tarefa", async () => {
     crm.listCrmTasks.mockResolvedValue({ available: true, tasks: [task("in_progress", { category: "Social Media" })] });
     await show(<TaskBoard canManage isAgency />);
@@ -201,7 +216,7 @@ describe("cartão limpo e Nova tarefa simples (spec do Danilo)", () => {
     crm.createTask.mockResolvedValue({ task: task("pending") });
     await show(<TaskBoard canManage isAgency />);
     const columnsWithAdd = [...host.querySelectorAll(".kanbanCol")].filter((c) => c.querySelector(".taskAddCard")).map((c) => c.querySelector("header b")?.textContent);
-    expect(columnsWithAdd).toEqual(["Pendente"]);  // ninguém cria tarefa direto em outra etapa
+    expect(columnsWithAdd).toEqual([]);  // ninguém cria tarefa direto em outra etapa
     await click("+ Nova tarefa");
     const drawer = host.querySelector("[data-drawer]")!;
     const labels = [...drawer.querySelectorAll("fieldset label.ds-field, fieldset legend")].map((l) => (l.childNodes[0]?.textContent || "").trim());
