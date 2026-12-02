@@ -11,6 +11,10 @@ export function publishState(item: CalendarItem): { tone: "ok" | "wait" | "bad" 
     case "simulado": return { tone: "info", label: "Teste (simulado)" };
   }
   if (item.status === "publicado") return { tone: "ok", label: "Publicado à mão" };
+  if ((item.channel || "instagram") === "instagram" && item.format === "stories" && item.reels_options?.story_sticker) {
+    const label = item.reels_options.story_sticker === "poll" ? "Manual · Enquete" : "Manual · Sticker";
+    return { tone: "wait", label };
+  }
   if (item.status === "aprovado" && item.schedule_confirmed_at) return { tone: "wait", label: "Agendado" };
   return null;
 }

@@ -331,7 +331,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
                   onClick={() => setStickerScale(100)}>Tamanho original</button>
               </div>
             </div>
-            <p className="postArtWarn" role="status">Este Story precisa ser finalizado no aplicativo do Instagram. O Mugô Verso guarda a arte, o horário e as instruções, mas <b>não publicará automaticamente sem o sticker</b>. Na data agendada ficará pendente de publicação manual.</p>
+            <p className="postArtWarn" role="status">Este Story precisa ser finalizado no aplicativo do Instagram. O Mugô Verso guarda a arte, o horário e as instruções. <b>No horário marcado, publique pelo Instagram e adicione o sticker nativo.</b></p>
           </> : <small className="postArtHint">A imagem ou vídeo será publicado automaticamente, sem stickers interativos.</small>}
         </div> : null}
         {canManage && !clientMode ? <div className="postArt">
@@ -447,7 +447,10 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
 
         {item?.status === "aprovado" || item?.status === "publicado" ? <div className="studioPublish">
           <button type="button" onClick={() => void copyCaption()}>{copied ? "Legenda copiada ✓" : "Copiar legenda"}</button>
-          {channel === "instagram" || channel === "facebook" ? <a href={publisherUrl || PUBLISHER_URL} target="_blank" rel="noreferrer noopener">Abrir no Meta Business Suite ↗</a> : null}
+          {interactiveStory ? <>
+            {slides[0] ? <a href={slides[0]} target="_blank" rel="noreferrer noopener">Abrir arte ↗</a> : null}
+            <a href="https://www.instagram.com/" target="_blank" rel="noreferrer noopener">Abrir Instagram ↗</a>
+          </> : channel === "instagram" || channel === "facebook" ? <a href={publisherUrl || PUBLISHER_URL} target="_blank" rel="noreferrer noopener">Abrir no Meta Business Suite ↗</a> : null}
         </div> : null}
 
         {rejectNote !== null ? <div className="postReject">
@@ -467,7 +470,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
         </div> : null}
         {canManage && !clientMode && item && !dirty && item.status === "aprovado" && !item.schedule_confirmed_at ? (autoPublish ? <p className="postPublishWarn">
           Aprovado, mas <b>ainda não vai para o Instagram</b>. Clique em <b>{new Date(item.scheduled_at).getTime() > Date.now() ? "Agendar" : "Publicar agora"}</b> para sair sozinho.</p>
-          : <p className="postPublishWarn">Aprovado. <b>{interactiveStory ? "Este Story exige sticker manual" : channelLabel + " não publica sozinho"}</b>: agende para orientar a equipe na hora, ou marque <b>Já publiquei à mão</b>.</p>) : null}
+          : <p className="postPublishWarn">Aprovado. <b>{interactiveStory ? "Este Story exige sticker manual" : channelLabel + " não publica sozinho"}</b>: reserve o horário para a publicação manual, ou marque <b>Já publiquei à mão</b>.</p>) : null}
         {canManage && !clientMode && item && item.status === "publicado" && !item.publish_status ? <p className="postPublishWarn is-muted">
           Marcado como publicado à mão: o Mugoverso não enviou este post ao {channelLabel}.</p> : null}
         {canManage && !clientMode ? <div className="postActions">
@@ -483,7 +486,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
               </div>
             </details> : null}
             {channel !== "tiktok" && onConfirmSchedule && item.status === "aprovado" && !item.schedule_confirmed_at && new Date(item.scheduled_at).getTime() > Date.now() ? <button type="button" className="ds-button is-primary" disabled={busy} onClick={() => void onConfirmSchedule(false)}>
-              Agendar para {new Date(item.scheduled_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</button> : null}
+              {interactiveStory ? "Agendar publicação manual para" : "Agendar para"} {new Date(item.scheduled_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</button> : null}
             {onConfirmSchedule && autoPublish && item.status === "aprovado" && !item.schedule_confirmed_at ? <button type="button" className={`ds-button${new Date(item.scheduled_at).getTime() > Date.now() ? "" : " is-primary"}`} disabled={busy}
               onClick={() => { if (window.confirm("Publicar agora no Instagram? O post sai em até 5 minutos.")) void onConfirmSchedule(true); }}>Publicar agora</button> : null}
             {item.status === "aprovado" && item.schedule_confirmed_at && !item.publish_status ? <span className="studioOk">✓ Agendado para {new Date(item.scheduled_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}: {channel === "tiktok" ? "confira a configuração do TikTok" : autoPublish ? "publica sozinho no Instagram" : `na hora fica marcado para publicar à mão no ${channelLabel}`}</span> : null}
@@ -495,7 +498,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
               <button type="button" className="ds-button" disabled={busy} onClick={() => void onStatus("aprovado")}>Aprovar</button>
               {item.status !== "rejeitado" && rejectNote === null ? <button type="button" className="ds-button" disabled={busy} onClick={() => setRejectNote(item.review_note || "")}>Pedir ajuste</button> : null}
             </div></details> : null}
-            {item.status === "aprovado" && (!item.schedule_confirmed_at || item.publish_status === "manual") ? <button type="button" className="studioLink" disabled={busy}
+            {item.status === "aprovado" && (!item.schedule_confirmed_at || item.publish_status === "manual" || (interactiveStory && !item.publish_status)) ? <button type="button" className="studioLink" disabled={busy}
               onClick={() => { if (window.confirm(`Isso NÃO publica no ${channelLabel}: só marca no Mugoverso que você já publicou à mão. Continuar?`)) void onStatus("publicado"); }}>Já publiquei à mão</button> : null}
             {item.status === "aprovado" || item.status === "rejeitado" || item.status === "publicado" ? <button type="button" className="ds-button" disabled={busy} onClick={() => void onStatus("rascunho")}>Reabrir</button> : null}
             <button type="button" className="studioLink" disabled={busy} onClick={() => void onDelete()}>Excluir</button>
