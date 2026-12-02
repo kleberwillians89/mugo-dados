@@ -225,6 +225,15 @@ class GrantRuleTests(unittest.IsolatedAsyncioTestCase):
         activate.assert_not_awaited()
         auth.assert_not_awaited()
 
+    async def test_denied_membership_delete_preserves_permissions(self):
+        delete = AsyncMock(side_effect=RuntimeError("LAST_CLIENT_ADMIN"))
+        with patch.object(team_admin, "_linked_team_row", AsyncMock(return_value=False)), \
+             patch.object(team_admin, "_target", AsyncMock()), patch.object(team_admin, "sb_delete", delete):
+            with self.assertRaises(RuntimeError):
+                await team_admin.remove_member(client_id="roove", actor=self.ACTOR, user_id="other")
+        self.assertEqual(delete.await_count, 1)
+        self.assertEqual(delete.await_args.args[0], "client_memberships")
+
     async def test_taken_username_is_rejected(self):
         with patch.object(team_admin, "find_auth_user_by_email", AsyncMock(return_value={"id": "x"})):
             with self.assertRaises(AccessError) as raised:

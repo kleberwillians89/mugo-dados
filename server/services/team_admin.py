@@ -342,9 +342,10 @@ async def remove_member(*, client_id: str, actor: Dict[str, Any], user_id: str) 
     linked_team = await _linked_team_row(client_id, actor, user_id)
     if not linked_team:
         await _target(client_id, actor, user_id)
+    # Não apagar permissões antes de confirmar a remoção: o banco pode recusá-la.
+    await sb_delete("client_memberships", filters={"client_id": f"eq.{client_id}", "user_id": f"eq.{user_id}"})
     await sb_delete("client_member_permissions", filters={"client_id": f"eq.{client_id}", "user_id": f"eq.{user_id}"},
                     returning="minimal")
-    await sb_delete("client_memberships", filters={"client_id": f"eq.{client_id}", "user_id": f"eq.{user_id}"})
     ta.invalidate(client_id, user_id)
     print(f"[team][remove] client_id={client_id} actor={actor['user_id']} status=ok")
     return {"ok": True, "user_id": user_id, "account_preserved": True}
