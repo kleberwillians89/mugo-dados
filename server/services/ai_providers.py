@@ -12,6 +12,23 @@ from .ai_runtime import AiRuntime, AiRuntimeError, bounded_output_tokens
 from .ai_usage import track
 
 
+_SECRETS = re.compile(r"(sk-[A-Za-z0-9_\-]{6,}|AIza[0-9A-Za-z_\-]{10,}|[A-Za-z0-9_\-]{32,})")
+
+
+def provider_error_detail(response: Any) -> str:
+    """Tipo + trecho curto da mensagem de erro do provedor, sem nada que pareça chave. Só para log do servidor."""
+    try:
+        error = response.json().get("error") or {}
+    except (ValueError, TypeError, AttributeError):
+        return "-"
+    if not isinstance(error, dict):
+        return "-"
+    kind = str(error.get("type") or error.get("status") or error.get("code") or "-")[:60]
+    message = _SECRETS.sub("[redacted]", str(error.get("message") or ""))
+    message = re.sub(r"\s+", " ", message).strip()[:200]
+    return f"{kind}: {message}" if message else kind
+
+
 def _image(value: str) -> tuple[str, str]:
     match = re.fullmatch(r"data:(image/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/=\s]+)", str(value))
     if not match:
@@ -73,7 +90,10 @@ async def structured_json(runtime: AiRuntime, *, instructions: str, prompt: str,
                 code = "AI_PROVIDER_AUTH"
         except (ValueError, TypeError, AttributeError):
             pass
-        # A mensagem do provedor pode ecoar chave/prompt; nunca propagá-la.
+        # A mensagem do provedor pode ecoar chave/prompt; nunca propagá-la ao usuário. No log do servidor vai só o
+        # tipo do erro e um trecho curto, com qualquer coisa parecida com chave removida, para diagnóstico.
+        print(f"[ai_provider] provider={runtime.provider} model={runtime.model} feature={feature} "
+              f"status={response.status_code} code={code} detail={provider_error_detail(response)}")
         record(code)
         status = 503 if code == "AI_PROVIDER_QUOTA" else 429 if response.status_code == 429 else 403 if response.status_code == 403 else 422 if response.status_code < 500 else 502
         raise AiRuntimeError(code, "O provedor recusou a solicitacao. Confira a chave, o modelo e os limites.", status)
