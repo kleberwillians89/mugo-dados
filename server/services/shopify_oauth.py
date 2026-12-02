@@ -18,6 +18,7 @@ from .generic_connections import (
     get_connection,
     upsert_connection,
 )
+from .crypto import encrypt_secret
 from .connection_resolver import resolve_generic_connection
 from .ig_supabase import sb_insert, sb_select, sb_update
 from .integration_errors import IntegrationError, from_httpx_error
@@ -225,6 +226,7 @@ async def resolve_shopify_connection_context(
             code="SHOPIFY_REAUTH_REQUIRED",
             provider="shopify",
         ) from exc
+    token_payload = await _current_shopify_token(cid, domain, row, token_payload)
     access_token = str(token_payload.get("access_token") or "").strip()
     if not access_token:
         raise IntegrationError(
@@ -371,7 +373,7 @@ async def exchange_code(*, shop_domain: str, code: str) -> Dict[str, Any]:
         async with httpx.AsyncClient(timeout=30) as client:
             response = await client.post(
                 f"https://{shop}{path}",
-                json={"client_id": config["client_id"], "client_secret": config["client_secret"], "code": code},
+                json={"client_id": config["client_id"], "client_secret": config["client_secret"], "code": code, "expiring": 1},
             )
             response.raise_for_status()
     except Exception as exc:
@@ -385,7 +387,74 @@ async def exchange_code(*, shop_domain: str, code: str) -> Dict[str, Any]:
     payload = response.json()
     if not payload.get("access_token"):
         raise RuntimeError("Shopify não retornou token offline.")
+    if not payload.get("refresh_token") or not payload.get("expires_in"):
+        raise RuntimeError("A Shopify não retornou um token offline renovável.")
     return payload
+
+
+def _shopify_token_storage(token: Dict[str, Any]) -> tuple[Dict[str, Any], str | None]:
+    payload = {"access_token": token["access_token"]}
+    if not token.get("refresh_token"):
+        return payload, None
+    lifetime = int(token["expires_in"])
+    if lifetime <= 0:
+        raise ValueError("Prazo inválido para o token Shopify.")
+    payload["refresh_token"] = token["refresh_token"]
+    return payload, (datetime.now(timezone.utc) + timedelta(seconds=lifetime)).isoformat()
+
+
+def _shopify_refresh_due(row: Dict[str, Any]) -> bool:
+    expires_at = row.get("token_expires_at")
+    return bool(expires_at and datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
+                <= datetime.now(timezone.utc) + timedelta(minutes=5))
+
+
+async def _current_shopify_token(
+    client_id: str, shop: str, row: Dict[str, Any], payload: Dict[str, Any],
+) -> Dict[str, Any]:
+    if not _shopify_refresh_due(row):
+        return payload
+    connection_id = str(row["id"])
+    async with guarded_sync(client_id=client_id, provider="shopify_token",
+                            connection_id=connection_id, ttl_seconds=60):
+        latest = await get_connection(client_id, connection_id, include_token=True)
+        payload = json.loads(latest.get("_token") or "{}")
+        if latest.get("disconnected_at") or not payload.get("access_token"):
+            raise IntegrationError("Reconecte a loja Shopify.", status_code=401,
+                                   code="SHOPIFY_REAUTH_REQUIRED", provider="shopify")
+        if not _shopify_refresh_due(latest):
+            return payload
+        if not payload.get("refresh_token"):
+            raise IntegrationError("Reconecte a loja Shopify.", status_code=401,
+                                   code="SHOPIFY_REAUTH_REQUIRED", provider="shopify")
+        config = await settings_for_shop(shop)
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                response = await client.post(
+                    f"https://{shop}/admin/oauth/access_token",
+                    json={"client_id": config["client_id"], "client_secret": config["client_secret"],
+                          "grant_type": "refresh_token", "refresh_token": payload["refresh_token"]},
+                )
+                response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise from_httpx_error("shopify", exc, operation="renovar a autorização da loja") from exc
+
+        token = response.json()
+        if not token.get("refresh_token"):
+            raise IntegrationError("A Shopify não retornou um token de renovação.", status_code=502,
+                                   code="SHOPIFY_REFRESH_INVALID", provider="shopify")
+        refreshed, expires_at = _shopify_token_storage(token)
+        updated = await sb_update(
+            "integration_connections",
+            filters={"id": f"eq.{connection_id}", "client_id": f"eq.{client_id}",
+                     "disconnected_at": "is.null", "encrypted_token": f"eq.{latest['encrypted_token']}"},
+            patch={"encrypted_token": encrypt_secret(json.dumps(refreshed)), "token_expires_at": expires_at,
+                   "updated_at": datetime.now(timezone.utc).isoformat()},
+        )
+        if not updated:
+            raise IntegrationError("A conexão Shopify mudou. Tente novamente.", status_code=409,
+                                   code="SHOPIFY_CONNECTION_CHANGED", provider="shopify", retryable=True)
+        return refreshed
 
 
 async def fetch_shop(shop_domain: str, access_token: str) -> Dict[str, Any]:
@@ -1082,11 +1151,13 @@ async def save_shopify_connection(
     existing = await sb_select("shopify_stores", filters={"shop_domain": f"eq.{domain}"}, limit=1)
     if existing and str(existing[0].get("client_id") or "") != client_id:
         raise RuntimeError("Esta loja Shopify já pertence a outra empresa.")
+    token_payload, expires_at = _shopify_token_storage(token)
     connection = await upsert_connection(
         client_id=client_id,
         provider="shopify",
         external_key=domain,
-        token_payload=json.dumps({"access_token": token["access_token"]}),
+        token_payload=json.dumps(token_payload),
+        token_expires_at=expires_at,
         user_id=user_id,
         status="connected",
         account_id=str(shop.get("id") or ""),

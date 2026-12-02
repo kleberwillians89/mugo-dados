@@ -45,7 +45,7 @@ export default function EmailMarketing({ initialTab = "campanhas", canOpenIntegr
         {tab === "fluxos" ? <FlowsPanel canEdit={canEdit} sender={status} onOpenSender={() => setTab("remetente")}
           onOpenIntegrations={canOpenIntegrations ? () => openAppRoute("integrations") : undefined}
           onOpenCampaigns={canOpenWhatsApp ? () => openAppRoute("whatsapp", "area=bulk") : undefined} /> : null}
-        {tab === "carrinho" ? <CartRecoveryPanel canEdit={canEdit} /> : null}
+        {tab === "carrinho" ? <CartRecoveryPanel canEdit={canEdit} onOpenLists={() => setTab("listas")} /> : null}
       </div>
     </Shell>
   );

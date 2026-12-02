@@ -267,3 +267,29 @@ class RooveConnectionLookupTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExpiringShopifyTokenTests(unittest.IsolatedAsyncioTestCase):
+    async def test_legacy_connection_keeps_its_existing_token(self):
+        token = {"access_token": TOKEN}
+        self.assertEqual(await shopify_oauth._current_shopify_token("roove", ROOVE_SHOP, {}, token), token)
+
+    async def test_code_exchange_requests_expiring_token(self):
+        response = httpx.Response(
+            200, json={"access_token": TOKEN, "refresh_token": "renewable", "expires_in": 3600},
+            request=httpx.Request("POST", "https://example.com/admin/oauth/access_token"),
+        )
+        client = AsyncMock()
+        post = client.__aenter__.return_value.post
+        post.return_value = response
+        with (
+            patch.object(shopify_oauth.httpx, "AsyncClient", return_value=client),
+            patch.object(shopify_oauth, "settings_for_shop", AsyncMock(return_value={
+                "client_id": "client", "client_secret": "secret",
+            })),
+        ):
+            token = await shopify_oauth.exchange_code(shop_domain=ROOVE_SHOP, code=CODE)
+        self.assertEqual(post.await_args.kwargs["json"]["expiring"], 1)
+        payload, expires_at = shopify_oauth._shopify_token_storage(token)
+        self.assertEqual(payload["refresh_token"], "renewable")
+        self.assertIsNotNone(expires_at)
