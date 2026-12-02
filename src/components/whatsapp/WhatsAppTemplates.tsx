@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { getActiveClientId } from "../../app/activeClient";
 import {
   listWhatsAppTemplates, submitWhatsAppTemplate,
-  type WaTemplate, type WaTemplateInput,
+  type WaTemplate, type WaTemplateInput, type WaTemplateLinkButton,
 } from "../../app/whatsapp";
 import "./WhatsAppTemplates.css";
 
@@ -44,8 +44,11 @@ export default function WhatsAppTemplates({ draft }: { draft?: WaTemplateInput |
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [available, setAvailable] = useState(true);
+  const buttons = form.buttons || [];
   const count = Math.min(5, vars(form.body));
   const update = (patch: Partial<WaTemplateInput>) => setForm((old) => ({ ...old, ...patch }));
+  const updateButton = (index: number, patch: Partial<WaTemplateLinkButton>) =>
+    update({ buttons: buttons.map((button, position) => position === index ? { ...button, ...patch } : button) });
   const refresh = useCallback(async () => {
     try {
       const result = await listWhatsAppTemplates();
@@ -146,10 +149,30 @@ export default function WhatsAppTemplates({ draft }: { draft?: WaTemplateInput |
         <input maxLength={60} value={form.footer || ""} placeholder="Ex.: Equipe Roove"
           onChange={(e) => update({ footer: e.target.value })} />
       </label>
+      <fieldset className="waTemplateButtons" disabled={busy}>
+        <legend>Botões de link (opcional)</legend>
+        {buttons.map((button, index) => <div className="waTemplateGrid" key={index}>
+          <label>Texto do botão {index + 1}
+            <input required maxLength={25} value={button.text} placeholder="Ex.: Ver perfumes"
+              onChange={(e) => updateButton(index, { text: e.target.value })} />
+          </label>
+          <label>Link HTTPS do botão {index + 1}
+            <input required type="url" pattern="https://.+" maxLength={2000} value={button.url} placeholder="https://"
+              onChange={(e) => updateButton(index, { url: e.target.value })} />
+          </label>
+          <button type="button" className="waLinkButton"
+            onClick={() => update({ buttons: buttons.filter((_, position) => position !== index) })}>Remover botão {index + 1}</button>
+        </div>)}
+        {buttons.length < 2 ? <button type="button" className="waLinkButton"
+          onClick={() => update({ buttons: [...buttons, { text: "", url: "" }] })}>+ Adicionar botão de link</button> : null}
+      </fieldset>
       <div className="waTemplatePreview">
         <strong>Prévia da mensagem</strong>
         <p>{preview || "Seu texto aparecerá aqui."}</p>
         {form.footer ? <small>{form.footer}</small> : null}
+        {buttons.length ? <ul className="waTemplatePreviewButtons">
+          {buttons.map((button, index) => <li key={index}>{button.text.trim() || "Botão de link"}</li>)}
+        </ul> : null}
       </div>
       <p className="waMuted">Enviar à Meta solicita aprovação deste modelo; não envia mensagens aos clientes. O modelo só poderá ser usado em automações após aprovação e consentimento dos destinatários.</p>
       <div className="waFormActions">
