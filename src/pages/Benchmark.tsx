@@ -5,6 +5,7 @@ import {
   addBenchmarkCompetitor, addBenchmarkEvidence, autoBenchmarkCompetitors, getBenchmarkOverview, refreshBenchmarkInstagram, removeBenchmarkCompetitor,
   type BenchmarkCategory, type BenchmarkInstagramRow, type BenchmarkOverview,
 } from "../app/benchmark";
+import IntelInsightsPanel from "../components/intel/IntelInsightsPanel";
 import PageHeader from "../components/data/PageHeader";
 import PricesSection from "../components/benchmark/PricesSection";
 import Shell from "../components/Shell";
@@ -169,6 +170,9 @@ export default function Benchmark() {
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     {notice ? <p role="status" className="studioNotice">{notice}</p> : null}
 
+    <IntelInsightsPanel module="benchmarking" title="Benchmarking com evidências"
+      description="Preços, promoções, frete e lançamentos observados nas páginas públicas dos concorrentes cadastrados."
+      canGenerate={canEdit} />
     <section className="bmCard" aria-labelledby="bm-ig">
       <div className="bmCardHead">
         <div>

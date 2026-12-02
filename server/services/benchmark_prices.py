@@ -340,3 +340,49 @@ async def run_all() -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 — cooldown ou conta sem Meta conectada: segue
             print(f"[benchmark_prices] instagram_skip client_id={cid} {type(exc).__name__}")
     return total
+
+
+async def public_robots(home: str):
+    """Política do domínio para leitura de benchmark. Em caso de dúvida, não coleta."""
+    from urllib.robotparser import RobotFileParser
+
+    parts = urlsplit(home)
+    url = urlunsplit(("https", parts.netloc, "/robots.txt", "", ""))
+    policy = RobotFileParser(url)
+    try:
+        response = await _fetch(url, accept="text/plain")
+    except (PriceError, httpx.HTTPError):
+        return None
+    if response.status_code in (404, 410):
+        policy.allow_all = True
+    elif response.status_code == 200 and "text/plain" in response.headers.get("content-type", ""):
+        policy.parse(response.text.splitlines())
+    else:
+        return None
+    return policy
+
+
+def page_facts(text: str) -> List[Dict[str, str]]:
+    """Extrai trechos literais e curtos, sem estimar valores nem deduzir condições."""
+    from .external_intel.safety import clean_text, looks_like_injection
+
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"https?://\S+", "", text)
+    patterns = {
+        "preco": r"(?:R\$|US\$|€)\s*\d+(?:\.\d{3})*(?:,\d{2})?",
+        "promocao": r"\b\d{1,3}\s*%\s*(?:off|de desconto)\b",
+        "frete": r"\b(?:frete|entrega)\s+(?:gr[áa]tis|gratuita|gratuito|por\s+R\$\s*\d+(?:,\d{2})?)\b",
+        "lancamento": r"\blan[çc]amentos?\s*(?::|–|—|-)\s*[^.!?;|\n]{3,95}",
+    }
+    out = []
+    for kind, pattern in patterns.items():
+        match = re.search(pattern, text, flags=re.I)
+        if match is None:
+            continue
+        # Preserve a condição ao redor do dado (por exemplo, valor mínimo para frete grátis).
+        start = max(0, match.start() - 45)
+        end = min(len(text), match.end() + 90)
+        quote = clean_text(text[start:end], 250)
+        if not looks_like_injection(quote):
+            out.append({"kind": kind, "text": quote})
+    return out

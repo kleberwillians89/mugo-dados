@@ -23,16 +23,17 @@ from .ig_supabase import sb_insert, sb_select, sb_update
 from .studio_calendar import StudioError
 
 TABLE = "intel_insights"
-MODULES = ("midia_on", "social_media", "prospeccao", "ecommerce", "eventos", "radar_cultural")
-SOURCED_MODULES = ("eventos", "radar_cultural")
+MODULES = ("midia_on", "social_media", "prospeccao", "ecommerce", "eventos", "radar_cultural", "benchmarking")
+SOURCED_MODULES = ("eventos", "radar_cultural", "benchmarking")
 CALENDAR_MODULES = ("social_media", "eventos", "radar_cultural")
 CONTENT_MODULES = ("social_media", "radar_cultural")
 MAX_SOURCES = 12
 
 # Ação do limite gratuito consumida por geração (ver store.LIMIT_KEYS).
 LIMIT_ACTION = {"midia_on": "recomendacoes", "social_media": "recomendacoes", "ecommerce": "concorrentes",
-                "prospeccao": "pesquisa_manual", "eventos": "recomendacoes", "radar_cultural": "recomendacoes"}
+                "prospeccao": "pesquisa_manual", "eventos": "recomendacoes", "radar_cultural": "recomendacoes", "benchmarking": "concorrentes"}
 SECTIONS = {
+    "benchmarking": ["marca", "negocio", "produtos_mais_vendidos", "concorrentes"],
     "midia_on": ["marca", "negocio", "campanhas_ativas", "criativos_pagos", "kpis", "campanhas_que_mais_venderam",
                  "vendas_por_origem", "plano_de_midia", "concorrentes", "funil_do_site"],
     "social_media": ["marca", "negocio", "posts", "horarios", "aprendizados", "aprendizados_da_marca", "voz_do_publico",
@@ -43,6 +44,7 @@ SECTIONS = {
     "radar_cultural": ["marca", "negocio", "aprendizados_da_marca", "calendario_do_mes"],
 }
 KIND_ENUM = {
+    "benchmarking": ["benchmarking", "oportunidade"],
     "midia_on": ["criativo", "palavra_chave", "posicionamento", "teste", "landing_page"],
     "social_media": ["tendencia", "pauta", "roteiro", "legenda", "formato"],
     "ecommerce": ["produto", "preco", "colecao", "oportunidade", "benchmarking"],
@@ -51,6 +53,9 @@ KIND_ENUM = {
     "radar_cultural": ["tendencia", "pauta"],
 }
 ROLE = {
+    "benchmarking": ("Compare o contexto da marca com os dados literais observados nas páginas dos concorrentes. "
+                     "Proponha ações que respondam aos fatos citados. Em vez de repetir preços e números, remeta "
+                     "às evidências pelo índice. Não deduza condições de frete, oferta ou lançamento."),
     "radar_cultural": ("Identifique comportamentos e assuntos da última semana documentados pelas fontes. "
                        "Cruze cada sinal com o tom de voz e um pilar da marca e proponha uma pauta com gancho, "
                        "formato e roteiro quando relevante. Se o sinal não tiver evidência, descarte."),
@@ -151,7 +156,7 @@ def sources_block(items: List[Dict[str, Any]]) -> str:
 def public_sources(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [{"n": i + 1, "title": it.get("title"), "url": it.get("url"), "source_name": it.get("source_name"),
              "author": it.get("author"), "published_at": it.get("published_at"), "collected_at": it.get("collected_at"),
-             "provider": it.get("provider")} for i, it in enumerate(items)]
+             "provider": it.get("provider"), **({"facts": it["facts"]} if it.get("facts") else {})} for i, it in enumerate(items)]
 
 
 def validate_recommendations(module: str, rows: Any, n_sources: int, *, items: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
@@ -170,6 +175,14 @@ def validate_recommendations(module: str, rows: Any, n_sources: int, *, items: O
                "sources": refs, "evidence": "fontes externas" if refs else "dados internos da marca"}
         if module in SOURCED_MODULES and not refs:
             continue
+        if module in SOURCED_MODULES:
+            # Links vêm exclusivamente das fontes numeradas, nunca do texto gerado.
+            texts = [value for value in rec.values() if isinstance(value, str)]
+            texts += [str(row.get(key) or "") for key in ("cidade", "gancho", "legenda", "roteiro")]
+            if any(re.search(r"https?://|www\.", value, re.I) for value in texts):
+                continue
+            if module == "benchmarking" and any(re.search(r"\d", value) for value in texts):
+                continue
         if module == "eventos":
             from .event_radar import sourced_event_date
             rec.update({"event_date": sourced_event_date(row.get("data_evento"), refs, items) if items else "data a confirmar",
@@ -220,8 +233,13 @@ async def generate(client_id: str, module: str, *, user_id: Optional[str], extra
         raise StudioError("INTEL_LIMIT" if claim.get("reason") == "tenant_limit" else "INTEL_UNAVAILABLE")
     package = await build_content_intelligence(client_id)
     name = await _client_name(client_id)
-    research = await _research(client_id, module, plan_searches(module, _segment_terms(package, name), extra))
-    items = research["items"]
+    if module == "benchmarking":
+        from .benchmark import public_page_evidence
+        items = await public_page_evidence(client_id)
+        research = {"status": "ok" if items else "no_results", "items": items}
+    else:
+        research = await _research(client_id, module, plan_searches(module, _segment_terms(package, name), extra))
+        items = research["items"]
     if module in SOURCED_MODULES and not items:
         raise StudioError("INTEL_UNAVAILABLE")
     internal = to_prompt(package, sections=SECTIONS[module], limit=9000)
@@ -237,7 +255,12 @@ async def generate(client_id: str, module: str, *, user_id: Optional[str], extra
                           prompt=f"DADOS DA MARCA {name}:\n{internal}{asked}\n\n{sources_block(items) or 'PESQUISA PÚBLICA: nenhuma disponível agora.'}",
                           schema_name=f"intel_{module}", schema=_schema(module), temperature=0.3, timeout=120)
     recs = validate_recommendations(module, data.get("recomendacoes"), len(items), items=items)
-    row = {"client_id": client_id, "module": module, "summary": _clean(data.get("resumo"), 1200) or None,
+    summary = _clean(data.get("resumo"), 1200)
+    if module in SOURCED_MODULES and re.search(r"https?://|www\.", summary, re.I):
+        summary = ""
+    if module == "benchmarking" and re.search(r"\d", summary):
+        summary = ""
+    row = {"client_id": client_id, "module": module, "summary": summary or None,
            "recommendations": recs, "sources": public_sources(items), "search_status": research["status"],
            "created_by": user_id}
     try:
@@ -310,11 +333,12 @@ async def to_draft(client_id: str, insight_id: str, index: int, *, user_id: str,
         draft = await _save_prospect(client_id, rec, links)
     else:
         from .studio_briefs import create_brief
-        request = (f"[{'Mídia On' if module == 'midia_on' else 'E-commerce'}] {rec['title']}\n{rec.get('description') or ''}\n"
+        channel = {"midia_on": "Mídia On", "ecommerce": "E-commerce", "benchmarking": "Benchmarking"}[module]
+        request = (f"[{channel}] {rec['title']}\n{rec.get('description') or ''}\n"
                    f"Por quê: {rec.get('why') or ''}\nAção sugerida: {rec.get('action') or ''}\n"
                    "Rascunho para revisão da equipe: não alterar orçamento nem campanhas sem aprovação.")
         brief = await create_brief(client_id, request=request, links=links, user_id=user_id, author=author, team=True,
-                                   prebuilt=brief_from(rec, module, "Mídia On" if module == "midia_on" else "E-commerce"))
+                                   prebuilt=brief_from(rec, module, channel))
         draft = {"kind": "briefing", "id": brief.get("id")}
     recs[index] = {**rec, "draft": draft}
     await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{insight_id}"},

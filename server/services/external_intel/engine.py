@@ -122,7 +122,8 @@ async def search(query: IntelQuery, *, deadline_seconds: float = 25.0,
         return _result(STATUS_INVALID, reason=str(exc))
     params = {"max": query.max_results, "fresh": query.freshness_days, "c": query.country, "l": query.lang}
     key = cache.query_hash(query.need, subject, params)
-    hit = cache.get(key)
+    cache_result = not (query.need == NEED_PAGE and query.extra.get("transient"))
+    hit = cache.get(key) if cache_result else None
     if hit is not None:
         return {**hit, "cached": True, "query_hash": key}
     if config.budget_backend() == "supabase":
@@ -138,13 +139,13 @@ async def search(query: IntelQuery, *, deadline_seconds: float = 25.0,
                                "url": subject if query.need == NEED_PAGE else query.url})
 
     async def load() -> Dict[str, Any]:
-        return await _run(normalized, key, deadline_seconds, client)
-    result = await cache.single_flight(key, load)
+        return await _run(normalized, key, deadline_seconds, client, cache_result=cache_result)
+    result = await cache.single_flight(key, load) if cache_result else await load()
     return {**result, "query_hash": key}
 
 
 async def _run(query: IntelQuery, key: str, deadline_seconds: float,
-               client: Optional[httpx.AsyncClient]) -> Dict[str, Any]:
+               client: Optional[httpx.AsyncClient], *, cache_result: bool = True) -> Dict[str, Any]:
     started = time.monotonic()
     registry = providers.active()
     tried: List[Dict[str, Any]] = []
@@ -195,7 +196,8 @@ async def _run(query: IntelQuery, key: str, deadline_seconds: float,
             status = STATUS_OK if items else STATUS_NO_RESULTS
             result = _result(status, items=items, provider=name, providers_tried=tried)
             ttl = cache.DEFAULT_TTL.get(query.need, 3600) if items else EMPTY_TTL
-            cache.put(key, result, ttl)
+            if cache_result:
+                cache.put(key, result, ttl)
             await _notify({"query": query, "query_hash": key, "result": result,
                            "elapsed_ms": int((time.monotonic() - started) * 1000)})
             return result
@@ -243,9 +245,12 @@ async def _tenant_ai(query: IntelQuery, tried: List[Dict[str, Any]]) -> Optional
 
 
 async def read_page(url: str, *, client_id: Optional[str] = None, feature: str = "leitura",
-                    title: Optional[str] = None) -> Dict[str, Any]:
+                    title: Optional[str] = None, transient: bool = False) -> Dict[str, Any]:
+    extra = {"title": title} if title else {}
+    if transient:
+        extra["transient"] = True
     return await search(IntelQuery(need=NEED_PAGE, url=url, client_id=client_id, feature=feature, max_results=1,
-                                   extra={"title": title} if title else {}))
+                                   extra=extra))
 
 
 async def news(query: str, *, client_id: Optional[str], feature: str, days: int = 7, max_results: int = 10) -> Dict[str, Any]:
