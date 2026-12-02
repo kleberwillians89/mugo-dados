@@ -197,6 +197,24 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(s["by_channel"]["whatsapp"]["pulado"], 1)
 
 
+class CheckoutContactUpdateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_checkout_without_contact_becomes_open_after_contact_arrives(self):
+        checkout = {**CHECKOUT, "created_at": cr._now().isoformat()}
+        with (
+            patch.object(cr, "sb_select", AsyncMock(return_value=[{"status": "sem_contato"}])),
+            patch.object(cr, "get_settings", AsyncMock(return_value=cr.DEFAULTS)),
+            patch.object(cr, "sb_update", AsyncMock()) as update,
+        ):
+            await cr.upsert_checkout("ruah", checkout)
+
+        request = update.await_args.kwargs
+        self.assertEqual(request["filters"]["client_id"], "eq.ruah")
+        self.assertEqual(request["filters"]["status"], "eq.sem_contato")
+        self.assertEqual(request["patch"]["status"], "aberto")
+        self.assertTrue(request["patch"]["contact_enc"])
+        self.assertIsNotNone(request["patch"]["next_step_at"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

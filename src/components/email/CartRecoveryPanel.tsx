@@ -3,7 +3,7 @@ import { Mail, MessageCircle, Plus, Trash2 } from "lucide-react";
 import { formatDateTimeSaoPaulo } from "../../app/dataFormat";
 import {
   CART_STATUS_LABEL, CART_VARIABLE_HINT, delayLabel, getCartRecovery, getWaTemplates, previewCartEmail, registerCartWebhooks, saveCartSettings,
-  type CartOverview, type CartSettings, type CartStep, type HtmlReport, type WaNumber, type WaTemplate,
+  type CartOverview, type CartStatus, type CartSettings, type CartStep, type HtmlReport, type WaNumber, type WaTemplate,
 } from "../../app/emailMarketing";
 import BlockEditor from "./BlockEditor";
 import EmailPreview from "./EmailPreview";
@@ -16,7 +16,8 @@ const WA_VARS: { id: CartSettings["whatsapp_variables"][number]; label: string }
 ];
 const TOUCH_LABEL: Record<string, string> = { enviado: "enviado", simulado: "simulado", pulado: "pulado", falhou: "falhou" };
 
-export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean }) {
+export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: boolean; onOpenLists?: () => void }) {
+  const [cartStatus, setCartStatus] = useState<CartStatus | "todos">("todos");
   const [data, setData] = useState<CartOverview | null>(null);
   const [settings, setSettings] = useState<CartSettings | null>(null);
   const [wa, setWa] = useState<{ numbers: WaNumber[]; templates: WaTemplate[]; provider?: string; send_supported?: boolean } | null>(null);
@@ -43,6 +44,7 @@ export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean }) {
   if (!data || !settings) return error ? <p className="emError" role="alert">{error}</p> : <p className="emMuted">Carregando carrinhos…</p>;
   const shopify = data.provider === "shopify";
   const s = data.summary;
+  const visibleCarts = data.recent.filter(cart => cartStatus === "todos" || cart.status === cartStatus);
   const change = (patch: Partial<CartSettings>) => setSettings({ ...settings, ...patch });
   const setStep = (index: number, patch: Partial<CartStep>) => change({ steps: settings.steps.map((st, i) => (i === index ? { ...st, ...patch } : st)) });
   const hasWa = settings.steps.some((st) => st.channel === "whatsapp");
@@ -221,13 +223,23 @@ export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean }) {
       </div>
 
       <section className="emCard">
-        <h2>Últimos carrinhos</h2>
+        <div className="emCardHead">
+          <h2>Últimos carrinhos</h2>
+          {onOpenLists && <button className="ds-button" type="button" onClick={onOpenLists}>Listas de clientes</button>}
+        </div>
+        <label className="emField">Filtrar por situação
+          <select value={cartStatus} onChange={event => setCartStatus(event.target.value as CartStatus | "todos")}>
+            <option value="todos">Todas as situações</option>
+            {Object.entries(CART_STATUS_LABEL).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+          </select>
+        </label>
         {data.recent.length === 0 ? <p className="emEmpty">Nenhum carrinho abandonado nos últimos 30 dias{settings.webhooks_registered_at ? "" : " (o aviso de checkout ainda não foi ligado)"}.</p> : (
+          visibleCarts.length === 0 ? <p className="emEmpty">Nenhum carrinho recente nesta situação.</p> :
           <div className="emTableWrap">
             <table className="emTable">
               <thead><tr><th>Quando</th><th>Itens</th><th>Valor</th><th>Último contato</th><th>Situação</th></tr></thead>
               <tbody>
-                {data.recent.map((c) => (
+                {visibleCarts.map((c) => (
                   <tr key={c.checkout_id}>
                     <td>{c.created_at ? formatDateTimeSaoPaulo(c.created_at) : "—"}</td>
                     <td>{c.first_item || "—"}{c.items > 1 ? <small> + {c.items - 1}</small> : null}</td>
