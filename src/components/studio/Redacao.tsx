@@ -1,3 +1,4 @@
+import { uiMessage as message } from "../../app/uiMessage";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, List, ListOrdered, Quote, Redo2, RemoveFormatting, TriangleAlert, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -16,7 +17,6 @@ import {
 import { createDocumentFromTask, linkTaskWork, listRedacaoReviewTargets, submitRedacaoReview, type RedacaoReviewTarget, type TaskContext } from "../../app/taskWork";
 import KanbanTaskStart from "../work/KanbanTaskStart";
 
-const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 const SAVE_DELAY_MS = 1200;
 
 /** Texto da IA (parágrafos separados por linha em branco) vira HTML seguro para o editor. */
@@ -297,7 +297,7 @@ function DocumentEditor({ doc, canManage, onSaved, onNotice, onArchived }: {
     try { await navigator.clipboard.writeText(editor.getText({ blockSeparator: "\n\n" })); onNotice("Texto copiado."); } catch { /* segue na tela */ }
   }
 
-  const status = { salvo: `Salvo ${when(savedAt)}`, pendente: "Alterações não salvas…", salvando: "Salvando…", erro: "Não salvou. Tentando de novo ao editar." }[saveState];
+  const status = { salvo: `Salvo ${when(savedAt)}`, pendente: "Alterações não salvas…", salvando: "Salvando…", erro: "Não foi possível salvar." }[saveState];
 
   return <div className="redacaoDoc">
     <div className="redacaoHead">
@@ -307,6 +307,7 @@ function DocumentEditor({ doc, canManage, onSaved, onNotice, onArchived }: {
         <label>Tipo<select value={kind} disabled={!canManage} onChange={(e) => { const k = e.target.value as DocKind; setKind(k); queue({ kind: k }); }}>
           {(Object.keys(DOC_KIND_LABEL) as DocKind[]).map((k) => <option key={k} value={k}>{DOC_KIND_LABEL[k]}</option>)}</select></label>
         <span className={`redacaoSave is-${saveState}`} aria-live="polite">{status}</span>
+        {saveState === "erro" && canManage ? <button type="button" className="ds-button" onClick={() => void flush()}>Tentar salvar novamente</button> : null}
         <span className="redacaoCount">{counts?.words ?? 0} palavras · {counts?.chars ?? 0} caracteres</span>
         <button type="button" className="studioLink" onClick={() => void copyText()}>Copiar texto</button>
         <button type="button" className="studioLink" onClick={downloadWord}>Baixar (Word)</button>

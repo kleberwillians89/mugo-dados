@@ -1,3 +1,4 @@
+import { uiMessage as message } from "../app/uiMessage";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
@@ -14,9 +15,6 @@ import MemberDepartmentsEditor, { DepartmentChips } from "../components/team/Mem
 import LinkExistingDrawer from "../components/team/LinkExistingDrawer";
 import "../styles/users.css";
 
-function message(cause: unknown, fallback: string) {
-  return cause instanceof Error && cause.message ? cause.message : fallback;
-}
 
 type Editing = { member: TeamMember | null; name: string; login: string; password: string } & PermissionInput;
 
@@ -41,6 +39,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   const [linking, setLinking] = useState(false);
 
   const load = useCallback(async () => {
+    setError(null);
     try {
       const [cat, list] = await Promise.all([getTeamCatalog(), listTeamMembers()]);
       if (getActiveClientId() !== clientId) return;
@@ -168,7 +167,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       {canManage && isTeam ? <button type="button" className="ds-button" onClick={() => setLinking(true)}>Adicionar usuário existente</button> : null}
       {canManage ? <button type="button" className="ds-button is-primary" onClick={openNew} disabled={!catalog}>+ Novo usuário</button> : null}
     </div>
-    {error ? <div className="ds-notice is-negative" role="alert"><p className="ds-noticeTitle">{error}</p></div> : null}
+    {error ? <div className="ds-notice is-negative" role="alert"><p className="ds-noticeTitle">{error}</p>{!members ? <button type="button" className="ds-button" onClick={() => void load()}>Tentar novamente</button> : null}</div> : null}
     {notice ? <div className="ds-notice is-positive" role="status"><p className="ds-noticeTitle">{notice}</p></div> : null}
     {secret ? <div className="ds-notice is-warning usersSecret" role="status">
       <p className="ds-noticeTitle">Anote e envie para a pessoa: esta senha não aparece de novo.</p>
@@ -179,7 +178,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       </div>
     </div> : null}
 
-    {!members ? <p>Carregando…</p> : !shown.length ? <p className="usersMuted">Nenhum usuário {filter === "inactive" ? "inativo" : filter === "active" ? "ativo" : ""}.</p> :
+    {!members ? (!error ? <p role="status">Carregando usuários…</p> : null) : !shown.length ? <p className="usersMuted">Nenhum usuário {filter === "inactive" ? "inativo" : filter === "active" ? "ativo" : ""}.</p> :
       <div className="usersScroll"><table className="ds-table usersTable">
         <thead><tr><th>Pessoa</th><th>Perfil</th><th>Áreas</th><th>Acesso</th><th>Status</th><th>Último acesso</th><th aria-label="Ações" /></tr></thead>
         <tbody>{shown.map((m) => <tr key={m.user_id}>
@@ -213,7 +212,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       void load();
     }} />
     <Drawer open={Boolean(editing)} width="lg" title={editing?.member ? `Permissões de ${editing.member.name || editing.member.login}` : "Novo usuário"}
-      description="Escolha um perfil pronto e ajuste tela por tela. Alterar exige ver." onClose={() => { if (!busy) setEditing(null); }}>
+      description="Escolha um perfil e ajuste as permissões. Para permitir alterações, habilite também a visualização." onClose={() => { if (!busy) setEditing(null); }}>
       {editing && catalog ? <form className="usersForm" onSubmit={submit}>
         {!editing.member ? <>
           <label className="ds-field">Nome<input maxLength={120} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Ana Souza" /></label>

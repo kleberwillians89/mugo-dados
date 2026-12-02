@@ -75,6 +75,7 @@ describe("Briefing", () => {
     const person = form.querySelector("select[aria-label='Responsável']") as HTMLSelectElement;
     await act(async () => { person.value = "u-liliu"; person.dispatchEvent(new Event("change", { bubbles: true })); });
     const due = form.querySelector("input[type=date]") as HTMLInputElement;
+    expect(due.value).toBe("2026-11-27");
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(due, "2026-11-25");
       due.dispatchEvent(new Event("input", { bubbles: true }));
@@ -84,6 +85,8 @@ describe("Briefing", () => {
     expect(api.briefTask).toHaveBeenCalledWith("b1", { role: "designer", assignee_user_id: "u-liliu", assignee_name: "Liliu", due_date: "2026-11-25", note: null });
     expect(host.textContent).toContain("Encaminhado: Social Media + tarefa de Liliu");
     expect(host.textContent).toContain("Tarefa de Liliu");
+    expect(due.value).toBe("2026-11-25");
+    expect(person.value).toBe("u-liliu");
   });
 
   it("encaminha só para a tela, sem criar tarefa, e o destino que falhou pode ser repetido", async () => {

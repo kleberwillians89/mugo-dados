@@ -1,3 +1,4 @@
+import { uiMessage as message } from "../../app/uiMessage";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../../app/activeClient";
 import { CRM_UNAVAILABLE_TEXT, TASK_EVENT, TASK_PRIORITY, TASK_STATUS, cancelTask, createTask, dueInfo, listAssignees, listTaskBoard, getTaskArchiveSettings, saveTaskArchiveSettings, archiveTask, taskApproval, taskHistory, transitionTask, updateTask, type CrmTask, type CrmUnavailable, type Person, type TaskScope, type TaskAction, type TaskEvent, type TaskInput, type TaskStatus } from "../../app/crm";
@@ -12,7 +13,6 @@ import { OPEN, displayName, handleFromName, monthKey, sortTasks } from "./taskBo
 import { OPEN_TASK_EVENT, kanbanCache } from "../shell/workKanban.helpers";
 import "../../styles/studio.css";  // o quadro também aparece no Início, fora das telas do Studio
 
-const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 const DEPARTMENTS = ["Desenvolvimento", "Design", "Mídia", "Social Media", "Criação", "Redação", "Dados", "CRM", "Operações", "Estratégia", "Atendimento"];
 
 
@@ -364,16 +364,17 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
       <label>até <input type="date" aria-label="Prazo até" value={end} min={start} onChange={(e) => { setEnd(e.target.value); setOffset(0); }} /></label>
       <label className="taskToggle"><input type="checkbox" checked={showCancelled} onChange={(e) => { setShowCancelled(e.target.checked); setOffset(0); }} /> Mostrar canceladas</label>
       {late ? <span className="taskLateBadge">{late} atrasada{late > 1 ? "s" : ""}</span> : null}
-      {canManage ? <button type="button" className="ds-button is-primary taskNew" onClick={() => setDraft(emptyDraft(isAgency))}>+ Nova tarefa</button> : null}
+      {canManage ? <button type="button" className="ds-button is-primary taskNew" onClick={() => setDraft({ ...emptyDraft(isAgency), category: department })}>+ Nova tarefa</button> : null}
     </div>
     {scope.mine_only ? <p className="libHint taskMineOnly">Você vê as tarefas em que é responsável (ou que criou). Ao terminar, envie para a aprovação interna.</p> : null}
     <p className="libHint">{isAgency ? "Quadro independente de tarefas para todas as áreas. Arraste os cartões entre as colunas de execução ou abra para editar e comentar. Itens em aprovação seguem seu próprio fluxo." : "Tarefas da sua empresa, com responsáveis, prazos e etapas."}</p>
     <div className="taskSummary" role="status"><strong>{visible.length}</strong> tarefas nesta página <span>·</span> <strong>{visible.filter((t) => OPEN.includes(t.status)).length}</strong> abertas <span>·</span> <strong>{late}</strong> atrasadas</div>
-    {error ? <p role="alert" className="studioError">{error}</p> : null}
+    {error ? <div role="alert" className="studioError"><p>{error}</p>{!draft ? <button type="button" className="ds-button" disabled={loading || busy} onClick={() => void load()}>Tentar novamente</button> : null}</div> : null}
     {notice && !draft ? <p role="status" className="studioOk">{notice}{sentLink ? <> <a href={sentLink.href} target="_blank" rel="noreferrer noopener">{sentLink.label}</a></> : null}</p> : null}
     {unavailable ? <div className="studioEmpty"><p>{CRM_UNAVAILABLE_TEXT[unavailable]}</p></div> : null}
-    {loading && !tasks.length ? <p>Carregando…</p> : null}
-    {!loading && !unavailable && !error && !tasks.length && !postCards.length ? <div className="studioEmpty"><p>Nenhuma tarefa para {clientName} ainda.{canManage ? " Clique em + Nova tarefa." : ""}</p></div> : null}
+    {loading && !tasks.length ? <p role="status">Carregando tarefas…</p> : null}
+    {!loading && !unavailable && !error && !visible.length && !postCards.length && Boolean(query || who || department || statusFilter || start || end) ? <div className="studioEmpty"><p>Nenhuma tarefa corresponde aos filtros.</p><button type="button" className="ds-button" onClick={() => { setQuery(""); setWho(""); setDepartment(""); setStatusFilter(""); setStart(""); setEnd(""); setOffset(0); setTaskView("team"); }}>Limpar filtros</button></div> : null}
+    {!loading && !unavailable && !error && !tasks.length && !postCards.length && !(query || who || department || statusFilter || start || end) ? <div className="studioEmpty"><p>Nenhuma tarefa para {clientName} ainda.{canManage ? " Clique em + Nova tarefa." : ""}</p></div> : null}
     {!unavailable && (tasks.length || postCards.length) ? <div className="kanban is-compact taskBoard" aria-label="Quadro de tarefas">
       {columns.map((status) => {
         const list = sortTasks(visible.filter((t) => t.status === status));
@@ -392,8 +393,6 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
           </div>)}
           {colPosts.map((p) => <PostCard key={`post-${p.id}`} post={p} onOpen={() => { setReviewError(null); setReview(p); }} />)}
           {!list.length && !colPosts.length ? <p className="taskColEmpty">Nada aqui.</p> : null}
-          {canManage && status === "pending" ? <button type="button" className="taskAddCard"
-            onClick={() => setDraft({ ...emptyDraft(isAgency), category: department })}>+ Nova tarefa</button> : null}
         </section>;
       })}
     </div> : null}
