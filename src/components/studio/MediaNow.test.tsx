@@ -23,6 +23,7 @@ describe("Sua mídia agora", () => {
       unavailable: [{ canal: "Meta", code: "AD_META_RATE_LIMITED", message: "Mostrando o último dado salvo (sincronizado em 30/11 às 16:05).", retryable: true, fallback: true }] });
     await act(async () => { root.render(<MediaNow showRecommendations={false} />); }); await flush();
     expect(host.textContent).toContain("Campanha 1");
+    expect(host.textContent).toContain("Status atual não confirmado");
     expect(host.querySelector(".mediaNowFallback")?.textContent).toContain("último dado salvo");
     expect(host.querySelector('[role="alert"]')).toBeNull();
   });
@@ -32,7 +33,7 @@ describe("Sua mídia agora", () => {
       unavailable: [{ canal: "Meta", code: "AD_META_RATE_LIMITED", message: "A Meta limitou temporariamente as leituras desta conta.", retryable: true }] });
     await act(async () => { root.render(<MediaNow showRecommendations={false} />); }); await flush();
     expect(host.textContent).toContain("A Meta limitou temporariamente");
-    expect(host.textContent).not.toContain("Nenhuma campanha no ar agora.");
+    expect(host.textContent).not.toContain("Nenhuma campanha com dados recentes.");
   });
 
   it("só campanhas no ar, com o número do objetivo e o sinal", async () => {
@@ -62,7 +63,7 @@ describe("Sua mídia agora", () => {
   it("nenhuma no ar: diz isso, sem palpite", async () => {
     api.getMediaNow.mockResolvedValue({ campaigns: [], spend_7d: 0 });
     await act(async () => { root.render(<MediaNow showRecommendations />); }); await flush();
-    expect(host.textContent).toContain("Nenhuma campanha no ar agora.");
+    expect(host.textContent).toContain("Nenhuma campanha com dados recentes.");
     expect(api.getLiveRead).not.toHaveBeenCalled();
   });
 });

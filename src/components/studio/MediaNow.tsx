@@ -9,6 +9,7 @@ const SIGNAL: Record<MediaNowSignal, { label: string; tone: string }> = {
 };
 const brl = (n: number | null | undefined) => n == null ? "—" : n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const hasLiveStatus = (campaign: MediaNowCampaign) => campaign.canal === "Meta" && campaign.fonte !== "ultima_sincronizacao";
 const int = (n: number | null | undefined) => n == null ? "—" : Math.round(n).toLocaleString("pt-BR");
 
 /** "Sua mídia agora": só campanhas no ar, cada uma com o número que importa para o objetivo dela. Sem palpite. */
@@ -28,7 +29,7 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
     getMediaNow().then((out) => {
       if (!alive || getActiveClientId() !== clientId) return;
       setItems(out.campaigns); setSpend7(out.spend_7d); setUnavailable(out.unavailable || []);
-      const judgeable = new Set(out.campaigns.filter((c) => c.recomendavel).map((c) => c.id));
+      const judgeable = new Set(out.campaigns.filter((c) => c.recomendavel && (hasLiveStatus(c) || c.canal === "Google")).map((c) => c.id));
       if (showRecommendations && judgeable.size) {
         // Recomendação da IA só sobre campanha ativa com dado suficiente; no máximo 3.
         getLiveRead().then((read) => { if (alive) setTips((read.melhorias || []).filter((n) => judgeable.has(n.id)).slice(0, 3)); })
@@ -47,20 +48,20 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
   return <>
     <section className="ds-section mediaNow" aria-labelledby="media-now-title">
       <div className="mediaNowHead">
-        <div><h2 id="media-now-title">Campanhas</h2><small>Meta ao vivo · Google pela última sincronização</small></div>
+        <div><h2 id="media-now-title">{history ? "Campanhas" : "Desempenho das campanhas recentes"}</h2><small>Status ao vivo quando disponível</small></div>
         {reportLink}
       </div>
-      <div className="mediaNowStatusFilters" role="group" aria-label="Status das campanhas">
-        <button type="button" className="ds-button" aria-pressed={view === "active"} onClick={() => setView("active")}>Ativas</button>
+      {history ? <div className="mediaNowStatusFilters" role="group" aria-label="Status das campanhas">
+        <button type="button" className="ds-button" aria-pressed={view === "active"} onClick={() => setView("active")}>Ativas e recentes</button>
         <button type="button" className="ds-button" aria-pressed={view === "closed"} onClick={() => setView("closed")}>Encerradas</button>
-      </div>
+      </div> : null}
       {view === "closed" ? history : <>
       {error ? <p role="alert" className="studioError">{error}</p> : null}
-      {items === null && !error ? <p className="libHint" role="status">Lendo as campanhas no ar…</p> : null}
+      {items === null && !error ? <p className="libHint" role="status">Consultando campanhas…</p> : null}
       {unavailable.map((u) => u.fallback
         ? <div key={u.code + u.canal} className="ds-notice mediaNowFallback" role="status"><p>{u.message}</p></div>
         : <p key={u.code + u.canal} role="alert" className="studioError">{u.message}</p>)}
-      {items && !items.length && !unavailable.length ? <p className="mediaNowEmpty">Nenhuma campanha no ar agora.</p> : null}
+      {items && !items.length && !unavailable.length ? <p className="mediaNowEmpty">Nenhuma campanha com dados recentes.</p> : null}
       {items && items.length ? <>
         <div className="mediaNowFilters" role="group" aria-label="Filtrar campanhas">
           <label>Campanha<input type="search" placeholder="Buscar por nome" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
@@ -73,7 +74,7 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
         <ul className="mediaNowList">{filtered.map((c) => {
           const s = SIGNAL[c.sinal];
           return <li key={c.id} className={s.tone}>
-            <div className="mediaNowName"><b>{c.campanha}</b><small>{c.canal} · {c.objetivo}{c.verba_diaria ? ` · ${brl(c.verba_diaria)}/dia` : ""}</small></div>
+            <div className="mediaNowName"><b>{c.campanha}</b><small>{c.canal} · {hasLiveStatus(c) ? "Campanha ativa na Meta · entrega não verificada" : "Status atual não confirmado"} · {c.objetivo}{c.verba_diaria ? ` · ${brl(c.verba_diaria)}/dia` : ""}</small></div>
             <dl>
               <div><dt>Investido</dt><dd>{brl(c.investido)}</dd></div>
               <div><dt>{cap(c.resultado.label)}</dt><dd>{int(c.resultado.value)}</dd></div>
@@ -92,14 +93,14 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
     {view === "active" && items ? <section className="ds-section mediaNowTips" aria-labelledby="media-now-analysis">
       <h2 id="media-now-analysis">Resumo de desempenho</h2>
       <dl className="mediaNowTotals" aria-label="Resumo de desempenho">
-        <div><dt>Campanhas no ar</dt><dd>{items.length}</dd></div>
+        <div><dt>Campanhas com status ativo na Meta</dt><dd>{items.filter(hasLiveStatus).length}</dd></div>
         <div><dt>Investimento nos últimos 7 dias</dt><dd>{brl(spend7)}</dd></div>
         <div><dt>Pedem atenção</dt><dd className={counts.atencao ? "is-warn" : ""}>{counts.atencao}</dd></div>
       </dl>
     </section> : null}
     {view === "active" && showRecommendations && tips && tips.length ? <section className="ds-section mediaNowTips" aria-labelledby="media-now-tips">
       <h2 id="media-now-tips">O que a Mugô recomenda</h2>
-      <small>Só sobre campanhas no ar há pelo menos 7 dias e com investimento suficiente para julgar.</small>
+      <small>Campanhas com histórico e investimento suficientes para avaliar.</small>
       <ol>{tips.map((t) => <li key={`${t.id}:${t.texto}`}><b>{t.campanha}</b> <small>({t.canal})</small>: {t.texto}</li>)}</ol>
     </section> : null}
   </>;

@@ -25,7 +25,7 @@ const FILTERS: { value: CampaignFilter; label: string }[] = [
   { value: "finished", label: "Encerradas / arquivadas" },
   { value: "review", label: "Em análise" },
   { value: "issues", label: "Com problemas" },
-  { value: "other", label: "Outros" },
+  { value: "other", label: "Sem entrega confirmada" },
 ];
 const labelFor = (state: CampaignFilter) => ({
   all: "Todos", active: "Ativa (anúncio apto)", paused: "Pausada", finished: "Encerrada",
@@ -37,7 +37,7 @@ export default function MediaClientCampaigns() {
   const clientId = getActiveClientId();
   const clientName = getActiveClientName();
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
-  const [status, setStatus] = useState<CampaignFilter>("active");
+  const [status, setStatus] = useState<CampaignFilter>("all");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +45,7 @@ export default function MediaClientCampaigns() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true); setError(null); setCampaigns([]); setStatus("active"); setSearch("");
+    setLoading(true); setError(null); setCampaigns([]);
     if (!clientId) {
       setLoading(false);
       setError("Selecione uma empresa para visualizar suas campanhas.");
@@ -78,9 +78,8 @@ export default function MediaClientCampaigns() {
   return <section className="mediaAllClients" aria-labelledby="media-all-clients-heading">
     <div className="mediaAllClientsHeading">
       <div>
-        <span className="mediaAllClientsEyebrow">MÍDIA ON / CAMPANHAS DA EMPRESA</span>
-        <h2 id="media-all-clients-heading">Campanhas de {clientName}</h2>
-        <p>Status consultado diretamente na Meta para esta empresa. “Ativa” exige ao menos um anúncio apto; isso não comprova impressões recentes.</p>
+        <h2 id="media-all-clients-heading">Status das campanhas Meta · {clientName}</h2>
+        <p>Confira quais campanhas estão ativas, pausadas ou encerradas.</p>
       </div>
       <button className="ds-button" type="button" disabled={loading} onClick={() => setRefreshKey((k) => k + 1)}>Atualizar campanhas</button>
     </div>
