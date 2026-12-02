@@ -219,6 +219,19 @@ export function BusinessDeck({ b, summary, month }: { b: MonthlyBusiness; summar
         <Card label="Pedidos no mês anterior" value={int(v.pedidos_mes_anterior)} /><Card label="Faturamento no mês anterior" value={brl(v.faturamento_mes_anterior)} />
       </div>
     </Slide> : null}
+    {b.mercado?.length ? <Slide className="srBiz srMarket">
+      <Month label={label} upper />
+      <h2 className="srTitle">O que aconteceu no mercado no mês</h2>
+      <ul className="srInsightList">
+        {b.mercado.map((source) => {
+          const date = source.published_at || source.collected_at;
+          return <li key={source.url}>
+            <a href={source.url} target="_blank" rel="noreferrer noopener">{source.title}</a>
+            <small> · {source.source_name}{date ? ` · ${source.published_at ? "Publicado" : "Coletado"} em ${new Date(date).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}</small>
+          </li>;
+        })}
+      </ul>
+    </Slide> : null}
     {summary ? <Slide className="srInsights">
       <h2 className="srTitle">Resumo e<br />próximos passos</h2>
       <div className="srInsightList">{lines.map((t, i) => t ? <p key={i} className={t.endsWith(":") ? "srBizHead" : ""}>{t.endsWith(":") ? t : `> ${t}`}</p> : <br key={i} />)}</div>
@@ -299,7 +312,7 @@ export default function SocialReport({ isAgency = false }: { isAgency?: boolean 
       <label className="srMonthPick">Mês<input type="month" value={month} max={new Date().toISOString().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} /></label>
       {isAgency ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => void closeMonth()}>{busy === "close" ? "Fechando o mês… (até 3 min)" : monthly?.exists ? "Atualizar números do mês" : "Fechar o mês"}</button> : null}
       {isAgency && !monthly?.exists ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => void build()}>{busy === "build" ? "Buscando na Meta… (até 2 min)" : d ? "Atualizar só o social" : "Gerar só o social"}</button> : null}
-      <button type="button" className="ds-button is-primary" disabled={!d} onClick={() => window.print()}>Baixar PDF</button>
+      <button type="button" className="ds-button is-primary" disabled={!d && !hasBusiness(monthly?.data) && !monthly?.summary} onClick={() => window.print()}>Baixar PDF</button>
     </div>} />
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     {notice ? <p className="studioNotice" role="status">{notice}</p> : null}

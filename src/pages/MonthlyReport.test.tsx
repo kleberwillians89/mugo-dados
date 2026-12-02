@@ -35,6 +35,20 @@ describe("Relatório mensal", () => {
     expect(text).toContain("> Aumentar a verba do anúncio Legging");
   });
 
+  it("exibe o mercado no relatório liberado mesmo sem outras métricas", async () => {
+    social.getSocialReport.mockResolvedValue({ month: "2026-11", built: false });
+    monthly.getMonthlyReport.mockResolvedValue({
+      exists: true, status: "liberado",
+      data: { mercado: [{ title: "Feira do setor", url: "https://news.example.org/feira", source_name: "Jornal",
+        published_at: null, collected_at: "2026-11-13T12:00:00Z", justification: "INFORMAÇÃO INTERNA" }] },
+    });
+    await act(async () => { root.render(<SocialReport />); });
+    expect(host.textContent).toContain("O que aconteceu no mercado no mês");
+    expect(host.textContent).toContain("Jornal · Coletado em 13/11/2026");
+    expect(host.querySelector('a[href="https://news.example.org/feira"]')?.textContent).toBe("Feira do setor");
+    expect(host.textContent).not.toContain("INFORMAÇÃO INTERNA");
+  });
+
   it("equipe vê rascunho, libera e cria o link", async () => {
     social.getSocialReport.mockResolvedValue({ month: "2026-10", built: false });
     monthly.getMonthlyReport.mockResolvedValue({ exists: true, status: "rascunho", data: BIZ, summary: "ok" });
