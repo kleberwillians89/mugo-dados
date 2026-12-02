@@ -45,6 +45,22 @@ class ScopeValidationFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(granted["read_customers"])
         self.assertTrue(granted["read_products"])
 
+    async def test_graphql_http_200_with_errors_falls_back_to_token_scopes(self):
+        response = httpx.Response(
+            200, json={"errors": [{"message": "Query unavailable"}]},
+            request=httpx.Request("POST", "https://example.com/graphql.json"),
+        )
+        client = AsyncMock()
+        client.__aenter__.return_value.post.return_value = response
+        with patch.object(shopify_oauth.httpx, "AsyncClient", return_value=client):
+            granted = await shopify_oauth.validate_shopify_oauth_scopes(
+                shop_domain=ROOVE_SHOP,
+                access_token=TOKEN,
+                required_scopes=tuple(shopify_oauth.SHOPIFY_REQUIRED_CONNECTION_SCOPES),
+                granted_scopes=GRANTED,
+            )
+        self.assertTrue(granted["read_all_orders"])
+
     async def test_graphql_failure_without_granted_scopes_still_rejects(self):
         # Comportamento anterior no callback: fallback vazio rejeitava tudo.
         with patch.object(shopify_oauth.httpx, "AsyncClient", side_effect=failing_graphql):

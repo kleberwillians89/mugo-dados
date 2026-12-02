@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { readShopifyOwnApps, saveShopifyOwnApp, type ShopifyOwnApps } from "../../app/onboardingApi";
+import { deleteShopifyOwnApp, readShopifyOwnApps, saveShopifyOwnApp, type ShopifyOwnApps } from "../../app/onboardingApi";
 
 /**
  * App Shopify desta loja. A Shopify só instala app de distribuição personalizada na loja para a qual ele foi gerado,
@@ -27,6 +27,22 @@ export default function ShopifyOwnApp({ shopDomain }: { shopDomain: string }) {
     } finally { setBusy(false); }
   }
 
+  async function remove(shopDomain: string) {
+    if (!window.confirm(`Remover o cadastro do app Shopify de ${shopDomain}? Para usar este app de novo, será preciso cadastrar as credenciais novamente.`)) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      setData(await deleteShopifyOwnApp(shopDomain));
+      setAppId("");
+      setSecret("");
+      setNote({ ok: true, text: "Cadastro do app removido do Verso." });
+    } catch (cause) {
+      setNote({ ok: false, text: cause instanceof Error && cause.message ? cause.message : "Não foi possível remover o cadastro." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const apps = data?.apps || [];
   return <details className="shopifyOwnApp" style={{ marginTop: 12 }}>
     <summary>App Shopify desta loja {apps.length ? `· ${apps.map((a) => `${a.shop_domain} (${a.client_id_hint})`).join(", ")}` : "· usando o app padrão"}</summary>
@@ -40,6 +56,8 @@ export default function ShopifyOwnApp({ shopDomain }: { shopDomain: string }) {
       <input aria-label="Client Secret" placeholder="Client Secret" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} disabled={busy} autoComplete="new-password" />
       <button type="button" className="btn btnGhost" disabled={busy || !shop.trim() || !appId.trim() || !secret.trim()} onClick={() => void save()}>
         {busy ? "Salvando…" : apps.some((a) => a.shop_domain === shop.trim()) ? "Trocar o app desta loja" : "Salvar app da loja"}</button>
+      {apps.map(app => <button key={app.shop_domain} type="button" className="btn btnGhost" disabled={busy}
+        onClick={() => void remove(app.shop_domain)}>Remover app cadastrado · {app.shop_domain}</button>)}
       {note ? <p role={note.ok ? "status" : "alert"} style={{ margin: 0, fontSize: 13, color: note.ok ? "#1f6b45" : "#b42318" }}>{note.text}</p> : null}
     </div>
   </details>;

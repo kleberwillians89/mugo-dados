@@ -75,7 +75,7 @@ Configuração manual não sensível no backend (não executada):
 MCP_ENABLED=true
 MCP_PUBLIC_URL=https://api.dados.mugoagencia.com.br/mcp
 MCP_FRONTEND_URL=https://dados.mugoagencia.com.br
-MCP_ALLOWED_REDIRECT_URIS=https://claude.ai/api/mcp/auth_callback
+MCP_ALLOWED_REDIRECT_URIS=https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect
 MCP_PILOT_CLIENT_IDS=<IDs autorizados no piloto, ou vazio>
 ```
 
@@ -87,6 +87,8 @@ MCP_PILOT_CLIENT_IDS=<IDs autorizados no piloto, ou vazio>
 6. Pedir listagem de empresas, freshness e indicadores de uma empresa autorizada, sem sincronizar nem gerar IA no Mugô.
 7. Repetir com outro usuário/tenant, remover membership de uma conta de teste autorizada e conferir negação seguinte.
 8. Revogar a conexão e comprovar 401. Testar mobile e conta viewer; nunca acessar tenant de terceiros.
+
+Para conectar o ChatGPT, use Menu Mugô → Conectar ao ChatGPT. No ChatGPT, crie um app personalizado com a URL MCP e OAuth. Confirme o callback exibido na configuração do app e, se for diferente do estável acima, adicione a URI exata à allowlist.
 
 Callback confirmado na documentação oficial atual: https://claude.com/docs/connectors/building/authentication .
 Não foram acrescentados callbacks presumidos para outros domínios. Protocolos do SDK pinado:

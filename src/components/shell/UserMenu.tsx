@@ -116,6 +116,7 @@ export default function UserMenu({ name, email, roleLabel, onLogout }: Props) {
             Alterar minha senha
           </button> : null}
           <a href="/conectar-claude" role="menuitem" className="userMenuItem">Conectar ao Claude</a>
+          <a href="/conectar-chatgpt" role="menuitem" className="userMenuItem">Conectar ao ChatGPT</a>
         </div>
       ) : null}
       {changingPassword ? <div className="userMenuPanel" role="dialog" aria-label="Alterar minha senha">

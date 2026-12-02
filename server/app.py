@@ -83,6 +83,7 @@ from routes.channels import router as channels_router
 from routes.crm import router as crm_router
 from routes.hooks import router as hooks_router
 from routes.lead_capture import router as lead_capture_router
+from routes.prospecting import router as prospecting_router
 from routes.capture_landing import router as capture_landing_router
 from routes.ruah_public_capture import router as ruah_public_capture_router
 from routes.roove_first_access import router as roove_first_access_router
@@ -446,6 +447,7 @@ app.include_router(me_router)
 app.include_router(task_work_router)
 app.include_router(hooks_router)
 app.include_router(lead_capture_router)
+app.include_router(prospecting_router)
 app.include_router(capture_landing_router)
 app.include_router(ruah_public_capture_router)
 app.include_router(roove_first_access_router)

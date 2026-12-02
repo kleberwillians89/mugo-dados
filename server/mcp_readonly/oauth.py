@@ -178,6 +178,7 @@ async def authorization_server(request):
     return JSONResponse({"issuer": issuer, "authorization_endpoint": issuer + "/oauth/authorize", "token_endpoint": issuer + "/oauth/token",
         "registration_endpoint": issuer + "/oauth/register", "revocation_endpoint": issuer + "/oauth/revoke",
         "response_types_supported": ["code"], "grant_types_supported": ["authorization_code", "refresh_token"],
+        "authorization_response_iss_parameter_supported": True,
         "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["none"], "scopes_supported": [SCOPE]})
 
 
@@ -202,7 +203,7 @@ async def register(request):
         raise ToolFailure("Registro não autorizado.")
     cid = str(uuid.uuid4())
     # Nome é metadado visível apenas na conta que autorizar; nunca é logado.
-    name = data.get("client_name", "Claude")
+    name = data.get("client_name", "Aplicativo MCP")
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
         raise ToolFailure("Nome de aplicativo inválido.")
     await sb_insert("mcp_oauth_clients", {"id": cid, "client_name": name.strip(), "redirect_uris": redirects}, returning="minimal")
@@ -224,15 +225,16 @@ async def consent(request):
     uid = await verified_user(request)
     data = await body(request)
     params = await authorization_parameters(data)
+    _, _, issuer = settings()
     if data.get("approve") is not True:
-        return JSONResponse({"redirect_url": callback(params["redirect_uri"], error="access_denied", state=params["state"])})
+        return JSONResponse({"redirect_url": callback(params["redirect_uri"], error="access_denied", state=params["state"], iss=issuer)})
     # Nenhum escopo de tenant vem do browser: o token é do usuário e cada
     # chamada de ferramenta revalida o acesso à empresa.
     await authorized_companies(uid)
     code = secrets.token_urlsafe(48)
     await sb_insert("mcp_oauth_codes", {"code_hash": digest(code), "user_id": uid, "oauth_client_id": params["client_id"],
         "redirect_uri": params["redirect_uri"], "resource": params["resource"], "challenge": params["code_challenge"]}, returning="minimal")
-    return JSONResponse({"redirect_url": callback(params["redirect_uri"], code=code, state=params["state"])})
+    return JSONResponse({"redirect_url": callback(params["redirect_uri"], code=code, state=params["state"], iss=issuer)})
 
 
 @endpoint("/oauth/token", method="POST", public=True)
