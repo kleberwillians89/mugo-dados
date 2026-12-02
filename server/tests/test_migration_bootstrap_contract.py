@@ -25,6 +25,11 @@ BRIEFING_MIGRATIONS = (
     "20270201000500_000177_redacao_review_submit.sql",
     "20270201000600_000178_redacao_review_decision.sql",
 )
+RESERVED_MIGRATIONS = {
+    182: "20270201001000_000182_team_task_permission_codes.sql",
+    183: "20270201001100_000183_protect_last_client_admin.sql",
+    184: "20270201001200_000184_client_ai_providers.sql",
+}
 TIKTOK_SCHEDULE_MIGRATION = "20270201000700_000179_tiktok_direct_schedule.sql"
 
 
@@ -49,6 +54,14 @@ def assert_migration_sequence(test: unittest.TestCase, names: list[str]) -> None
         test.assertEqual(sorted(briefing_names), list(BRIEFING_MIGRATIONS))
     elif TIKTOK_SCHEDULE_MIGRATION in names:
         excluded_numbers.update(briefing_numbers)
+
+    # Reservas de outras PRs: ausência permitida, nomes/colisões conferidos se presentes.
+    for number, expected_name in RESERVED_MIGRATIONS.items():
+        present = [name for name in names if int(name.split("_", 2)[1]) == number]
+        if present:
+            test.assertEqual(present, [expected_name])
+        else:
+            excluded_numbers.add(number)
 
     unique_numbers = sorted(set(logical_numbers))
     expected = [

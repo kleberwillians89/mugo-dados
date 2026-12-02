@@ -83,7 +83,7 @@ def _mine(row: Dict[str, Any], user_id: str) -> bool:
 
 
 async def _rows(client_id: str, *, status: Optional[str], limit: int, client_view: bool,
-                only_user: Optional[str] = None) -> List[Dict[str, Any]]:
+                only_user: Optional[str] = None, offset: int = 0) -> List[Dict[str, Any]]:
     filters = {"client_id": f"eq.{client_id}"}
     if status:
         filters["status"] = f"eq.{status}"
@@ -91,7 +91,9 @@ async def _rows(client_id: str, *, status: Optional[str], limit: int, client_vie
         filters["status"] = f"in.({','.join(OPEN_STATUSES)})"
     if client_view:
         filters["visible_to_client"] = "is.true"
-    kwargs = dict(filters=filters, order="due_date.asc.nullslast,created_at.asc", limit=max(1, min(int(limit), 500)))
+    kwargs = dict(filters=filters, order="due_date.asc.nullslast,created_at.asc,id.asc", limit=max(1, min(int(limit), 500)))
+    if offset:
+        kwargs["offset"] = offset
     if only_user:
         # Membro sem "ver tarefas de todos": só as dele (responsável ou quem criou).
         try:
@@ -131,24 +133,37 @@ async def list_tasks(client_id: str, *, status: Optional[str] = None, limit: int
         raise StudioError("STATUS_INVALID")
     try:
         rows = await _rows(client_id, status=status, limit=limit, client_view=client_view, only_user=only_user)
+        # Indicadores e próximas entregas usam a população completa, não a primeira página.
+        size = max(1, min(int(limit), 500))
+        while len(rows) and len(rows) % size == 0:
+            batch = await _rows(client_id, status=status, limit=size, client_view=client_view,
+                                only_user=only_user, offset=len(rows))
+            rows.extend(batch)
+            if len(batch) < size:
+                break
     except Exception as exc:  # noqa: BLE001 — tabela ainda não criada (migração 000089)
         print(f"[studio_tasks] list client_id={client_id} unavailable error_type={type(exc).__name__}")
         return {"available": False, "reason": "migration_pending"}
     if not status:  # só a lista de abertas: tarefa de post já aprovado sai de Ajustes na hora
         rows = await reconcile_calendar_tasks(client_id, rows)
     tasks = [task_view(r, client_view=client_view) for r in rows]
-    if tasks:
+    await add_requirement_progress(client_id, tasks)
+    return {"available": True, "tasks": tasks}
+
+
+async def add_requirement_progress(client_id: str, tasks: list) -> None:
+    for start in range(0, len(tasks), 200):
+        batch = tasks[start:start + 200]
         try:
             progress = await sb_rpc("studio_task_requirement_progress", {
-                "p_client_id": client_id, "p_task_ids": [t["id"] for t in tasks],
+                "p_client_id": client_id, "p_task_ids": [t["id"] for t in batch],
             })
             by_task = {str(p["task_id"]): {"total": int(p["total"]), "completed": int(p["completed"])} for p in progress or []}
-            for task in tasks:
+            for task in batch:
                 if task["id"] in by_task:
                     task["deliverable_progress"] = by_task[task["id"]]
         except Exception as exc:  # rollout anterior à migration: nunca inventar contagem
             print(f"[studio_tasks] deliverable_progress_unavailable error_type={type(exc).__name__}")
-    return {"available": True, "tasks": tasks}
 
 
 async def change_notes(client_id: str, task_ids: List[str], *, client_view: bool) -> Dict[str, str]:

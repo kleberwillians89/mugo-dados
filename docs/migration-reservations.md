@@ -6,7 +6,12 @@
 | 000173–000178 | 20270201000100–20270201000600 | Briefing, Kanban e Redação | #611 | Cadeia 000168–000172 e ordem interna da #611 | Exclusivo da #611 |
 | 000179 | 20270201000700 | Agendamento direto TikTok | main, #622 | `studio_calendar_items` | SQL executado manualmente, ledger pendente |
 | 000180 | 20270201000800 | Interruptor geral da IA (`platform_settings`) | feat/interruptor-ia-plataforma | Nenhuma | Reservado, não aplicado |
-| 000181–000189 | A atribuir por arquivo | LinkedIn e Pinterest | A atribuir | Declarar na reserva individual | Faixa preferencial |
+| 000181 | 20270201000900 | Prospecção | main | clients | Versionada |
+| 000182 | 20270201001000 | Permissões de tarefas | #639 / #630 | client_member_permissions | Reservada, não aplicada por esta PR |
+| 000183 | 20270201001100 | Último administrador | #630 | memberships | Reservada, não aplicada por esta PR |
+| 000184 | 20270201001200 | BYOK providers | #642 | 000122 | Reservada, não aplicada por esta PR |
+| 000185 | 20270201001300 | Arquivo do Kanban (task_archive.sql) | codex/kanban-dashboard-organization, Codex | 000178; independente de 182–184 | Local, não aplicada; sem consulta ao ledger remoto |
+| 000186–000189 | A atribuir por arquivo | LinkedIn e Pinterest | A atribuir | Declarar na reserva individual | Faixa preferencial |
 | 000190 em diante | A atribuir por arquivo | Próximas funcionalidades | A atribuir | Declarar na reserva individual | Faixa planejada |
 
 ## Coordenação entre Claude e Codex
