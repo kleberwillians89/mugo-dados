@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { KIND_LABEL, SENTIMENT_LABEL, type Clipping } from "../../app/contentOps";
+import { CATEGORY_LABEL, KIND_LABEL, SENTIMENT_LABEL, type Clipping } from "../../app/contentOps";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }) : "");
 const TONE: Record<string, string> = { positivo: "ok", negativo: "bad", misto: "warn", neutro: "neu" };
@@ -25,11 +25,18 @@ export default function NewsCard({ item, actions, compact = false }: { item: Cli
       <div className="newsChips">
         <span className={`mlChip is-${TONE[item.sentiment || ""] || "neu"}`}>{item.sentiment ? SENTIMENT_LABEL[item.sentiment] : "Sem leitura"}</span>
         {item.relevance != null ? <span className="mlChip is-neu">Relevância {item.relevance}</span> : null}
+        {item.category ? <span className="mlChip is-neu">{CATEGORY_LABEL[item.category] || item.category}</span> : null}
         {item.status === "novo" ? <span className="newsNew">Nova</span> : null}
       </div>
       <h4><a href={item.url} target="_blank" rel="noreferrer noopener">{item.title}</a></h4>
-      <small className="newsMeta">{source} · {when(item.published_at || item.created_at)}</small>
+      <small className="newsMeta">
+        {source}{item.author ? ` · ${item.author}` : ""}
+        {item.published_at ? ` · publicada em ${when(item.published_at)}` : " · sem data de publicação"}
+        {` · coletada em ${when(item.created_at)}`}
+      </small>
       {item.summary && !compact ? <p>{item.summary}</p> : null}
+      {item.justification && !compact ? <p className="newsWhy"><b>Por que importa:</b> {item.justification}</p> : null}
+      {item.recommended_action && !compact ? <p className="newsAction"><b>Ação recomendada:</b> {item.recommended_action}</p> : null}
       {item.relevant === false ? <p className="clipWarn">A IA acha que não é sobre a marca (homônimo ou citação de passagem).</p> : null}
       {actions ? <div className="newsActions">{actions}</div> : null}
     </div>

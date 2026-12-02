@@ -62,7 +62,14 @@ async def research(client_id: str, question: str) -> Dict[str, Any]:
         return {"status": "not_configured", "sources": []}
     try:
         # Pesquisa com o nome público da marca e categorias fixas; nunca com a pergunta crua.
-        if kind == "conteudo":
+        if kind == "noticias" and getattr(provider, "name", "") == "mugoverso_intel":
+            # Notícias pedem busca de notícias (Google Notícias via SerpAPI, com veículo e data), não busca web genérica.
+            from .external_intel import engine
+            from .external_intel.bridge import public_brand_name, to_reference
+            brand = await public_brand_name(client_id)
+            found = await engine.news(f'"{brand}"', client_id=client_id, feature="mugo_ia", days=30, max_results=6) if brand else {}
+            results = [to_reference(i, "news") for i in (found or {}).get("items") or []]
+        elif kind == "conteudo":
             results = await provider.find_content_references(client_id=client_id, query={})
         else:
             results = await provider.find_market_signals(client_id=client_id, query={})

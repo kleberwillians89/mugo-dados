@@ -6,7 +6,7 @@ Entrega em seis PRs. Este documento cresce a cada PR.
 |----|----------|-----------|-----------|--------|
 | 1 | Motor: adaptadores, roteamento, fallback, timeout, cache, dedup, ponte com a IA existente | — | não | pronto |
 | 2 | Banco, RLS, reserva atômica de crédito, limites por empresa, histórico, agendamento | PR 1 | `000186_external_intel` | pronto |
-| 3 | Clipping + Mugô IA | PR 2 | — | a fazer |
+| 3 | Clipping + Mugô IA | PR 2 | `000187_clipping_external_intel` | pronto |
 | 4 | Mídia On, Social Media, Prospecção, E-commerce | PR 3 | — | a fazer |
 | 5 | Dashboard, CRM, WhatsApp, E-mail, Calendário, LPs, Biblioteca | PR 4 | — | a fazer |
 | 6 | Painel do super admin e experiência gratuita | PR 2 | — | a fazer |
@@ -145,9 +145,32 @@ O motor vem **ligado** por padrão, mas não gasta nada até a tabela liberar ca
 4. Rollback: `EXTERNAL_INTEL_ENGINE=off` no Render (volta ao Brave direto). Desligar um fornecedor:
    `enabled = false` na tabela.
 
+## PR 3 — Clipping e Mugô IA
+
+Migration `20270201001500_000187_clipping_external_intel.sql` (aditiva): `studio_clippings` ganha `author`,
+`category`, `provider`, `recommended_action`, `deep_analysis`, `saved_reference_at`, `brief_id`; `news_articles`
+ganha `author` e aceita os novos fornecedores. O código funciona antes e depois da migration (cai para os campos antigos).
+
+**Coleta** (job diário `studio-clipping` e botão "Atualizar agora"): o RSS/Google Notícias grátis continua todo dia.
+Por cima, a rodada ampliada do motor (até 5 consultas públicas: marca, concorrentes, mercado, tendências e
+comportamento de consumo do segmento) roda **2x por semana por empresa** (`clipping_runs_per_week`). Notícias vão
+pela SerpAPI (Google Notícias: veículo, autor e data); reserva Tavily/Brave.
+
+**Cada notícia mostra**: título original, veículo, autor (quando houver), data de publicação (ou "sem data"), data
+da coleta, link original, resumo da IA, por que importa, ação recomendada e categoria.
+
+**Ações** (equipe Mugô): Ler original · Analisar com IA (Firecrawl lê o texto completo; limite
+`recommendations_per_week` = 5) · Salvar referência (`references_per_week` = 10, vai para `intel_results`) ·
+Gerar briefing (tela Briefing, com o link) · Virar pauta (encaminhar ao planejamento, como já existia).
+
+**Mugô IA**: perguntas sobre notícias/imprensa usam a busca de notícias (SerpAPI) com o nome da marca — nunca a
+pergunta crua.
+
 ## Testes
 
 - `PYTHONPATH=server python3 -m unittest server.tests.test_external_intel server.tests.test_external_intel_store`
 - `psql <banco vazio> -f server/tests/sql/external_intel.sql` (migration real, RLS, franquia, divisão justa, limites)
 - `bash server/tests/sql/external_intel_concurrency.sh <conninfo>` (30 sessões simultâneas, franquia de 10 → exatamente 8)
-- CI: `.github/workflows/external-intel-isolated.yml` roda os dois em PostgreSQL 17.
+- `psql <banco vazio> -f server/tests/sql/clipping_intel_187.sql` (migration do PR 3)
+- `PYTHONPATH=server python3 -m unittest server.tests.test_clipping_intel` e `npx vitest run src/components/clipping`
+- CI: `.github/workflows/external-intel-isolated.yml` roda os SQLs em PostgreSQL 17.
