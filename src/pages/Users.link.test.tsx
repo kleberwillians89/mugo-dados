@@ -68,4 +68,18 @@ describe("Usuários: vincular conta existente (briefing integrado, PR 1)", () =>
     expect(host.textContent).toContain(notice);
     expect(host.textContent).not.toContain("esta senha não aparece de novo");
   });
+  it("exibe o vínculo inativo quando o cadastro falha após criar a conta", async () => {
+    team.listTeamMembers.mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({ items: [{ user_id: "u-partial", name: "Pessoa teste", login: "teste", status: "inactive", preset_label: "Visualização", codes: [] }] });
+    team.createTeamMember.mockRejectedValueOnce(new Error("Não foi possível salvar as permissões"));
+    await show(<Users canManage isTeam />);
+    await act(async () => { button("+ Novo usuário")!.click(); });
+    const form = host.querySelector("form")!;
+    const [, login] = form.querySelectorAll("input");
+    await type(login as HTMLInputElement, "teste");
+    await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(host.textContent).toContain("Não foi possível salvar as permissões");
+    expect(host.textContent).toContain("Pessoa teste");
+    expect(host.textContent).not.toContain("Usuário criado com sucesso");
+  });
+
 });

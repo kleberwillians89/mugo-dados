@@ -114,6 +114,8 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     }, "Não foi possível criar o usuário.");
     const created = results[0];
     if (!ok || !created) {
+      // Falhas depois da criação da conta podem deixar um vínculo inativo recuperável.
+      setFilter("all");
       await load();
       return;
     }
