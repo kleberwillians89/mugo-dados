@@ -11,7 +11,7 @@ Nomes oficiais (Render) e aliases aceitos para não quebrar o que já existe:
 Interruptores:
   EXTERNAL_INTEL_ENGINE=on                liga o motor (padrão: off; nada muda).
   EXTERNAL_INTEL_PROVIDERS=brave,tavily   fornecedores habilitados (padrão: os que têm chave, menos Apify).
-  EXTERNAL_INTEL_BUDGET=supabase|memory   controle de consumo (padrão: memory).
+  EXTERNAL_INTEL_BUDGET=supabase|memory   controle de consumo (padrão: supabase, migration 000186).
   INTEL_<FORNECEDOR>_MONTHLY_UNITS=N      franquia mensal (só usada pelo controle em memória).
 
 Nenhum valor aqui é exposto ao frontend (não use ``VITE_*``).
@@ -71,7 +71,7 @@ def enabled_providers() -> List[str]:
 
 def budget_backend() -> str:
     value = _env("EXTERNAL_INTEL_BUDGET").lower()
-    return value if value in {"supabase", "memory"} else "memory"
+    return value if value in {"supabase", "memory"} else "supabase"
 
 
 def monthly_units(provider: str) -> Optional[int]:

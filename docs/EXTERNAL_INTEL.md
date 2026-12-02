@@ -4,8 +4,8 @@ Entrega em seis PRs. Este documento cresce a cada PR.
 
 | PR | Conteúdo | Depende de | Migration | Status |
 |----|----------|-----------|-----------|--------|
-| 1 | Motor: adaptadores, roteamento, fallback, timeout, cache, dedup, ponte com a IA existente | — | não | este PR |
-| 2 | Banco, RLS, reserva atômica de crédito, limites por empresa, histórico, agendamento | PR 1 | `000186_external_intel` | próximo |
+| 1 | Motor: adaptadores, roteamento, fallback, timeout, cache, dedup, ponte com a IA existente | — | não | pronto |
+| 2 | Banco, RLS, reserva atômica de crédito, limites por empresa, histórico, agendamento | PR 1 | `000186_external_intel` | pronto |
 | 3 | Clipping + Mugô IA | PR 2 | — | a fazer |
 | 4 | Mídia On, Social Media, Prospecção, E-commerce | PR 3 | — | a fazer |
 | 5 | Dashboard, CRM, WhatsApp, E-mail, Calendário, LPs, Biblioteca | PR 4 | — | a fazer |
@@ -78,10 +78,62 @@ Interruptores: `EXTERNAL_INTEL_ENGINE` (off), `EXTERNAL_INTEL_PROVIDERS`, `EXTER
 1. Merge e deploy normais. Com `EXTERNAL_INTEL_ENGINE` ausente/off nada muda.
 2. Super admin: `GET /api/platform/intel/providers?live=true` — confirma chave e saldo de SerpAPI,
    Tavily, Firecrawl e Apify (consulta de conta, sem gastar busca). Brave não tem endpoint de saldo.
-3. Para homologar no PR 1: `EXTERNAL_INTEL_BUDGET=memory` + `INTEL_<FORNECEDOR>_MONTHLY_UNITS` com a
+3. Para homologar só com o PR 1: `EXTERNAL_INTEL_BUDGET=memory` + `INTEL_<FORNECEDOR>_MONTHLY_UNITS` com a
    franquia real e `EXTERNAL_INTEL_ENGINE=on`. Sem a franquia, o fornecedor fica bloqueado.
 4. Rollback: `EXTERNAL_INTEL_ENGINE=off` (volta ao Brave direto, como hoje).
 
+## PR 2 — Banco e controle de consumo
+
+Migration `supabase/migrations/20270201001400_000186_external_intel.sql` (idempotente; só cria tabelas `intel_*`
+e funções novas; não altera nenhuma tabela existente).
+
+| Tabela | Para quê | Quem lê |
+|---|---|---|
+| `intel_providers` | franquia, reserva (mín. 20%), saldo informado, renovação, frequência, permissão de guardar/compartilhar | backend |
+| `intel_plan_limits` | limites por plano (`gratuito` já semeado com os limites iniciais) | backend |
+| `intel_tenant_settings` | ligar/desligar por empresa, plano, limites próprios, teto mensal | empresa (RLS) e super admin |
+| `intel_usage_ledger` | cada reserva/consumo por fornecedor, empresa, recurso e ciclo | backend |
+| `intel_feature_usage` | uso dos limites da experiência gratuita | empresa (RLS) e super admin |
+| `intel_runs` | histórico de requisições (fornecedores tentados, status, tempo) | backend |
+| `intel_query_cache` | resultado de consulta pública reaproveitável entre empresas | backend |
+| `intel_results` | referências guardadas por empresa (título, fonte, autor, datas, link) | empresa (RLS) e super admin |
+| `intel_schedules` | agendamentos assíncronos por empresa/recurso | backend |
+
+RPCs (só `service_role`):
+
+- `intel_reserve` — trava a linha do fornecedor (`for update`) e só aprova se: fornecedor ligado, franquia
+  conhecida, intervalo mínimo respeitado, consumo do ciclo + pedido ≤ franquia × (1 − reserva), saldo
+  informado pelo fornecedor mantém a reserva, empresa ligada e dentro da parte justa
+  (`utilizável ÷ empresas ativas`, limitada pelo teto individual). Reserva esquecida expira em 15 min.
+- `intel_settle` — confirma o consumo real ou devolve a reserva.
+- `intel_report_quota` — grava saldo/limite/renovação informados pelo fornecedor.
+- `intel_claim_feature` — limite por empresa (semana ISO/mês no fuso de São Paulo), atômico.
+- `intel_claim_due_schedules` — pega agendamentos vencidos sem disputa (`skip locked`).
+
+Tokens do motor de IA continuam medidos à parte em `ai_usage_events` (não se misturam com créditos de busca).
+
+**Cache entre empresas** só para fornecedor com `allow_persist` e `allow_cross_tenant` ligados (padrão:
+desligados). Ligue apenas depois de conferir nos termos do fornecedor que guardar resultado é permitido.
+
+**Job** `intel-quota-sync` (06:07 em SP) atualiza o saldo dos fornecedores. As chaves também precisam estar no
+segredo `MUGO_JOBS_ENV` do GitHub, que é o ambiente dos jobs.
+
+### Ativação (PR 2)
+
+1. Aplicar a migration 000186 no Supabase.
+2. Conferir a franquia contratada de cada fornecedor e gravar (exemplo; trocar pelos números reais):
+   ```sql
+   update public.intel_providers set enabled = true, monthly_limit_units = <franquia>, cycle_anchor_day = <dia da renovação>
+    where provider = 'tavily';
+   ```
+   Sem `monthly_limit_units`, o fornecedor fica bloqueado (regra: limite desconhecido = sem chamada).
+3. Render: `EXTERNAL_INTEL_BUDGET=supabase` (padrão) e `EXTERNAL_INTEL_ENGINE=on`.
+4. Rodar `intel-quota-sync` uma vez (Ações → Sincronizações) e conferir `reported_remaining`.
+5. Rollback: `EXTERNAL_INTEL_ENGINE=off`. Para desligar só um fornecedor: `enabled = false` na tabela.
+
 ## Testes
 
-`PYTHONPATH=server python3 -m unittest server.tests.test_external_intel`
+- `PYTHONPATH=server python3 -m unittest server.tests.test_external_intel server.tests.test_external_intel_store`
+- `psql <banco vazio> -f server/tests/sql/external_intel.sql` (migration real, RLS, franquia, divisão justa, limites)
+- `bash server/tests/sql/external_intel_concurrency.sh <conninfo>` (30 sessões simultâneas, franquia de 10 → exatamente 8)
+- CI: `.github/workflows/external-intel-isolated.yml` roda os dois em PostgreSQL 17.

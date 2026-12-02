@@ -18,7 +18,7 @@ from services.external_intel.providers.base import AUTH, FetchResult, Provider, 
 from services.external_intel.safety import (UnsafeQuery, canonical_url, looks_like_injection, neutralize, parse_date,
                                             prompt_block, public_query, safe_https_url)
 
-ON = {"EXTERNAL_INTEL_ENGINE": "on"}
+ON = {"EXTERNAL_INTEL_ENGINE": "on", "EXTERNAL_INTEL_BUDGET": "memory"}
 
 
 class ConfigTests(unittest.TestCase):

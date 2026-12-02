@@ -6,9 +6,9 @@ Contrato (vale para qualquer backend):
   * 20% da franquia de cada fornecedor ficam de reserva de segurança e não são usados;
   * ``settle`` confirma o consumo real (ou devolve a reserva quando a chamada não aconteceu/não cobrou).
 
-Backend ``memory`` (padrão neste PR): franquia por ``INTEL_<FORNECEDOR>_MONTHLY_UNITS`` e contagem em
-processo. Serve para homologação; o controle de produção (por empresa, global e entre processos) é o
-backend ``supabase`` (PR 2), que usa as RPCs ``intel_reserve``/``intel_settle``.
+Backend ``memory`` (homologação): franquia por ``INTEL_<FORNECEDOR>_MONTHLY_UNITS`` e contagem em
+processo. O controle de produção (padrão: por empresa, global e entre processos) é o backend
+``supabase``, com as RPCs ``intel_reserve``/``intel_settle`` (migration 000186).
 """
 from __future__ import annotations
 
@@ -114,5 +114,9 @@ def set_gate(gate: Optional[BudgetGate]) -> None:
 def get_gate() -> BudgetGate:
     global _gate
     if _gate is None:
-        _gate = MemoryBudget()
+        if config.budget_backend() == "supabase":
+            from .supabase_budget import SupabaseBudget
+            _gate = SupabaseBudget()
+        else:
+            _gate = MemoryBudget()
     return _gate

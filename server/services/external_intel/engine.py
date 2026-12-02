@@ -113,6 +113,15 @@ async def search(query: IntelQuery, *, deadline_seconds: float = 25.0,
     hit = cache.get(key)
     if hit is not None:
         return {**hit, "cached": True, "query_hash": key}
+    if config.budget_backend() == "supabase":
+        from . import store
+        add_listener(store.record_run)
+    if config.budget_backend() == "supabase" and query.need != NEED_PAGE:
+        from . import store
+        persisted = await store.cached_public(key)
+        if persisted is not None:
+            cache.put(key, persisted, cache.DEFAULT_TTL.get(query.need, 3600))
+            return {**persisted, "query_hash": key}
     normalized = IntelQuery(**{**query.__dict__, "query": subject if query.need != NEED_PAGE else query.query,
                                "url": subject if query.need == NEED_PAGE else query.url})
 
