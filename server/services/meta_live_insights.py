@@ -193,6 +193,34 @@ async def _safe(coro) -> Tuple[Any, Optional[str]]:
         return None, type(exc).__name__
 
 
+async def campaign_performance(client_id: str, since: str, until: str) -> Dict[str, Dict[str, Any]]:
+    """Campaign-level insights preserve reach and video totals without adding ad-level reach."""
+    from .meta_ad_publisher import _ad_account
+
+    account = await _ad_account(client_id)
+    fields = INSIGHT_FIELDS + ",campaign_id,inline_link_clicks,video_play_actions,video_thruplay_watched_actions"
+    rows = await _paged(f"/{account['act']}/insights", account["token"], {
+        "time_range": json.dumps({"since": since, "until": until}),
+        "level": "campaign", "fields": fields, "limit": 200,
+    })
+    out = {}
+    for row in rows:
+        metrics = results(row)
+        spend, clicks = metrics["spend"], metrics["clicks"]
+        link_clicks = _num(row["inline_link_clicks"]) if "inline_link_clicks" in row else None
+        video = _video(row)
+        out[str(row["campaign_id"])] = {
+            **metrics, "link_clicks": link_clicks,
+            "cpc": round(spend / clicks, 2) if clicks else None,
+            "link_cpc": round(spend / link_clicks, 2) if link_clicks else None,
+            "video_plays": video["plays"] if video else None,
+            "video_views": next((_num(a.get("value")) for a in row.get("actions") or [] if a.get("action_type") == "video_view"), None),
+            "thruplays": video["thruplays"] if video and "video_thruplay_watched_actions" in row else None,
+            "cost_per_thruplay": video["cost_per_thruplay"] if video else None,
+        }
+    return out
+
+
 async def overview(client_id: str, *, since: Optional[str] = None, until: Optional[str] = None, fresh: bool = False) -> Dict[str, Any]:
     start, end = _period(since, until)
     key = (client_id, start, end)

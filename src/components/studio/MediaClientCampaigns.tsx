@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getActiveClientId, getActiveClientName } from "../../app/activeClient";
-import { readMetaCampaignOverview, type MetaOverviewCampaign } from "../../app/metaAds";
+import { analyzeMetaCampaignPerformance, readMetaCampaignOverview, type MetaPerformanceAnalysis, type MetaPerformancePeriod, type MetaOverviewCampaign } from "../../app/metaAds";
 import "./MediaClientCampaigns.css";
 
 type CampaignRow = MetaOverviewCampaign;
@@ -33,6 +33,25 @@ const labelFor = (state: CampaignFilter) => ({
 })[state];
 const money = (value: number | null) => value == null ? "—" : value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+const METRICS = [
+  ["spend", "Investimento", "money"], ["reach", "Alcance", "number"],
+  ["impressions", "Impressões", "number"], ["frequency", "Frequência", "number"],
+  ["video_views", "Visualizações de vídeo", "number"], ["video_plays", "Reproduções de vídeo", "number"], ["thruplays", "ThruPlays", "number"],
+  ["cost_per_thruplay", "Custo por ThruPlay", "money"], ["clicks", "Cliques", "number"],
+  ["link_clicks", "Cliques no link", "number"], ["ctr", "CTR", "percent"],
+  ["cpc", "CPC", "money"], ["link_cpc", "CPC do link", "money"], ["cpm", "CPM", "money"],
+  ["leads", "Leads", "number"], ["cost_per_lead", "Custo por lead", "money"],
+  ["purchases", "Compras", "number"], ["cost_per_purchase", "Custo por compra", "money"],
+  ["revenue", "Receita atribuída", "money"], ["roas", "ROAS", "ratio"],
+] as const;
+function displayMetric(value: number | null | undefined, format: typeof METRICS[number][2]) {
+  if (value == null) return "—";
+  if (format === "money") return money(value);
+  return number.format(value) + (format === "percent" ? "%" : format === "ratio" ? "×" : "");
+}
+const day = (iso: string) => iso.split("-").reverse().join("/");
+
 export default function MediaClientCampaigns() {
   const clientId = getActiveClientId();
   const clientName = getActiveClientName();
@@ -41,19 +60,27 @@ export default function MediaClientCampaigns() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [period, setPeriod] = useState<MetaPerformancePeriod>();
+  const [metricsUnavailable, setMetricsUnavailable] = useState(false);
+  const [insight, setInsight] = useState<{ selection: string; data?: MetaPerformanceAnalysis; error?: string }>();
+  const [analyzing, setAnalyzing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let active = true;
-    setLoading(true); setError(null); setCampaigns([]);
+    setLoading(true); setError(null); setCampaigns([]); setInsight(undefined);
     if (!clientId) {
       setLoading(false);
       setError("Selecione uma empresa para visualizar suas campanhas.");
       return () => { active = false; };
     }
-    readMetaCampaignOverview(clientId)
+    readMetaCampaignOverview(clientId, true)
       .then((response) => {
-        if (active && getActiveClientId() === clientId) setCampaigns(response.campaigns);
+        if (active && getActiveClientId() === clientId) {
+          setCampaigns(response.campaigns);
+          setPeriod(response.period);
+          setMetricsUnavailable(response.performance_available === false);
+        }
       })
       .catch(() => {
         if (active && getActiveClientId() === clientId)
@@ -74,6 +101,22 @@ export default function MediaClientCampaigns() {
     acc[f.value] = f.value === "all" ? campaigns.length : campaigns.filter((c) => campaignCategory(c) === f.value).length;
     return acc;
   }, {} as Record<CampaignFilter, number>), [campaigns]);
+
+  const selection = JSON.stringify([refreshKey, status, search, filtered]);
+  const currentInsight = insight?.selection === selection ? insight : undefined;
+  async function analyze() {
+    if (!period || analyzing) return;
+    setAnalyzing(true);
+    setInsight(undefined);
+    try {
+      const data = await analyzeMetaCampaignPerformance(clientId, period, filtered);
+      if (getActiveClientId() === clientId) setInsight({ selection, data });
+    } catch (cause) {
+      if (getActiveClientId() === clientId) setInsight({ selection, error: cause instanceof Error ? cause.message : "Não foi possível analisar este recorte." });
+    } finally {
+      setAnalyzing(false);
+    }
+  }
 
   return <section className="mediaAllClients" aria-labelledby="media-all-clients-heading">
     <div className="mediaAllClientsHeading">
@@ -110,6 +153,28 @@ export default function MediaClientCampaigns() {
           })}</tbody>
         </table>
       </div> : <p className="ds-noticeText">Nenhuma campanha corresponde aos filtros desta empresa. Confira sua conexão Meta ou tente outro status.</p>}
+      <div className="mediaAllClientsHeading">
+        <div><h3>Desempenho das campanhas filtradas</h3>
+          {period ? <p>{day(period.since)} a {day(period.until)} · métricas da Meta Ads</p> : null}
+        </div>
+        <button type="button" className="ds-button" disabled={analyzing || !period || !filtered.some((c) => c.metrics)}
+          onClick={() => void analyze()}>{analyzing ? "Analisando…" : "Analisar recorte com a Mugô IA"}</button>
+      </div>
+      {metricsUnavailable ? <p role="status" className="mediaAllClientsWarning">A Meta está indisponível para consultar as métricas agora.</p> : null}
+      <div className="mediaFilteredPerformance">
+        {filtered.map((campaign) => <article key={campaign.id}>
+          <h4>{campaign.name}</h4>
+          <p>{labelFor(campaignCategory(campaign))} · {campaign.objective || "Sem objetivo informado"}</p>
+          {campaign.metrics ? <dl>{METRICS.map(([key, label, format]) =>
+            <div key={key}><dt>{label}</dt><dd>{displayMetric(campaign.metrics?.[key], format)}</dd></div>)}</dl>
+            : <p>Sem métricas disponíveis para esta campanha no período.</p>}
+        </article>)}
+      </div>
+      {currentInsight?.error ? <p role="alert" className="studioError">{currentInsight.error}</p> : null}
+      {currentInsight?.data ? <section aria-label="Análise da Mugô IA" aria-live="polite">
+        <h3>Análise da Mugô IA</h3><p>{currentInsight.data.resumo}</p>
+        <ul>{currentInsight.data.proximos_passos.slice(0, 4).map((step, index) => <li key={index}>{step}</li>)}</ul>
+      </section> : null}
       <p className="ds-footnote">Dados consultados na Meta para a empresa selecionada. Ativa significa anúncio apto, não garantia de entrega ou gasto. Quando a verificação falha, a campanha não é apresentada como ativa.</p>
     </> : null}
   </section>;

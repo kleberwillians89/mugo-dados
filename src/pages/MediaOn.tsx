@@ -329,7 +329,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
         </> : null}
       </section> : null}
       {canManage ? <MediaClientCampaigns /> : null}
-      <MediaNow showRecommendations={canManage}
+      <MediaNow showRecommendations={false} googleOnly={canManage}
         reportLink={canView("google") ? <a className="ds-button" href={getPathForRoute("google")}>Relatório do Google</a> : null}
         history={canManage ? undefined : <MediaLiveCampaigns defaultFilter="encerrada" fixedFilter title="Campanhas encerradas na Meta" />} />
     </> : null}

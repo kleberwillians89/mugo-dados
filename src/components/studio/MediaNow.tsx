@@ -13,7 +13,7 @@ const hasLiveStatus = (campaign: MediaNowCampaign) => campaign.canal === "Meta" 
 const int = (n: number | null | undefined) => n == null ? "—" : Math.round(n).toLocaleString("pt-BR");
 
 /** "Sua mídia agora": só campanhas no ar, cada uma com o número que importa para o objetivo dela. Sem palpite. */
-export default function MediaNow({ showRecommendations, history, reportLink }: { showRecommendations: boolean; history?: ReactNode; reportLink?: ReactNode }) {
+export default function MediaNow({ showRecommendations, history, reportLink, googleOnly = false }: { showRecommendations: boolean; history?: ReactNode; reportLink?: ReactNode; googleOnly?: boolean }) {
   const clientId = getActiveClientId();
   const [items, setItems] = useState<MediaNowCampaign[] | null>(null);
   const [channel, setChannel] = useState("");
@@ -26,7 +26,7 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
 
   useEffect(() => {
     let alive = true;
-    getMediaNow().then((out) => {
+    getMediaNow(googleOnly).then((out) => {
       if (!alive || getActiveClientId() !== clientId) return;
       setItems(out.campaigns); setSpend7(out.spend_7d); setUnavailable(out.unavailable || []);
       const judgeable = new Set(out.campaigns.filter((c) => c.recomendavel && (hasLiveStatus(c) || c.canal === "Google")).map((c) => c.id));
@@ -37,7 +37,7 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
       } else setTips([]);
     }).catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : "Não foi possível ler as campanhas agora."); });
     return () => { alive = false; };
-  }, [clientId, showRecommendations]);
+  }, [clientId, showRecommendations, googleOnly]);
 
   const counts = { atencao: 0, bem: 0, aprendendo: 0 };
   for (const item of items || []) counts[item.sinal]++;
@@ -48,7 +48,7 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
   return <>
     <section className="ds-section mediaNow" aria-labelledby="media-now-title">
       <div className="mediaNowHead">
-        <div><h2 id="media-now-title">{history ? "Campanhas" : "Desempenho das campanhas recentes"}</h2><small>Status ao vivo quando disponível</small></div>
+        <div><h2 id="media-now-title">{googleOnly ? "Desempenho recente no Google Ads" : history ? "Campanhas" : "Desempenho das campanhas recentes"}</h2><small>Status ao vivo quando disponível</small></div>
         {reportLink}
       </div>
       {history ? <div className="mediaNowStatusFilters" role="group" aria-label="Status das campanhas">
@@ -65,9 +65,9 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
       {items && items.length ? <>
         <div className="mediaNowFilters" role="group" aria-label="Filtrar campanhas">
           <label>Campanha<input type="search" placeholder="Buscar por nome" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-          <label>Canal<select value={channel} onChange={(event) => setChannel(event.target.value)}>
+          {!googleOnly ? <label>Canal<select value={channel} onChange={(event) => setChannel(event.target.value)}>
             <option value="">Todos</option><option>Meta</option><option>Google</option>
-          </select></label>
+          </select></label> : null}
         </div>
         <p className="mediaNowResultCount" role="status">{filtered.length} de {items.length} campanhas</p>
         {!filtered.length ? <p className="mediaNowEmpty">Nenhuma campanha corresponde aos filtros.</p> : null}
@@ -93,7 +93,7 @@ export default function MediaNow({ showRecommendations, history, reportLink }: {
     {view === "active" && items ? <section className="ds-section mediaNowTips" aria-labelledby="media-now-analysis">
       <h2 id="media-now-analysis">Resumo de desempenho</h2>
       <dl className="mediaNowTotals" aria-label="Resumo de desempenho">
-        <div><dt>Campanhas com status ativo na Meta</dt><dd>{items.filter(hasLiveStatus).length}</dd></div>
+        {!googleOnly ? <div><dt>Campanhas com status ativo na Meta</dt><dd>{items.filter(hasLiveStatus).length}</dd></div> : null}
         <div><dt>Investimento nos últimos 7 dias</dt><dd>{brl(spend7)}</dd></div>
         <div><dt>Pedem atenção</dt><dd className={counts.atencao ? "is-warn" : ""}>{counts.atencao}</dd></div>
       </dl>

@@ -18,3 +18,10 @@
 .mediaAllClientsState.is-issues{background:#fee9e7;color:#a02822}
 .mediaAllClientsWarning{padding:12px;border-radius:9px;background:#fff4e1;color:#6c4c13;font-size:13px}
 @media(max-width:720px){.mediaAllClients{padding:16px;margin:18px 0}.mediaAllClientsFilters{grid-template-columns:1fr}.mediaAllClientsHeading .ds-button{width:100%}}
+
+.mediaFilteredPerformance{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px;margin:10px 0 20px}
+.mediaFilteredPerformance article{min-width:0;padding:16px;border:1px solid var(--ds-border,#e4e7eb);border-radius:12px;overflow-wrap:anywhere}
+.mediaFilteredPerformance h4,.mediaFilteredPerformance p{margin:0 0 8px}
+.mediaFilteredPerformance p,.mediaFilteredPerformance dt{font-size:12px;color:var(--ds-text-muted,#69717a)}
+.mediaFilteredPerformance dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:12px;margin:14px 0 0}
+.mediaFilteredPerformance dd{margin:2px 0 0;font-weight:650;font-variant-numeric:tabular-nums}

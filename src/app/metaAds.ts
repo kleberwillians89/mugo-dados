@@ -279,12 +279,22 @@ export const readAdWhatsappNumbers = () =>
 export type MetaAccountCampaign = { id: string; name: string; objective: string; status: string; daily_budget: number | null; created_time: string | null; imported: boolean };
 export const readMetaCampaigns = () => http<{ campaigns: MetaAccountCampaign[] }>(base("/meta-campaigns"), { timeoutMs: 45_000 });
 /** Leitura por empresa autorizada para o painel geral da agência. Não altera a seleção ativa. */
-export type MetaOverviewCampaign = MetaAccountCampaign & { stop_time?: string | null };
-export const readMetaCampaignOverview = (clientId: string) =>
-  http<{ campaigns: MetaOverviewCampaign[] }>(
-    `/api/clients/${encodeURIComponent(clientId)}/studio/ads/meta-campaigns/overview`,
+export type MetaOverviewCampaign = MetaAccountCampaign & { stop_time?: string | null; metrics?: Record<string, number | null> | null };
+export type MetaPerformancePeriod = { since: string; until: string };
+export type MetaPerformanceAnalysis = { resumo: string; proximos_passos: string[] };
+export const readMetaCampaignOverview = (clientId: string, includePerformance = false) =>
+  http<{ campaigns: MetaOverviewCampaign[]; period?: MetaPerformancePeriod; performance_available?: boolean }>(
+    `/api/clients/${encodeURIComponent(clientId)}/studio/ads/meta-campaigns/overview${includePerformance ? "?include_performance=true" : ""}`,
     { timeoutMs: 60_000 }
   );
+
+export function analyzeMetaCampaignPerformance(clientId: string, period: MetaPerformancePeriod, campaigns: MetaOverviewCampaign[]) {
+  return http<MetaPerformanceAnalysis>(`/api/clients/${encodeURIComponent(clientId)}/studio/ads/meta-campaigns/analyze`, {
+    method: "POST", timeoutMs: 120_000,
+    body: JSON.stringify({ ...period, campaigns: campaigns.map(({ name, status, objective, daily_budget, stop_time, metrics }) =>
+      ({ name, status, objective, daily_budget, stop_time, metrics })) }),
+  });
+}
 
 export const importMetaCampaign = (campaignId: string) =>
   http<{ draft: AdDraft }>(base("/import"), { method: "POST", body: JSON.stringify({ campaign_id: campaignId }), timeoutMs: 60_000 });
@@ -327,6 +337,6 @@ export type MediaNowCampaign = {
 /** Canal conectado que não pôde ser lido agora (ex.: limite de chamadas da Meta). */
 export type MediaNowUnavailable = { canal: string; code: string; message: string; retryable: boolean; fallback?: boolean; synced_at?: string | null };
 
-export function getMediaNow() {
-  return http<{ campaigns: MediaNowCampaign[]; spend_7d: number; checked_at: string; unavailable?: MediaNowUnavailable[] }>(base("/now"), { timeoutMs: 60_000 });
+export function getMediaNow(googleOnly = false) {
+  return http<{ campaigns: MediaNowCampaign[]; spend_7d: number; checked_at: string; unavailable?: MediaNowUnavailable[] }>(base(googleOnly ? "/now?google_only=true" : "/now"), { timeoutMs: 60_000 });
 }
