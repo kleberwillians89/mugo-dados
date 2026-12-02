@@ -15,7 +15,7 @@ async def settings(client_id: str) -> dict:
 async def save_settings(client_id: str, days: int) -> dict:
     if days not in (0, 7, 15, 30):
         raise StudioError("STATUS_INVALID")
-    await sb_update("clients", {"task_archive_days": days}, filters={"id": f"eq.{client_id}"})
+    await sb_update("clients", patch={"task_archive_days": days}, filters={"id": f"eq.{client_id}"})
     return {"days": days}
 
 

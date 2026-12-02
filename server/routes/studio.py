@@ -318,7 +318,9 @@ async def read_central(client_id: str, month: str, authorization: str | None = H
     except StudioError as exc:
         raise _http(exc) from None
     from services.studio_central import build_central
-    return await build_central(cid, target, agency=await is_agency_user(authorization))
+    from .crm import _task_scope
+    return await build_central(cid, target, agency=await is_agency_user(authorization),
+                               task_scope=await _task_scope(authorization, cid))
 
 
 @router.get("/calendar")

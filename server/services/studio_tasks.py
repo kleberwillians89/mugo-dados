@@ -94,6 +94,14 @@ async def _rows(client_id: str, *, status: Optional[str], limit: int, client_vie
     kwargs = dict(filters=filters, order="due_date.asc.nullslast,created_at.asc,id.asc", limit=max(1, min(int(limit), 500)))
     if offset:
         kwargs["offset"] = offset
+    # Rollout aditivo: marcador de reabertura explícita; fallback mantém bancos anteriores.
+    try:
+        archive_filters = {**filters}
+        if only_user:
+            archive_filters["or"] = f"(assignee_user_ids.cs.{{{only_user}}},assignee_user_id.eq.{only_user},created_by.eq.{only_user})"
+        return await sb_select(TABLE, select=MULTI_COLUMNS + ",archive_reopened_at", **{**kwargs, "filters": archive_filters})
+    except Exception:
+        pass
     if only_user:
         # Membro sem "ver tarefas de todos": só as dele (responsável ou quem criou).
         try:
@@ -554,6 +562,9 @@ def stale_calendar_tasks(rows: List[Dict[str, Any]], posts: Dict[str, Dict[str, 
         post = posts.get(item_id)
         if post is None or post.get("deleted_at"):
             out[str(row["id"])] = "cancelled"
+        elif row.get("archive_reopened_at") and str(post.get("updated_at") or "") <= str(row["archive_reopened_at"]):
+            # Reabrir no Arquivo é uma nova execução; a decisão anterior continua no histórico.
+            continue
         elif post.get("status") in DONE_POST:
             out[str(row["id"])] = "completed"
     return out
@@ -568,7 +579,7 @@ async def reconcile_calendar_tasks(client_id: str, rows: List[Dict[str, Any]]) -
     try:
         posts: Dict[str, Dict[str, Any]] = {}
         for start in range(0, len(linked), 100):
-            found = await sb_select("studio_calendar_items", select="id,status,deleted_at", limit=100, filters={
+            found = await sb_select("studio_calendar_items", select="id,status,deleted_at,updated_at", limit=100, filters={
                 "client_id": f"eq.{client_id}", "id": f"in.({','.join(linked[start:start + 100])})"})
             posts.update({str(p["id"]): p for p in found})
         changes = stale_calendar_tasks(rows, posts)

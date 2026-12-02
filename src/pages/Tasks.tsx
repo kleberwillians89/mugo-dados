@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { TASKS_CHANGED_EVENT } from "../app/crm";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import Shell from "../components/Shell";
 import { getCentral, type CentralView } from "../app/studio";
@@ -12,6 +13,12 @@ import "../styles/studio.css";
 /** Indicadores operacionais da Central, agora exclusivos da página Tarefas. */
 function TasksSummary() {
   const clientId = getActiveClientId();
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const changed = () => setRevision((value) => value + 1);
+    window.addEventListener(TASKS_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(TASKS_CHANGED_EVENT, changed);
+  }, []);
   const [view, setView] = useState<CentralView | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -27,7 +34,7 @@ function TasksSummary() {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [clientId]);
+  }, [clientId, revision]);
 
   const summary = buildDashboardSummary(view);
   const cards = [

@@ -1,7 +1,8 @@
 -- LOCAL: não aplicada. 000185; depende de 000178. Sem dependência de 182–184.
 alter table public.clients add column task_archive_days integer not null default 7
   check (task_archive_days in (0, 7, 15, 30)); -- 0 = nunca
-alter table public.studio_tasks add column archived_at timestamptz;
+alter table public.studio_tasks add column archived_at timestamptz,
+  add column archive_reopened_at timestamptz;
 create index studio_tasks_completed_archive_idx on public.studio_tasks(client_id, completed_at, id)
   where status = 'completed';
 
@@ -19,6 +20,8 @@ grant select on public.studio_task_board to service_role;
 create function public.guard_studio_task_archive() returns trigger
 language plpgsql set search_path = public, pg_temp as $$
 begin
+  if old.status = 'completed' and new.status = 'in_progress' then new.archive_reopened_at := now(); end if;
+  if new.status = 'completed' then new.archive_reopened_at := null; end if;
   if new.status <> 'completed' then new.archived_at := null; end if;
   if new.archived_at is not null and new.archived_at is distinct from old.archived_at and exists (
     select 1 from public.studio_task_deliverable_versions v
