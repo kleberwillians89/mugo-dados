@@ -328,14 +328,12 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
           </> : null}
         </> : null}
       </section> : null}
+      {canManage ? <MediaClientCampaigns /> : null}
       <MediaNow showRecommendations={canManage}
         reportLink={canView("google") ? <a className="ds-button" href={getPathForRoute("google")}>Relatório do Google</a> : null}
-        history={
-        <MediaLiveCampaigns defaultFilter="encerrada" fixedFilter title="Campanhas encerradas na Meta" />
-      } />
+        history={canManage ? undefined : <MediaLiveCampaigns defaultFilter="encerrada" fixedFilter title="Campanhas encerradas na Meta" />} />
     </> : null}
     {planning ? <MediaLiveRead onData={setLiveRead} /> : null}
-    {planning ? <MediaClientCampaigns /> : null}
     {planning ? <>
     {canManage ? <MediaKpiStrip onOpen={(target) => { navigateToAppRoute(target); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} /> : null}
     {canManage ? <MediaGoals onOpenPlanning={() => { requestGoalsSection(); navigateToAppRoute("planning"); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} /> : null}
