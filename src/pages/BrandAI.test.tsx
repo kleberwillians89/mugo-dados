@@ -46,6 +46,9 @@ describe("Contexto da Marca", () => {
     expect(host.querySelector('[data-testid="business"]')?.textContent).toBe("bc-edit");
     expect(button("Editar perfil")).toBeTruthy();
     expect(button("Sugerir com IA")).toBeTruthy();  // sugestão da IA: só equipe Mugô
+    await act(async () => { button("Sugerir com IA").click(); });
+    expect(host.querySelector('[data-testid="profile-editor"]')).not.toBeNull();
+    expect(window.location.pathname).toBe("/contexto-da-marca");
   });
 
   it("leitor só consulta: sem edição, sem upload e sem atalhos de administração", async () => {
