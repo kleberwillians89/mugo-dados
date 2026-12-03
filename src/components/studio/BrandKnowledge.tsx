@@ -40,7 +40,8 @@ export default function BrandKnowledge({ canManage, version = 0 }: { canManage: 
   const [warn, setWarn] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   // PDF sem texto: a pessoa decide se a IA lê as páginas (custa uma leitura por página).
-  const [ocrFile, setOcrFile] = useState<File | null>(null);
+  const [ocrQueue, setOcrQueue] = useState<{ file: File; kind: KnowledgeKind }[]>([]);
+  const ocrFile = ocrQueue[0]?.file;
   const [originals, setOriginals] = useState<Record<string, string>>({});
   const input = useRef<HTMLInputElement>(null);
   const [library, setLibrary] = useState<string | null>(null);
@@ -87,7 +88,6 @@ export default function BrandKnowledge({ canManage, version = 0 }: { canManage: 
     finally { setBusy(null); }
   }
   async function onFiles(files: FileList | File[] | null) {
-    setOcrFile(null);
     for (const file of Array.from(files || [])) {
       setBusy(file.name); setError(null); setOk(null); setWarn(null);
       try {
@@ -96,17 +96,17 @@ export default function BrandKnowledge({ canManage, version = 0 }: { canManage: 
         await run(file.name, async () => res);
       } catch (cause) {
         setBusy(null);
-        if (needsOcr(cause)) { setOcrFile(file); setWarn(cause instanceof Error ? cause.message : "Este PDF não tem texto selecionável."); }
+        if (needsOcr(cause)) { setOcrQueue((queue) => [...queue, { file, kind }]); setWarn(cause instanceof Error ? cause.message : "Este PDF não tem texto selecionável."); }
         else setError(cause instanceof Error ? cause.message : "Não foi possível processar.");
       }
     }
     if (input.current) input.current.value = "";
   }
   async function readWithOcr() {
-    const file = ocrFile;
-    if (!file) return;
-    setOcrFile(null);
-    await run(file.name, () => teachAndKeepOriginal(file, kind, { ocr: true }));
+    const next = ocrQueue[0];
+    if (!next) return;
+    const done = await run(next.file.name, () => teachAndKeepOriginal(next.file, next.kind, { ocr: true }));
+    if (done) setOcrQueue((queue) => queue.slice(1));
   }
   function onDrop(event: DragEvent) { event.preventDefault(); setDrag(false); if (canManage && !busy) void onFiles(event.dataTransfer.files); }
   async function saveEdit() {
@@ -153,8 +153,10 @@ export default function BrandKnowledge({ canManage, version = 0 }: { canManage: 
       {error ? <p role="alert" className="studioError">{error}</p> : null}
       {warn ? <p role="status" className="studioWarn">{warn}</p> : null}
       {ocrFile ? <div className="kbRow">
+        <small>{ocrFile.name}{ocrQueue.length > 1 ? ` · ${ocrQueue.length} aguardando leitura` : ""}</small>
         <button type="button" className="ds-button is-primary" disabled={Boolean(busy)} onClick={() => void readWithOcr()}>
           <ScanText size={14} aria-hidden="true" /> { /\.(jpe?g|png)$/i.test(ocrFile.name) ? "Ler imagem com IA" : "Ler as páginas com IA"}</button>
+        <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => setOcrQueue((queue) => queue.slice(1))}>Pular</button>
         <small className="libHint">{/\.(jpe?g|png)$/i.test(ocrFile.name) ? "A leitura usa a IA configurada para esta empresa." : "Até 20 páginas, leva 1 a 3 minutos."}</small>
       </div> : null}
       {ok ? <p className="studioOk">{ok}</p> : null}
