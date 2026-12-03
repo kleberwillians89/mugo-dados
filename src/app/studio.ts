@@ -351,6 +351,10 @@ export type ProfileSuggestionResult = { profile: BrandProfile; notes: string[]; 
 export function suggestBrandProfile() {
   return http<ProfileSuggestionResult>(base("/brand-profile/suggest"), { method: "POST", body: JSON.stringify({}), timeoutMs: 180_000 });
 }
+/** Onboarding: usa o conhecimento já aprendido, sem depender de histórico de publicações. */
+export function suggestProfileFromKnowledge() {
+  return http<{ profile: BrandProfile; notes: string[] }>(base("/brand-profile/suggest"), { method: "POST", body: JSON.stringify({ source: "knowledge" }), timeoutMs: 180_000 });
+}
 /** Sugestão mensal (job do dia 1) esperando revisão da equipe. */
 export type PendingProfileSuggestion = { id: string; month: string; created_at: string; suggestion: ProfileSuggestionResult };
 export function getProfileSuggestion() {
