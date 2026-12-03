@@ -29,6 +29,10 @@ USER_ADMIN_MIGRATIONS = (
     "20270201001000_000182_team_task_permission_codes.sql",
     "20270201001100_000183_protect_last_client_admin.sql",
 )
+PLANNING_MIGRATIONS = (
+    "20270201001800_000190_intel_radar_cultural.sql",
+    "20270201001900_000191_intel_benchmarking.sql",
+)
 TIKTOK_SCHEDULE_MIGRATION = "20270201000700_000179_tiktok_direct_schedule.sql"
 
 
@@ -54,8 +58,8 @@ def assert_migration_sequence(test: unittest.TestCase, names: list[str]) -> None
     elif TIKTOK_SCHEDULE_MIGRATION in names:
         excluded_numbers.update(briefing_numbers)
 
-    # 000182 foi extraída para #639; 000183 permanece reservada à #630.
-    for name in USER_ADMIN_MIGRATIONS:
+    # 000182/000183 e 000190/000191 têm identidade reservada em PRs independentes.
+    for name in (*USER_ADMIN_MIGRATIONS, *PLANNING_MIGRATIONS):
         number = int(name.split("_", 2)[1])
         present = [n for n in names if int(n.split("_", 2)[1]) == number]
         if present:
