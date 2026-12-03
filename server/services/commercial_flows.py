@@ -21,15 +21,16 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import email_builder, email_marketing, email_resend
-from .ig_supabase import sb_select, sb_upsert
+from .ig_supabase import sb_insert, sb_select, sb_update, sb_upsert
+from . import order_flows
 
 FLOWS = "commercial_flows"
 SENDS = "flow_sends"
-KINDS = ("boas_vindas", "pos_venda", "segunda_compra", "reativacao")
+KINDS = ("boas_vindas", "pos_venda", "segunda_compra", "reativacao", *order_flows.KINDS)
 CATCH_DAYS = 3
 ATTRIBUTION_DAYS = 7
 PER_RUN = 500
-WA_VARIABLES = ("nome", "marca", "link")
+WA_VARIABLES = ("nome", "marca", "link", "pedido", "link_rastreio")
 
 LABEL = {"boas_vindas": "Boas-vindas", "pos_venda": "Pós-venda", "segunda_compra": "Segunda compra", "reativacao": "Reativação"}
 DEFAULTS: Dict[str, Dict[str, Any]] = {
@@ -42,6 +43,15 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
     "reativacao": {"delay_days": 90, "consent": "consentimento", "subject": "Sentimos sua falta, {{primeiro_nome}}",
                    "text": "Faz um tempo que você não passa por aqui. Tem muita coisa nova esperando por você."},
 }
+LABEL.update({"compra_paga": "Compra paga", "rastreio": "Rastreio", "remarketing_entrega": "Remarketing pós-entrega"})
+DEFAULTS.update({
+    "compra_paga": {"delay_days": 0, "consent": "todos", "subject": "Pagamento confirmado para o pedido {{pedido}}",
+                    "text": "Recebemos o pagamento do seu pedido {{pedido}}. Obrigado por comprar com a {{marca}}."},
+    "rastreio": {"delay_days": 0, "consent": "todos", "subject": "Rastreie seu pedido {{pedido}}",
+                 "text": "Acompanhe o envio do pedido {{pedido}} em {{link_rastreio}}."},
+    "remarketing_entrega": {"delay_days": 15, "consent": "consentimento", "subject": "Novidades na {{marca}}",
+                             "text": "Oi, {{primeiro_nome}}! Veja o que chegou na nossa loja."},
+})
 
 
 class FlowError(Exception):
@@ -134,13 +144,33 @@ async def save_flow(client_id: str, kind: str, patch: Dict[str, Any], *, user_id
     clean = clean_flow(patch)
     current = next(f for f in await list_flows(client_id) if f["kind"] == kind)
     merged = {**current, **clean}
+    if kind == "remarketing_entrega":
+        merged["consent"] = "consentimento"
+        if merged["enabled"] and merged["channel"] == "whatsapp":
+            raise FlowError("CHANNEL_UNAVAILABLE", "Ative o remarketing pós-entrega por e-mail com aceite de marketing.")
     if merged["enabled"]:
         if merged["channel"] == "whatsapp" and not merged.get("whatsapp_template"):
             raise FlowError("NO_TEMPLATE", "Escolha o template aprovado do WhatsApp.")
+        if kind in ("compra_paga", "rastreio") and merged["channel"] == "whatsapp":
+            from .whatsapp_native import list_templates
+            if not any(t["name"] == merged["whatsapp_template"] and t["language"] == merged["whatsapp_language"]
+                       and t["status"] == "APPROVED" and t["category"] == "UTILITY" and t["variables"] == len(merged["whatsapp_variables"])
+                       for t in await list_templates(client_id)):
+                raise FlowError("NO_TEMPLATE", "Escolha um template de utilidade aprovado e confira as variáveis.")
         if merged["channel"] == "email":
             email_marketing.sender(await email_marketing.get_settings(client_id))
             if not _text(merged.get("subject")):
                 raise FlowError("NO_SUBJECT", "Escreva o assunto do e-mail.")
+    if kind in order_flows.KINDS and merged["enabled"] and not current["enabled"]:
+        from .commerce_context import resolve_commerce_provider
+        if (await resolve_commerce_provider(client_id)).get("provider") == "shopify":
+            from .shopify_oauth import register_webhooks, resolve_shopify_connection_context
+            topic = {"compra_paga": "orders/paid", "rastreio": "orders/updated",
+                     "remarketing_entrega": "fulfillment_events/create"}[kind]
+            context = await resolve_shopify_connection_context(client_id)
+            hooks = await register_webhooks(context.shop_domain, context.access_token, topics=[topic])
+            if hooks["failed"]:
+                raise FlowError("SHOPIFY_WEBHOOK_FAILED", "O evento da Shopify não pôde ser conectado. Confira a integração da loja.")
     row = {"client_id": client_id, "kind": kind, **{k: merged[k] for k in ("enabled", "channel", "delay_days", "consent", "subject", "preheader",
                                                                           "design", "custom_html", "whatsapp_template", "whatsapp_language",
                                                                           "whatsapp_variables")},
@@ -208,7 +238,9 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
     from .cart_recovery import whatsapp_to
     from .whatsapp_insights import phone_key
     now = now or _now()
-    _, contacts = await email_marketing.load_contacts(client_id)
+    provider, contacts = await email_marketing.load_contacts(client_id)
+    event_flows = [flow for flow in flows if flow["kind"] in order_flows.KINDS]
+    candidates = await order_flows.candidates(client_id, provider, contacts, event_flows, now) if event_flows else {}
     blocked = await email_marketing.suppressed(client_id)
     since = (now - timedelta(days=400)).date().isoformat()
     from .sales_by_origin import _paged
@@ -223,24 +255,37 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
         from .whatsapp_native import active_number_ids
         wa_live = bool(await active_number_ids(client_id))  # CRM bridge is not a native sender.
     from . import saas
+    wa_blocked = set()
+    if any(f["channel"] == "whatsapp" for f in event_flows):
+        from .whatsapp_campaign_send import opted_out
+        wa_blocked = {phone_key(n, international=True) for n in await opted_out(client_id)}
     quota = {"email": await saas.remaining(client_id, "email_sends_month"), "whatsapp": await saas.remaining(client_id, "whatsapp_month")}
     totals: Dict[str, Dict[str, int]] = {}
     for flow in flows:
         kind = flow["kind"]
         counts = totals.setdefault(kind, {"enviado": 0, "simulado": 0, "pulado": 0, "falhou": 0})
         batch: List[Tuple[Dict[str, Any], str]] = []
-        for contact in contacts:
+        for contact in contacts if kind not in order_flows.KINDS else []:
             ref = due(kind, contact, int(flow["delay_days"]), now)
             if not ref or (kind, contact["hash"], ref) in done:
                 continue
             batch.append((contact, ref))
             if len(batch) >= PER_RUN:
                 break
+        if kind in order_flows.KINDS:
+            batch = [(c, ref) for c, ref in candidates.get(kind, []) if (kind, c["hash"], ref) not in done][:PER_RUN]
         rows: List[Dict[str, Any]] = []
+        reserved: List[Dict[str, Any]] = []
         emails: List[Tuple[Dict[str, Any], str, Dict[str, Any]]] = []
         for contact, ref in batch:
             ok, reason = allowed(flow, contact, blocked=blocked, talked=phone_key(contact.get("phone")) in talked if contact.get("phone") else False)
             base = {"client_id": client_id, "kind": kind, "email_hash": contact["hash"], "ref": ref, "channel": flow["channel"], "at": now.isoformat()}
+            if kind in order_flows.KINDS and flow["channel"] == "whatsapp" and contact.get("phone"):
+                if phone_key(contact["phone"], international=True) in wa_blocked:
+                    ok, reason = False, "descadastrado"
+            if kind == "remarketing_entrega":
+                ok = flow["channel"] == "email" and (contact.get("consent") is True or contact.get("imported_email") is True) and contact["hash"] not in blocked
+                reason = "" if ok else "sem aceite para marketing neste canal"
             if ok and quota[flow["channel"]] is not None:
                 if quota[flow["channel"]] <= 0:
                     ok, reason = False, "limite do plano"
@@ -249,8 +294,18 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
             if not ok:
                 rows.append({**base, "status": "pulado", "reason": reason, "provider_id": None})
                 continue
+            if kind in order_flows.KINDS:
+                from httpx import HTTPStatusError
+                try:
+                    await sb_insert(SENDS, {**base, "status": "falhou", "reason": "envio pendente de confirmação"}, returning="minimal")
+                except HTTPStatusError as exc:
+                    if exc.response.status_code == 409 and exc.response.json().get("code") == "23505":
+                        continue
+                    raise
+                reserved.append(base)
             if flow["channel"] == "email":
-                variables = _variables(contact, sender, client_id)
+                variables = {**_variables(contact, sender, client_id),
+                             "pedido": contact.get("pedido", ""), "link_rastreio": contact.get("link_rastreio", "")}
                 html, text = email_builder.render(flow["design"], sender, variables, preheader=flow.get("preheader") or "",
                                                   custom_html=flow.get("custom_html"))
                 subject = email_builder.fill(_text(flow["subject"], 200), variables) or LABEL[kind]
@@ -262,7 +317,8 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
             if wa_live:
                 from . import whatsapp_native
                 values = {"nome": _text(contact.get("first_name"), 80) or "tudo bem", "marca": _text(sender.get("from_name"), 80),
-                          "link": _text(sender.get("store_url"), 300)}
+                          "link": _text(sender.get("store_url"), 300), "pedido": contact.get("pedido", ""),
+                          "link_rastreio": contact.get("link_rastreio", "")}
                 try:
                     provider_id = await whatsapp_native.send_template(
                         client_id, number_id=None, to=whatsapp_to(contact.get("phone")) or "", template=flow["whatsapp_template"],
@@ -288,7 +344,13 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
                 send_rows.append({"client_id": client_id, "kind": "fluxo", "email_hash": base["email_hash"], "idem_key": idem,
                                   "resend_id": rid, "status": "enviado" if rid else "simulado"})
             await email_marketing._insert_ignore(send_rows)
-        if rows:
+        if kind in order_flows.KINDS:
+            claims = {(row["email_hash"], row["ref"]) for row in reserved}
+            for row in rows:
+                if (row["email_hash"], row["ref"]) in claims:
+                    await sb_update(SENDS, filters={key: f"eq.{row[key]}" for key in ("client_id", "kind", "email_hash", "ref")},
+                                    patch={key: row[key] for key in ("status", "reason", "provider_id")}, returning="minimal")
+        elif rows:
             await sb_upsert(SENDS, rows, on_conflict="client_id,kind,email_hash,ref")
         for r in rows:
             counts[r["status"]] = counts.get(r["status"], 0) + 1

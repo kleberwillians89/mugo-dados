@@ -39,6 +39,7 @@ SHOPIFY_WEBHOOK_TOPICS = [
     "orders/create",
     "orders/updated",
     "orders/paid",
+    "fulfillment_events/create",
     "orders/cancelled",
     "refunds/create",
     "customers/create",
@@ -511,7 +512,7 @@ async def _fetch_shop_graphql(client: httpx.AsyncClient, shop: str, access_token
             "iana_timezone": data.get("ianaTimezone")}
 
 
-async def register_webhooks(shop_domain: str, access_token: str) -> Dict[str, Any]:
+async def register_webhooks(shop_domain: str, access_token: str, *, topics: Optional[list[str]] = None) -> Dict[str, Any]:
     """Registra cada tópico de forma independente — um tópico que falhe (ex.:
     um tópico de compliance que a Shopify exige configurar via Partner
     Dashboard em vez da API) nunca pode impedir o registro dos demais, nem
@@ -527,7 +528,7 @@ async def register_webhooks(shop_domain: str, access_token: str) -> Dict[str, An
     skipped: list[str] = []
     failed: list[Dict[str, Any]] = []
     async with httpx.AsyncClient(timeout=30) as client:
-        for topic in SHOPIFY_WEBHOOK_TOPICS:
+        for topic in topics if topics is not None else SHOPIFY_WEBHOOK_TOPICS:
             try:
                 response = await client.post(
                     shopify_admin_url(shop, "webhooks.json"),
