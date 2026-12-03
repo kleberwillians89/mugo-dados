@@ -164,8 +164,8 @@ function NewProject({ kind, formats, busy, run, onCancel, onCreated }: { kind: P
   const set = (k: keyof ProjectInputs) => (e: { target: { value: string } }) => setInputs({ ...inputs, [k]: e.target.value });
   const limits: { label: string; value: string; max: number }[] = [
     { label: "Nome", value: title, max: 200 },
-    { label: "Objetivo de negócio", value: inputs.objective || "", max: 600 },
-    { label: "Público", value: inputs.audience || "", max: 600 },
+    { label: "Objetivo de negócio", value: inputs.objective || "", max: 2000 },
+    { label: "Público", value: inputs.audience || "", max: 2000 },
     { label: "Ideia", value: inputs.idea || "", max: 600 },
     { label: "Verba", value: inputs.budget || "", max: 120 },
     { label: "Local", value: inputs.location || "", max: 200 },

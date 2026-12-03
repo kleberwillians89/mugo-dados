@@ -147,7 +147,8 @@ def plan_text(project: Dict[str, Any]) -> str:
 # ------------------------------------------------------------------ CRUD
 
 def _clean_inputs(data: Dict[str, Any]) -> Dict[str, str]:
-    return {k: _t(data.get(k), 600) for k in ("objective", "audience", "idea", "budget", "location", "notes") if _t(data.get(k), 600)}
+    limits = {"objective": 2000, "audience": 2000, "idea": 600, "budget": 600, "location": 600, "notes": 600}
+    return {key: value for key, limit in limits.items() if (value := _t(data.get(key), limit))}
 
 
 async def list_projects(client_id: str, kind: str) -> List[Dict[str, Any]]:
