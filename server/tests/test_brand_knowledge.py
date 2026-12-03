@@ -233,3 +233,24 @@ class LearnTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BrandImageTests(unittest.IsolatedAsyncioTestCase):
+    async def test_image_preparation_and_tenant_vision(self):
+        import io
+        from PIL import Image
+        from unittest.mock import AsyncMock, patch
+        from services import brand_ocr
+        buf = io.BytesIO()
+        Image.new("RGBA", (40, 40), (0, 0, 0, 0)).save(buf, format="PNG")
+        raw = buf.getvalue()
+        self.assertTrue(brand_ocr.prepare_brand_image(raw, "logo.PNG").startswith("data:image/jpeg;base64,"))
+        with patch("services.studio_llm.llm_json", AsyncMock(return_value={"texto": "Marca com fundo branco e elementos gráficos visíveis."})) as llm:
+            result = await brand_ocr.read_brand_image("tenant-a", raw, "logo.png")
+        self.assertIn("fundo branco", result)
+        self.assertEqual(llm.await_args.kwargs["client_id"], "tenant-a")
+        self.assertEqual(len(llm.await_args.kwargs["images"]), 1)
+        with self.assertRaises(brand_ocr.StudioError):
+            brand_ocr.prepare_brand_image(raw, "logo.jpg")
+        with self.assertRaises(brand_ocr.StudioError):
+            brand_ocr.prepare_brand_image(b"not an image", "logo.png")
