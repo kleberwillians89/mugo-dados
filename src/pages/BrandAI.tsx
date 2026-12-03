@@ -66,6 +66,7 @@ export default function BrandAI({ canManage, isAgency = false }: { canManage: bo
   // Importação aplicada: o Contexto estratégico recarrega (o Perfil recarrega pelo evento de perfil salvo).
   const [contextVersion, setContextVersion] = useState(0);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [suggestingProfile, setSuggestingProfile] = useState(false);
   const team = canManage && isAgency;
 
   function selectTab(next: string) {
@@ -92,15 +93,15 @@ export default function BrandAI({ canManage, isAgency = false }: { canManage: bo
         <p className="libHint">Tem um planejamento ou brand book? Importe as configurações dele em vez de preencher tudo à mão.</p>
         <button type="button" className="ds-button" onClick={() => selectTab("documentos")}>Importar do planejamento</button>
       </div> : null}
-      <BrandProfileSummary key={`profile:${clientId}`} onEdit={canManage ? () => setEditingProfile(true) : undefined}
-        onSuggest={team ? () => open("campaigns", "/social-media?perfil=1#social-calendario") : undefined} />
-      {canManage ? <BrandProfileEditor open={editingProfile} onClose={() => setEditingProfile(false)} /> : null}
-      <BusinessContextPanel key={`business:${clientId}:${contextVersion}`} canEdit={canManage} />
+      <BrandProfileSummary key={`profile:${clientId}`} onEdit={canManage ? () => { setSuggestingProfile(false); setEditingProfile(true); } : undefined}
+        onSuggest={team ? () => { setSuggestingProfile(true); setEditingProfile(true); } : undefined} />
+      {canManage ? <BrandProfileEditor key={clientId} open={editingProfile} suggestOnOpen={suggestingProfile} onClose={() => { setEditingProfile(false); setSuggestingProfile(false); }} /> : null}
+      <BusinessContextPanel key={`business:${clientId}:${contextVersion}`} canEdit={canManage} knowledgeFirst />
     </div> : null}
 
     {tab === "documentos" ? <div className="bcStack">
       <p className="libHint"><BookOpen size={14} aria-hidden="true" /> {canManage
-        ? "Envie planejamentos, brand books, apresentações e tabelas de produtos. O texto fica guardado (o arquivo original não é armazenado) e a IA aprende com ele."
+        ? "Envie planejamentos, brand books, apresentações e tabelas de produtos. O texto fica guardado, a IA aprende com ele e o original é guardado na Biblioteca quando suportado."
         : "O que a IA da Mugô aprendeu com os materiais da sua empresa."}</p>
       {canManage ? <BrandLearning key={`learning:${clientId}`} onLearned={() => setVersion((v) => v + 1)} /> : null}
       {canManage ? <BrandImport key={`import:${clientId}:${version}`} onApplied={() => setContextVersion((v) => v + 1)} /> : null}
