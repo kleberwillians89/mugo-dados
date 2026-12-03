@@ -43,6 +43,7 @@ const EMPTY: BusinessContextFields = {
 type Props = {
   /** Papel de gestão já concedido pelo App; o backend valida de novo. */
   canEdit?: boolean;
+  knowledgeFirst?: boolean;
 };
 
 function asText(value: string | null | undefined) {
@@ -56,7 +57,7 @@ function toForm(context: Partial<BusinessContextFields> | null | undefined) {
   }, {});
 }
 
-export default function BusinessContextPanel({ canEdit = false }: Props) {
+export default function BusinessContextPanel({ canEdit = false, knowledgeFirst = false }: Props) {
   const [form, setForm] = useState<Record<string, string>>(() => toForm(EMPTY));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -104,11 +105,13 @@ export default function BusinessContextPanel({ canEdit = false }: Props) {
 
   // Preenche só o que está vazio no formulário; a equipe revisa e clica em Salvar.
   async function fillWithAi() {
+    const clientId = getActiveClientId();
     setSuggesting(true);
     setError("");
     setSaved("");
     try {
-      const response = await suggestBusinessContext();
+      const response = await suggestBusinessContext(knowledgeFirst);
+      if (getActiveClientId() !== clientId || response.client_id !== clientId) return;
       const names = FIELDS.filter((f) => !form[f.name].trim() && response.suggestion[f.name]).map((f) => f.name);
       if (!names.length) {
         setSaved(response.message || "Não havia dado suficiente para preencher os campos vazios.");
@@ -166,7 +169,7 @@ export default function BusinessContextPanel({ canEdit = false }: Props) {
         </div>
         {canEdit ? (
           <div className="companiesActions">
-            <button className="btn" type="button" disabled={loading || saving} onClick={() => void load()}>
+            <button className="btn" type="button" disabled={loading || saving || suggesting} onClick={() => void load()}>
               Recarregar
             </button>
             <button
@@ -180,7 +183,7 @@ export default function BusinessContextPanel({ canEdit = false }: Props) {
             <button
               className="btn btnPrimary"
               type="button"
-              disabled={loading || saving || !dirty}
+              disabled={loading || saving || suggesting || !dirty}
               onClick={() => void submit()}
             >
               {saving ? "Salvando..." : "Salvar contexto"}
@@ -214,7 +217,7 @@ export default function BusinessContextPanel({ canEdit = false }: Props) {
                 rows={field.rows}
                 maxLength={MAX_LENGTH}
                 value={form[field.name]}
-                disabled={!canEdit || saving}
+                disabled={!canEdit || saving || suggesting}
                 onChange={(event) => update(field.name, event.target.value)}
               />
               <span className="businessContextCount">
