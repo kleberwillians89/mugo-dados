@@ -2522,8 +2522,8 @@ ProjectStatus = Literal["fila", "em_andamento", "aprovacao_interna", "finalizado
 
 class ProjectInputs(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    objective: Optional[str] = Field(default=None, max_length=600)
-    audience: Optional[str] = Field(default=None, max_length=600)
+    objective: Optional[str] = Field(default=None, max_length=2000)
+    audience: Optional[str] = Field(default=None, max_length=2000)
     idea: Optional[str] = Field(default=None, max_length=600)
     budget: Optional[str] = Field(default=None, max_length=120)
     location: Optional[str] = Field(default=None, max_length=200)

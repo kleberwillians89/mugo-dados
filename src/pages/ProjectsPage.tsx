@@ -162,7 +162,24 @@ function NewProject({ kind, formats, busy, run, onCancel, onCreated }: { kind: P
     return () => window.clearTimeout(timer);
   }, [draftKey, title, format, date, inputs]);
   const set = (k: keyof ProjectInputs) => (e: { target: { value: string } }) => setInputs({ ...inputs, [k]: e.target.value });
+  const limits: { label: string; value: string; max: number }[] = [
+    { label: "Nome", value: title, max: 200 },
+    { label: "Objetivo de negócio", value: inputs.objective || "", max: 2000 },
+    { label: "Público", value: inputs.audience || "", max: 2000 },
+    { label: "Ideia", value: inputs.idea || "", max: 600 },
+    { label: "Verba", value: inputs.budget || "", max: 120 },
+    { label: "Local", value: inputs.location || "", max: 200 },
+    { label: "Observações", value: inputs.notes || "", max: 600 },
+  ];
+  const validationErrors = limits
+    .filter(({ value, max }) => Array.from(value.trim()).length > max)
+    .map(({ label, max }) => `${label} aceita até ${max} caracteres.`);
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    validationErrors.push("Informe uma data com ano de quatro dígitos.");
+  }
+  const canSubmit = busy === null && Boolean(title.trim()) && !validationErrors.length;
   async function submit(generate: boolean) {
+    if (!canSubmit) return;
     const r = await run("create", () => createProject(kind, { title: title.trim(), format: format || undefined, target_date: date || undefined, inputs }), "Não foi possível criar.");
     if (!r) return;
     try { window.localStorage.removeItem(draftKey); } catch { /* sem storage */ }
@@ -185,10 +202,13 @@ function NewProject({ kind, formats, busy, run, onCancel, onCreated }: { kind: P
       <label>Local (opcional)<input value={inputs.location || ""} onChange={set("location")} /></label>
       <label>Verba (opcional)<input value={inputs.budget || ""} onChange={set("budget")} placeholder="Ex.: R$ 15.000" /></label>
     </>}
+    {validationErrors.length ? <div className="ds-notice is-negative projWide" role="alert">
+      {validationErrors.map((error) => <p key={error}>{error}</p>)}
+    </div> : null}
     <div className="postBriefingActions projWide">
-      <button type="button" className="ds-button is-primary" disabled={busy !== null || !title.trim()} onClick={() => void submit(true)}>
+      <button type="button" className="ds-button is-primary" disabled={!canSubmit} onClick={() => void submit(true)}>
         {busy === "create" || busy === "gen" ? "Gerando com IA…" : COPY[kind].generate}</button>
-      <button type="button" className="ds-button" disabled={busy !== null || !title.trim()} onClick={() => void submit(false)}>Só criar o card</button>
+      <button type="button" className="ds-button" disabled={!canSubmit} onClick={() => void submit(false)}>Só criar o card</button>
       <button type="button" className="ds-button" onClick={onCancel}>Cancelar</button>
       {draftSaved ? <small className="projSaveState is-saved" role="status">Rascunho salvo neste navegador</small> : null}
     </div>
