@@ -8,7 +8,7 @@ import { parseKnowledge } from "./brandKnowledge.helpers";
 const KINDS: Record<KnowledgeKind, string> = { institucional: "Institucional", produto: "Produtos e preços", campanha: "Campanha",
   tom_de_voz: "Tom de voz", restricao: "Restrições", outro: "Outro", conversa: "Conversa" };
 const UPLOAD_KINDS = (Object.keys(KINDS) as KnowledgeKind[]).filter((k) => k !== "conversa");
-const ACCEPT = ".pdf,.docx,.pptx,.xlsx,.csv,.txt,.md";
+const ACCEPT = ".pdf,.docx,.pptx,.xlsx,.csv,.txt,.md,.jpg,.jpeg,.png,image/jpeg,image/png";
 const MAX = 6000;
 const when = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
 
@@ -136,7 +136,7 @@ export default function BrandKnowledge({ canManage, version = 0 }: { canManage: 
         {busy && busy !== "texto" && busy !== "edit"
           ? <><span className="kbSpinner" aria-hidden="true" /><b>Lendo “{busy}”…</b><small>A IA está aprendendo. Leva até 1 minuto (PDF lido página a página: até 3).</small></>
           : <><FileText size={26} aria-hidden="true" /><b>Arraste arquivos aqui ou clique para escolher</b>
-            <small>PDF, Word, PowerPoint, Excel, CSV ou TXT · até 10 MB · o texto ensina a IA e o original fica na Biblioteca</small></>}
+            <small>PDF, Word, PowerPoint, Excel, CSV, TXT, JPG ou PNG · até 10 MB · imagens pedem confirmação para leitura pela IA</small></>}
       </div>
       <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={(e) => void onFiles(e.target.files)} />
       {pasting ? <div className="kbPaste">
@@ -154,8 +154,8 @@ export default function BrandKnowledge({ canManage, version = 0 }: { canManage: 
       {warn ? <p role="status" className="studioWarn">{warn}</p> : null}
       {ocrFile ? <div className="kbRow">
         <button type="button" className="ds-button is-primary" disabled={Boolean(busy)} onClick={() => void readWithOcr()}>
-          <ScanText size={14} aria-hidden="true" /> Ler as páginas com IA</button>
-        <small className="libHint">Até 20 páginas, leva 1 a 3 minutos.</small>
+          <ScanText size={14} aria-hidden="true" /> { /\.(jpe?g|png)$/i.test(ocrFile.name) ? "Ler imagem com IA" : "Ler as páginas com IA"}</button>
+        <small className="libHint">{/\.(jpe?g|png)$/i.test(ocrFile.name) ? "A leitura usa a IA configurada para esta empresa." : "Até 20 páginas, leva 1 a 3 minutos."}</small>
       </div> : null}
       {ok ? <p className="studioOk">{ok}</p> : null}
       {library ? <p className="libHint" role="status" data-testid="library-learn">{library}</p> : null}
