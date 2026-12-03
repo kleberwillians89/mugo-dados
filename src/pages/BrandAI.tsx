@@ -63,6 +63,7 @@ export default function BrandAI({ canManage, isAgency = false }: { canManage: bo
   const company = getActiveClientName() || "empresa";
   const [tab, setTab] = useState<BrandContextTab>(tabFromLocation);
   const [version, setVersion] = useState(0);
+  const [documentsVersion, setDocumentsVersion] = useState(0);
   // Importação aplicada: o Contexto estratégico recarrega (o Perfil recarrega pelo evento de perfil salvo).
   const [contextVersion, setContextVersion] = useState(0);
   const [profileMode, setProfileMode] = useState<"edit" | "suggest" | null>(null);
@@ -103,8 +104,8 @@ export default function BrandAI({ canManage, isAgency = false }: { canManage: bo
         ? "Envie planejamentos, brand books, apresentações e tabelas de produtos. O texto fica guardado (o arquivo original não é armazenado) e a IA aprende com ele."
         : "O que a IA da Mugô aprendeu com os materiais da sua empresa."}</p>
       {canManage ? <BrandLearning key={`learning:${clientId}`} onLearned={() => setVersion((v) => v + 1)} /> : null}
-      {canManage ? <BrandImport key={`import:${clientId}:${version}`} onApplied={() => setContextVersion((v) => v + 1)} /> : null}
-      <BrandKnowledge key={clientId} canManage={canManage} version={version} />
+      {canManage ? <BrandImport key={`import:${clientId}:${version}:${documentsVersion}`} onApplied={() => setContextVersion((v) => v + 1)} onDocumentsChanged={() => setDocumentsVersion((v) => v + 1)} /> : null}
+      <BrandKnowledge key={clientId} canManage={canManage} version={version} documentsVersion={documentsVersion} onDocumentsChanged={() => setDocumentsVersion((v) => v + 1)} />
       <BrandAgent key={`agent:${clientId}`} canManage={canManage} company={company} onLearned={() => setVersion((v) => v + 1)} />
     </div> : null}
 

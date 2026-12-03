@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImportField, ImportPreview } from "../../app/brandImport";
 
 const api = vi.hoisted(() => ({ previewBrandImport: vi.fn(), applyBrandImport: vi.fn() }));
-const studio = vi.hoisted(() => ({ getKnowledge: vi.fn(), teachFromFile: vi.fn() }));
+const studio = vi.hoisted(() => ({ getKnowledge: vi.fn(), deleteKnowledgeDocument: vi.fn(), teachFromFile: vi.fn() }));
 vi.mock("../../app/brandImport", () => api);
 vi.mock("../../app/studio", async (original) => ({ ...(await original<typeof import("../../app/studio")>()), ...studio }));
 const upload = vi.hoisted(() => ({ teachAndKeepOriginal: vi.fn() }));
@@ -79,6 +79,19 @@ describe("Importar configurações do planejamento", () => {
     expect(host.querySelectorAll('.bcFieldHead input:checked')).toHaveLength(0);
     expect(button("Revisar e aplicar")?.disabled).toBe(true);
     expect(api.applyBrandImport).not.toHaveBeenCalled();
+  });
+
+  it("excluir invalida a prévia e remove a fonte selecionada", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    studio.deleteKnowledgeDocument.mockResolvedValue({ ok: true });
+    try {
+      await readPreview();
+      await click(host.querySelector('[aria-label="Excluir documento selecionado"]'));
+      expect(studio.deleteKnowledgeDocument).toHaveBeenCalledWith("doc-1");
+      expect(host.querySelector(".bcImportReview")).toBeNull();
+      expect(button("Ler e montar prévia")?.disabled).toBe(true);
+      expect(api.applyBrandImport).not.toHaveBeenCalled();
+    } finally { confirm.mockRestore(); }
   });
 
   it("selecionar os encontrados não marca ambíguos nem regras operacionais", async () => {

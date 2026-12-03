@@ -291,7 +291,7 @@ INSTRUCTIONS = (
 async def _document(client_id: str, document_id: str) -> Tuple[Dict[str, Any], List[str]]:
     rows = await sb_select(DOCUMENTS, select="id,name,kind,status,chars_total,truncated,created_at", limit=1,
                            filters={"id": f"eq.{document_id}", "client_id": f"eq.{client_id}"})
-    if not rows:
+    if not rows or rows[0].get("status") == "excluido":
         raise StudioError("DOC_NOT_FOUND")
     chunks = await sb_select(CHUNKS, select="content,position", order="position.asc", limit=1000,
                              filters={"client_id": f"eq.{client_id}", "document_id": f"eq.{document_id}"})
@@ -524,6 +524,8 @@ async def apply(client_id: str, approved: Dict[str, Dict[str, Any]], *, user_id:
     """Grava só os campos aprovados. Valida tudo antes de gravar qualquer coisa."""
     if not approved:
         raise StudioError("IMPORT_NOTHING_APPROVED")
+    if document_id:
+        await _document(client_id, document_id)
     unknown = [k for k in approved if k not in CATALOG]
     if unknown:
         raise StudioError("IMPORT_FIELD_INVALID", f"Campo desconhecido: {unknown[0]}")

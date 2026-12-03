@@ -42,7 +42,7 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
     async def test_reads_teaches_and_skips_large(self):
         todo = [item("Roove_plan.pdf"), item("Catalogo.pdf", size_bytes=50 * 1024 * 1024)]
         learn = AsyncMock(return_value={"document": {"id": "d1", "status": "aprendido"}})
-        with patch.object(lk, "pending", AsyncMock(return_value=todo)), patch.object(lk, "_download", AsyncMock(return_value=b"%PDF")), \
+        with patch.object(lk, "pending", AsyncMock(return_value=todo)), patch.object(lk, "sb_select", AsyncMock(return_value=[])), patch.object(lk, "_download", AsyncMock(return_value=b"%PDF")), \
                 patch("services.brand_knowledge.extract_text", return_value="Plano de campanha Black Friday da Roove " * 3), \
                 patch("services.brand_knowledge.learn", learn):
             out = await lk.sync("roove", user_id="u1")
@@ -57,12 +57,18 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("plano", await lk._text("roove", "plano.pdf", b"%PDF"))
         ocr.assert_awaited_once()
         todo = [item("Quebrado.pdf")]
-        with patch.object(lk, "pending", AsyncMock(return_value=todo)), \
+        with patch.object(lk, "pending", AsyncMock(return_value=todo)), patch.object(lk, "sb_select", AsyncMock(return_value=[])), \
                 patch.object(lk, "_download", AsyncMock(side_effect=StudioError("DOC_UNREADABLE"))) as download:
             first = await lk.sync("roove")
             second = await lk.sync("roove")
         self.assertEqual(first["skipped"][0]["reason"], "arquivo protegido ou corrompido")
         self.assertEqual((second["skipped"], download.await_count), ([], 1))
+
+    async def test_excluded_source_is_not_downloaded_or_learned(self):
+        with patch.object(lk, "sb_select", AsyncMock(return_value=[{"id": "excluded"}])), patch.object(lk, "_download", AsyncMock()) as download:
+            out = await lk.learn_one("roove", item("antigo.pdf"), user_id="u")
+        self.assertEqual(out["reason"], "documento excluído")
+        download.assert_not_awaited()
 
     async def test_never_downloads_outside_the_company_folder(self):
         with self.assertRaises(StudioError) as ctx:

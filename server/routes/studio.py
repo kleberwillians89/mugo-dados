@@ -1904,6 +1904,8 @@ ERRORS.update({
     "DOC_SOURCE_REQUIRED": (422, "Envie um arquivo ou cole um texto."),
     "DOC_SAVE_FAILED": (502, "Não foi possível guardar o material agora. Tente de novo."),
     "DOC_NOT_FOUND": (404, "Material não encontrado nesta empresa."),
+    "KNOWLEDGE_CHANGED": (409, "O contexto mudou. Recarregue antes de tentar novamente."),
+    "KNOWLEDGE_FULL_VALIDATED": (422, "A memória validada está cheia. Use Corrigir para incorporar o novo fato sem perder o contexto."),
     "FACTS_EMPTY": (422, "Nenhum fato para guardar."),
     "OCR_PDF_ONLY": (422, "A leitura com IA aceita PDF, JPG, JPEG ou PNG."),
     "IMAGE_UNREADABLE": (422, "Imagem inválida, corrompida ou grande demais para leitura."),
@@ -1997,6 +1999,16 @@ async def retry_knowledge_document(client_id: str, document_id: UUID, authorizat
     cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
     try:
         return {"ok": True, **await retry(cid, str(document_id), user_id=await require_user_id(authorization))}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.delete("/knowledge/documents/{document_id}")
+async def delete_knowledge_document(client_id: str, document_id: UUID, authorization: str | None = Header(default=None)):
+    from services.brand_knowledge import exclude_document
+    cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
+    try:
+        return await exclude_document(cid, str(document_id))
     except StudioError as exc:
         raise _http(exc) from None
 

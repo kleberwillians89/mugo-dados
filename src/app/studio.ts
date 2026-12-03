@@ -464,13 +464,16 @@ export function listTimeline() { return http<{ events: TimelineEvent[] }>(base("
 // ---------------------------------------------------------------- conhecimento da marca (documentos alimentam a IA)
 export type KnowledgeKind = "institucional" | "produto" | "campanha" | "tom_de_voz" | "restricao" | "outro" | "conversa";
 /** pendente: guardado, IA ainda lendo · aprendido: entrou na memória · falhou: guardado, IA não leu (dá para tentar de novo). */
-export type BrandDocumentStatus = "pendente" | "aprendido" | "falhou";
+export type BrandDocumentStatus = "pendente" | "aprendido" | "falhou" | "referencia";
 export type BrandDocument = { id: string; name: string; kind: KnowledgeKind; summary: string | null; facts_added: number; truncated: boolean; created_at: string;
   status?: BrandDocumentStatus; error?: string | null; chars_total?: number };
 export type TeachResult = { ok: true; document: BrandDocument; knowledge: string; sources: number; warning?: string;
   /** Leitura das páginas pela IA (PDF escaneado). */
   ocr?: { pages_read: number; pages_total: number; pages_limit: number; partial: boolean } };
 export type BrandKnowledge = { knowledge: string; sources: number; updated_at: string | null; documents: BrandDocument[] };
+export function deleteKnowledgeDocument(id: string) {
+  return http<{ ok: true }>(base(`/knowledge/documents/${encodeURIComponent(id)}`), { method: "DELETE" });
+}
 export function getKnowledge() { return http<BrandKnowledge>(base("/knowledge")); }
 /** A IA lê os documentos da Biblioteca que ainda não viraram Conhecimento da marca (até 4 por rodada). */
 export type LibraryLearn = { running: boolean; read: { name: string; status: string }[]; skipped: { name: string; reason: string }[]; left: number | null };

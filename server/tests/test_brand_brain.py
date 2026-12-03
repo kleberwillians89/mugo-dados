@@ -96,6 +96,11 @@ class LlmJsonTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(studio_llm, "_llm_json_once", once):
             await studio_llm.llm_json(instructions="Base.", prompt="p", schema_name="x", schema={}, client_id="c1", leak_check=False)
         self.assertEqual(once.await_args.kwargs["instructions"], "Base.")
+        once.reset_mock()
+        with patch.object(studio_llm, "_llm_json_once", once):
+            await studio_llm.llm_json(instructions="Base.", prompt="PERFIL DA MARCA: oficial", schema_name="x", schema={}, client_id="c1", leak_check=False)
+        self.assertIn("Correções humanas salvas prevalecem", once.await_args.kwargs["instructions"])
+
 
 
 if __name__ == "__main__":

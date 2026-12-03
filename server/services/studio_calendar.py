@@ -180,6 +180,8 @@ async def save_profile(client_id: str, profile: Dict[str, Any], *, user_id: str)
     normalized = normalize_profile(profile)
     await sb_upsert(PROFILE_TABLE, [{"client_id": client_id, "profile": normalized, "updated_by": user_id}],
                     on_conflict="client_id")
+    from .brand_knowledge import _invalidate_brand
+    _invalidate_brand(client_id)
     return {"profile": normalized, "saved": True}
 
 

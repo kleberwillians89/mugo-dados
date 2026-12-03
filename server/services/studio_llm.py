@@ -77,6 +77,15 @@ async def llm_json(*, instructions: str, prompt: str, schema_name: str, schema: 
         block = await brand_block(cid, brand)
         if block:
             instructions = f"{instructions}\n\n{block}"
+    context_markers = ("perfil da marca", "contexto estratégico", "contexto do negócio", "memória da marca",
+                       "conhecimento da marca", "conhecimento_da_marca", "brand_memory", "brand_context", '"marca"', '"negocio"')
+    if cid and (brand or any(marker in prompt.casefold() for marker in context_markers)):
+        instructions += (
+            "\n\nGOVERNANÇA DA MARCA: ao utilizar o contexto, Perfil e Contexto Estratégico salvos pela equipe "
+            "prevalecem sobre memória aprendida, históricos e documentos. Correções humanas salvas prevalecem "
+            "sobre material original. Em extrações e importações, descreva fielmente a fonte para revisão; "
+            "não trate propostas de alteração como fatos oficiais antes de confirmação humana."
+        )
     extra = {"guidance": guidance, "max_output_tokens": max_output_tokens, "client_id": cid}
     data = await _llm_json_once(instructions=instructions, prompt=prompt, schema_name=schema_name, schema=schema,
                                 temperature=temperature, timeout=timeout, model=model, images=images, **extra)
