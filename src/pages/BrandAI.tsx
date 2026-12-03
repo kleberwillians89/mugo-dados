@@ -65,7 +65,7 @@ export default function BrandAI({ canManage, isAgency = false }: { canManage: bo
   const [version, setVersion] = useState(0);
   // Importação aplicada: o Contexto estratégico recarrega (o Perfil recarrega pelo evento de perfil salvo).
   const [contextVersion, setContextVersion] = useState(0);
-  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileMode, setProfileMode] = useState<"edit" | "suggest" | null>(null);
   const team = canManage && isAgency;
 
   function selectTab(next: string) {
@@ -92,9 +92,9 @@ export default function BrandAI({ canManage, isAgency = false }: { canManage: bo
         <p className="libHint">Tem um planejamento ou brand book? Importe as configurações dele em vez de preencher tudo à mão.</p>
         <button type="button" className="ds-button" onClick={() => selectTab("documentos")}>Importar do planejamento</button>
       </div> : null}
-      <BrandProfileSummary key={`profile:${clientId}`} onEdit={canManage ? () => setEditingProfile(true) : undefined}
-        onSuggest={team ? () => open("campaigns", "/social-media?perfil=1#social-calendario") : undefined} />
-      {canManage ? <BrandProfileEditor open={editingProfile} onClose={() => setEditingProfile(false)} /> : null}
+      <BrandProfileSummary key={`profile:${clientId}`} onEdit={canManage ? () => setProfileMode("edit") : undefined}
+        onSuggest={team ? () => setProfileMode("suggest") : undefined} />
+      {canManage ? <BrandProfileEditor key={clientId} open={profileMode !== null} suggestOnOpen={team && profileMode === "suggest"} onClose={() => setProfileMode(null)} /> : null}
       <BusinessContextPanel key={`business:${clientId}:${contextVersion}`} canEdit={canManage} />
     </div> : null}
 

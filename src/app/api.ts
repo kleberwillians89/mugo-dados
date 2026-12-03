@@ -437,11 +437,9 @@ async function executeHttp<T>(path: string, init: HttpRequestInit = {}): Promise
       signal: controller.signal,
     });
   } catch (error: unknown) {
-    if (error instanceof Error && error.name === "AbortError") {
-      throw error;
-    }
+    if (originalSignal?.aborted) throw error;
     const warning = getActiveClientConfigurationWarning();
-    const timedOut = controller.signal.aborted;
+    const timedOut = controller.signal.aborted && controller.signal.reason === "timeout";
     throw new ApiError(
       [warning, timedOut
         ? "A resposta demorou mais que o esperado. Se era uma geração com IA, ela pode ter terminado: recarregue a página antes de tentar de novo."
@@ -848,7 +846,8 @@ export type BusinessContextSuggestion = {
 
 /** Rascunho da IA só para os campos vazios; nada é gravado. */
 export async function suggestBusinessContext(): Promise<BusinessContextSuggestion> {
-  return http("/api/intelligence/business-context/suggest", { method: "POST" });
+  // O servidor reúne os dados da marca antes de pedir a geração, que pode levar até 120 s.
+  return http("/api/intelligence/business-context/suggest", { method: "POST", timeoutMs: 180_000 });
 }
 
 export async function getIntelligenceContext(

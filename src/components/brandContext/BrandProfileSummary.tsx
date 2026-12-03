@@ -19,7 +19,7 @@ const list = (values?: string[] | null) => (values && values.length ? values.joi
  * Perfil da marca (o mesmo usado pelo Calendário, pela Matriz e pelos agentes). A edição usa os mesmos campos
  * do Calendário (BrandProfileEditor → BrandProfileFields); nada é duplicado.
  */
-/** ``onSuggest``: só equipe Mugô — abre o perfil no Calendário, onde fica a sugestão da IA (Brand Manager). */
+/** ``onSuggest``: só equipe Mugô — abre a sugestão da IA no editor do contexto da marca. */
 export default function BrandProfileSummary({ onEdit, onSuggest }: { onEdit?: () => void; onSuggest?: () => void }) {
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState(false);
