@@ -274,6 +274,10 @@ class FbitsClient:
         )
         return payload if isinstance(payload, dict) else {}
 
+    async def order_tracking(self, order_id: str) -> List[Dict[str, Any]]:
+        data = await self._get(f"/pedidos/{order_id}/rastreamento/produtos")
+        return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+
     async def get_order(self, order_id: str) -> Dict[str, Any]:
         """Detalhe de um pedido (GET /pedidos/{pedidoId}). Somente leitura."""
         payload = await self._get(f"/pedidos/{_safe_str(order_id)}")

@@ -21,6 +21,7 @@ SUPPORTED_SHOPIFY_TOPICS = {
     "orders/create",
     "orders/updated",
     "orders/paid",
+    "fulfillment_events/create",
     "orders/cancelled",
     "refunds/create",
     "customers/create",

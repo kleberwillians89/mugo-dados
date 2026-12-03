@@ -580,7 +580,8 @@ async def flows_preview(kind: str, payload: Dict[str, Any] = Body(default={}), c
     try:
         sender = await email_marketing.get_settings(cid)
         variables = {"nome": "Ana Ribeiro", "primeiro_nome": "Ana", "marca": sender.get("from_name") or "", "link_loja": sender.get("store_url") or "",
-                     "descadastro": "https://exemplo.com/descadastro"}
+                     "descadastro": "https://exemplo.com/descadastro", "pedido": "#1001",
+                     "link_rastreio": "https://exemplo.com/rastreio/1001"}
         custom = str(payload.get("custom_html") or "") or None
         html, _ = email_builder.render(payload.get("design"), sender, variables, preheader=str(payload.get("preheader") or ""), custom_html=custom)
         return {"ok": True, "subject": email_builder.fill(str(payload.get("subject") or ""), variables), "html": html,
