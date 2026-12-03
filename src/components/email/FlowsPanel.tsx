@@ -195,6 +195,8 @@ export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegr
         {!data.journey_built_at ? <p className="emNotice">A medição de quem comprou depois da mensagem começa assim que a jornada do cliente for montada (automático, toda madrugada).</p> : null}
         <div className="emFlows">
           {data.flows.map((flow) => {
+            const help = Object.hasOwn(FLOW_HELP, flow.kind) ? FLOW_HELP[flow.kind] : undefined;
+            if (!help) return null;
             const Icon = ICON[flow.kind];
             const r = flow.result;
             const activeEmail = Boolean(whatsappOnly && flow.enabled && flow.channel === "email");
@@ -204,7 +206,7 @@ export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegr
                   <span className="emStepIcon" aria-hidden="true"><Icon size={16} /></span>
                   <div className="emFlowTitle">
                     <strong>{flow.label}</strong>
-                    <small>{FLOW_HELP[flow.kind].when} · {flow.delay_days} {FLOW_HELP[flow.kind].delay} · {flow.channel === "email" ? "E-mail" : "WhatsApp"}</small>
+                    <small>{help.when} · {flow.delay_days} {help.delay} · {flow.channel === "email" ? "E-mail" : "WhatsApp"}</small>
                   </div>
                   <span className={`emPill ${flow.enabled ? "is-ok" : ""}`}>{flow.enabled ? "Ligado" : "Desligado"}</span>
                 </div>
