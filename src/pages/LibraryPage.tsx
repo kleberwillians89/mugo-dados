@@ -103,7 +103,7 @@ export default function LibraryPage() {
     <p className="libIntro">{team ? "Só material da marca: logo, identidade, fotos e vídeos da marca, produto, referências e documentos. Arte de post e de anúncio não entra aqui: ela é enviada no próprio post."
       : "Mande aqui o material da marca: logo, fotos de produto, ensaios, referências e documentos. Arte de post não precisa vir para cá."}</p>
 
-    <input ref={fileInput} type="file" multiple hidden accept={LIBRARY_ACCEPT.join(",")}
+    <input ref={fileInput} type="file" multiple hidden accept={[...LIBRARY_ACCEPT, ".jpg", ".jpeg", ".png"].join(",")}
       onChange={(e) => { if (e.target.files?.length) void sendFiles(e.target.files); e.target.value = ""; }} />
     <div className={`libDrop${dragOver ? " is-over" : ""}`} onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
       onDrop={(e) => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files.length) void sendFiles(e.dataTransfer.files); }}>
