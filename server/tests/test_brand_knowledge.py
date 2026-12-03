@@ -231,8 +231,6 @@ class LearnTests(unittest.TestCase):
             self.assertEqual(run(bk.search_chunks("m2", "preço do plano")), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class BrandImageTests(unittest.IsolatedAsyncioTestCase):
@@ -254,3 +252,7 @@ class BrandImageTests(unittest.IsolatedAsyncioTestCase):
             brand_ocr.prepare_brand_image(raw, "logo.jpg")
         with self.assertRaises(brand_ocr.StudioError):
             brand_ocr.prepare_brand_image(b"not an image", "logo.png")
+
+
+if __name__ == "__main__":
+    unittest.main()
