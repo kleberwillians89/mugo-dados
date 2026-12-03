@@ -125,6 +125,7 @@ def _ai_throttle(cid: str) -> None:
 
 @router.post("/business-context/suggest")
 async def intelligence_suggest_business_context(
+    source: str = Query(default="history", pattern="^(history|knowledge)$"),
     client_id: str | None = Query(default=None),
     x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
     authorization: str | None = Header(default=None),
@@ -136,7 +137,7 @@ async def intelligence_suggest_business_context(
     from services.studio_engines import throttle
     try:
         throttle(cid)
-        return {"ok": True, "client_id": cid, **await suggest_business(cid)}
+        return {"ok": True, "client_id": cid, **await (suggest_business(cid, from_knowledge=True) if source == "knowledge" else suggest_business(cid))}
     except StudioError as exc:
         raise HTTPException(status_code=503 if exc.code == "AI_PROVIDER_NOT_CONFIGURED" else 429 if exc.code == "AI_RATE_LIMIT" else 502,
                             detail="Não foi possível gerar a sugestão agora. Tente de novo em instantes.") from exc
