@@ -20,6 +20,17 @@ export const LIBRARY_ACCEPT = [
   "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.ms-excel",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ];
+/** Alguns navegadores entregam JPG/PNG sem MIME ou com um alias genérico. */
+export function libraryFileType(file: Pick<File, "name" | "type">): string {
+  const type = (file.type || "").trim().toLowerCase();
+  if (type === "image/jpg" || type === "image/pjpeg") return "image/jpeg";
+  if (type === "image/x-png") return "image/png";
+  if (!type || type === "application/octet-stream") {
+    if (/\.jpe?g$/i.test(file.name)) return "image/jpeg";
+    if (/\.png$/i.test(file.name)) return "image/png";
+  }
+  return type;
+}
 export const LIBRARY_MAX_BYTES = 500 * 1024 * 1024;
 
 const base = (path = "") => clientClientPath(`/studio/library${path}`);
@@ -45,7 +56,7 @@ export function storageUploadError(status: number, body: string): string {
 
 /** Envia direto para o Storage (link assinado) com progresso e registra na Biblioteca. */
 export async function uploadLibraryFile(file: File, category: LibraryCategory, onProgress?: (pct: number) => void, title?: string, note?: string) {
-  const type = (file.type || "").toLowerCase();
+  const type = libraryFileType(file);
   if (!LIBRARY_ACCEPT.includes(type)) throw new Error("Tipo de arquivo não aceito. Envie imagem, vídeo, PDF ou documento do Office.");
   if (file.size > LIBRARY_MAX_BYTES) throw new Error("Arquivo acima de 500 MB.");
   const target = await http<{ upload_url: string; public_url: string }>(base("/upload-url"), { method: "POST", body: JSON.stringify({ content_type: type }) });

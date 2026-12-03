@@ -1896,7 +1896,7 @@ async def read_timeline(client_id: str, authorization: str | None = Header(defau
 # ---------------------------------------------------------------- conhecimento da marca (documentos alimentam a IA)
 
 ERRORS.update({
-    "DOC_TYPE_INVALID": (422, "Envie PDF, DOCX, PPTX, XLSX, CSV, TXT ou MD."),
+    "DOC_TYPE_INVALID": (422, "Envie PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, JPG, JPEG ou PNG."),
     "DOC_UNREADABLE": (422, "Não deu para ler este arquivo (protegido por senha ou corrompido)."),
     "DOC_EMPTY": (422, "O arquivo não tem texto que dê para ler. Se for um PDF escaneado ou exportado como imagem, exporte de novo "
                        "com texto selecionável ou envie o original (Word ou PowerPoint). A leitura de imagens (OCR) ainda não está disponível."),
@@ -1905,7 +1905,8 @@ ERRORS.update({
     "DOC_SAVE_FAILED": (502, "Não foi possível guardar o material agora. Tente de novo."),
     "DOC_NOT_FOUND": (404, "Material não encontrado nesta empresa."),
     "FACTS_EMPTY": (422, "Nenhum fato para guardar."),
-    "OCR_PDF_ONLY": (422, "A leitura das páginas com IA é só para PDF."),
+    "OCR_PDF_ONLY": (422, "A leitura com IA aceita PDF, JPG, JPEG ou PNG."),
+    "IMAGE_UNREADABLE": (422, "Imagem inválida, corrompida ou grande demais para leitura."),
     "OCR_EMPTY": (422, "A IA não conseguiu ler texto nas páginas deste PDF. Confira a qualidade do arquivo ou envie o original."),
     "AGENT_QUESTION_EMPTY": (422, "Escreva uma pergunta sobre a marca."),
 })
@@ -1951,18 +1952,25 @@ async def add_knowledge_document(client_id: str, body: KnowledgeDocInput, author
     cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
     uid = await require_user_id(authorization)
     is_pdf = body.file_name.lower().endswith(".pdf")
+    is_image = body.file_name.lower().endswith((".jpg", ".jpeg", ".png"))
     ocr: Optional[Dict[str, Any]] = None
     try:
         if body.content_base64:
             raw = decode_upload(body.content_base64)
             if body.ocr:
-                if not is_pdf:
+                if not (is_pdf or is_image):
                     raise StudioError("OCR_PDF_ONLY")
-                from services.brand_ocr import ocr_pdf
+                from services.brand_ocr import ocr_pdf, read_brand_image
                 from services.studio_engines import throttle
                 throttle(cid)
-                ocr = await ocr_pdf(cid, raw)
-                text = ocr.pop("text")
+                if is_image:
+                    text = await read_brand_image(cid, raw, body.file_name)
+                else:
+                    ocr = await ocr_pdf(cid, raw)
+                    text = ocr.pop("text")
+            elif is_image:
+                raise HTTPException(status_code=422, detail={"code": "DOC_NEEDS_OCR", "message":
+                    "Esta imagem precisa de leitura visual. Confirme para a IA da empresa interpretar o conteúdo."})
             else:
                 try:
                     text = extract_text(body.file_name, raw)
