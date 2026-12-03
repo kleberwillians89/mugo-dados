@@ -1,5 +1,5 @@
 import { ApiError } from "./api";
-import { LIBRARY_ACCEPT, listLibrary, uploadLibraryFile, type LibraryItem } from "./library";
+import { LIBRARY_ACCEPT, libraryFileType, listLibrary, uploadLibraryFile, type LibraryItem } from "./library";
 import { teachFromFile, type KnowledgeKind, type TeachResult } from "./studio";
 
 /**
@@ -23,7 +23,8 @@ const MIME: Record<string, string> = {
 
 function withType(file: File): File {
   if (file.type && LIBRARY_ACCEPT.includes(file.type.toLowerCase())) return file;
-  const type = MIME[(file.name.split(".").pop() || "").toLowerCase()];
+  const normalized = libraryFileType(file);
+  const type = LIBRARY_ACCEPT.includes(normalized) ? normalized : MIME[(file.name.split(".").pop() || "").toLowerCase()];
   return type ? new File([file], file.name, { type }) : file;
 }
 
