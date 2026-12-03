@@ -847,8 +847,8 @@ export type BusinessContextSuggestion = {
 };
 
 /** Rascunho da IA só para os campos vazios; nada é gravado. */
-export async function suggestBusinessContext(): Promise<BusinessContextSuggestion> {
-  return http("/api/intelligence/business-context/suggest", { method: "POST" });
+export async function suggestBusinessContext(knowledgeFirst = false): Promise<BusinessContextSuggestion> {
+  return http(`/api/intelligence/business-context/suggest${knowledgeFirst ? "?source=knowledge" : ""}`, { method: "POST", timeoutMs: 180_000 });
 }
 
 export async function getIntelligenceContext(
