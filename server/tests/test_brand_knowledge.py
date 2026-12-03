@@ -103,6 +103,8 @@ class Store:
             if self.knowledge.get("manual_validated") and not payload["p_allow_validated"]:
                 return False
             await self.upsert(bk.KNOWLEDGE, [{"knowledge": payload["p_knowledge"], "sources": payload["p_sources"]}], "client_id")
+            if payload["p_document_id"] is not None:
+                self.updates.append({"status": "aprendido", "summary": payload.get("p_summary")})
             return True
         raise AssertionError(function)
 
@@ -152,6 +154,13 @@ class LearnTests(unittest.TestCase):
         self.assertEqual(out["knowledge"], "Empresa: M2")
         llm.assert_not_called()
         self.assertEqual(db.upserts, [])
+
+    def test_manual_save_uses_atomic_validation(self):
+        rpc = AsyncMock(return_value=2)
+        with patch.object(bk, "sb_rpc", rpc):
+            out = run(bk.save_manual("m2", "Corrigido", user_id="u"))
+        self.assertEqual(out, {"knowledge": "Corrigido", "sources": 2, "manual_validated": True})
+        rpc.assert_awaited_once_with("brand_validate_knowledge", {"p_client_id": "m2", "p_knowledge": "Corrigido", "p_user_id": "u"})
 
     def test_exclude_scoped_rpc_and_preserves_knowledge(self):
         rpc = AsyncMock(return_value=True)

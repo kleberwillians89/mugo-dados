@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ getKnowledge: vi.fn(), saveKnowledge: vi.fn(), teachFromFile: vi.fn(), teachFromText: vi.fn(), retryKnowledgeDocument: vi.fn(), learnFromLibrary: vi.fn() }));
+const state = vi.hoisted(() => ({ getKnowledge: vi.fn(), deleteKnowledgeDocument: vi.fn(), saveKnowledge: vi.fn(), teachFromFile: vi.fn(), teachFromText: vi.fn(), retryKnowledgeDocument: vi.fn(), learnFromLibrary: vi.fn() }));
 vi.mock("../../app/studio", async (original) => ({ ...(await original<typeof import("../../app/studio")>()), ...state }));
 const upload = vi.hoisted(() => ({ teachAndKeepOriginal: vi.fn(), originalsByDocument: vi.fn() }));
 vi.mock("../../app/brandKnowledgeUpload", async (original) => ({ ...(await original<typeof import("../../app/brandKnowledgeUpload")>()), ...upload }));
@@ -37,6 +37,23 @@ describe("BrandKnowledge", () => {
     expect(line).toContain("Li da Biblioteca: Roove_plan.pdf");
     expect(line).toContain("Catalogo.pdf (maior que 10 MB)");
     expect(state.getKnowledge).toHaveBeenCalledTimes(2);  // recarrega o conhecimento depois de ler
+  });
+
+  it("exclui somente após confirmar e preserva a memória", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    state.deleteKnowledgeDocument.mockResolvedValue({ ok: true });
+    const changed = vi.fn();
+    try {
+      await show(<BrandKnowledge canManage onDocumentsChanged={changed} />);
+      const del = host.querySelector<HTMLButtonElement>('button[aria-label="Excluir horarios.pdf"]')!;
+      await act(async () => { del.click(); });
+      expect(state.deleteKnowledgeDocument).not.toHaveBeenCalled();
+      await act(async () => { del.click(); });
+      expect(state.deleteKnowledgeDocument).toHaveBeenCalledWith("d1");
+      expect(host.textContent).not.toContain("horarios.pdf");
+      expect(host.textContent).toContain("Treino sábado 6h");
+      expect(changed).toHaveBeenCalledTimes(1);
+    } finally { confirm.mockRestore(); }
   });
 
   it("quem só lê não dispara a leitura da Biblioteca", async () => {

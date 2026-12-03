@@ -27,7 +27,7 @@ function describeUpload(res: Partial<TeachWithOriginal>): string {
  * O conteúdo de cada material fica guardado antes de a IA ler: se a IA falhar, dá para tentar de novo sem reenviar.
  * ``version`` muda quando outra parte da tela (o agente) altera a memória: recarrega.
  */
-export default function BrandKnowledge({ canManage, version = 0, onDocumentsChanged }: { canManage: boolean; version?: number; onDocumentsChanged?: () => void }) {
+export default function BrandKnowledge({ canManage, version = 0, documentsVersion = 0, onDocumentsChanged }: { canManage: boolean; version?: number; documentsVersion?: number; onDocumentsChanged?: () => void }) {
   const [data, setData] = useState<Knowledge | null>(null);
   const [kind, setKind] = useState<KnowledgeKind>("institucional");
   const [text, setText] = useState("");
@@ -47,9 +47,11 @@ export default function BrandKnowledge({ canManage, version = 0, onDocumentsChan
   const [library, setLibrary] = useState<string | null>(null);
 
   useEffect(() => {
-    getKnowledge().then(setData).catch(() => setData({ knowledge: "", sources: 0, updated_at: null, documents: [] }));
-    void originalsByDocument().then(setOriginals);
-  }, [version]);
+    let alive = true;
+    getKnowledge().then((d) => { if (alive) setData(d); }).catch(() => { if (alive) setError("Não foi possível carregar os documentos."); });
+    void originalsByDocument().then((d) => { if (alive) setOriginals(d); });
+    return () => { alive = false; };
+  }, [version, documentsVersion]);
 
   // A IA lê sozinha os documentos novos da Biblioteca (sem enviar duas vezes). Até 3 rodadas de 4 arquivos.
   useEffect(() => {
@@ -67,7 +69,10 @@ export default function BrandKnowledge({ canManage, version = 0, onDocumentsChan
       if (!alive) return;
       setLibrary(read.length || skipped.length ? [read.length ? `Li da Biblioteca: ${read.join(", ")}.` : "",
         skipped.length ? `Não deu para ler: ${skipped.join(", ")}.` : ""].filter(Boolean).join(" ") : null);
-      if (read.length) getKnowledge().then((d) => { if (alive) setData(d); }).catch(() => undefined);
+      if (read.length) {
+        getKnowledge().then((d) => { if (alive) setData(d); }).catch(() => undefined);
+        onDocumentsChanged?.();
+      }
     })();
     return () => { alive = false; };
   }, [canManage, version]);
@@ -129,7 +134,7 @@ export default function BrandKnowledge({ canManage, version = 0, onDocumentsChan
     finally { setBusy(null); }
   }
 
-  if (!data) return <p className="libHint">Carregando…</p>;
+  if (!data) return <p className={error ? "studioError" : "libHint"}>{error || "Carregando…"}</p>;
   const sectionsList = parseKnowledge(data.knowledge);
   const used = Math.min(100, Math.round((data.knowledge.length / MAX) * 100));
 

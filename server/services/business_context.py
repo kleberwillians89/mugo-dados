@@ -83,6 +83,8 @@ async def save_business_context(
         [{"client_id": cid, **context, "updated_by": _text(user_id) or None}],
         on_conflict="client_id",
     )
+    from .brand_knowledge import _invalidate_brand
+    _invalidate_brand(cid)
     return {"available": is_filled(context), "context": context}
 
 
