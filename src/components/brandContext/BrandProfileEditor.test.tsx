@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const studio = vi.hoisted(() => ({ getBrandProfile: vi.fn(), saveBrandProfile: vi.fn() }));
+const studio = vi.hoisted(() => ({ getBrandProfile: vi.fn(), saveBrandProfile: vi.fn(), suggestProfileFromKnowledge: vi.fn() }));
 vi.mock("../../app/studio", async (original) => ({ ...(await original<typeof import("../../app/studio")>()), ...studio }));
 vi.mock("../Drawer", () => ({ default: ({ open, children }: { open: boolean; children: React.ReactNode }) => (open ? <div>{children}</div> : null) }));
 
@@ -46,6 +46,14 @@ describe("BrandProfileEditor", () => {
     window.removeEventListener(BRAND_PROFILE_SAVED, saved);
   });
 
+  it("sugere no próprio editor e só salva após revisão", async () => {
+    studio.suggestProfileFromKnowledge.mockResolvedValue({ profile: { ...profile, personality: "Acolhedora" }, notes: ["Conhecimento da marca"] });
+    await act(async () => { root.render(<BrandProfileEditor open suggestOnOpen onClose={vi.fn()} />); });
+    expect(studio.suggestProfileFromKnowledge).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain("Conhecimento da marca");
+    expect([...host.querySelectorAll("input")].some((i) => i.value === "Acolhedora")).toBe(true);
+    expect(studio.saveBrandProfile).not.toHaveBeenCalled();
+  });
   it("erro ao salvar fica na tela", async () => {
     studio.saveBrandProfile.mockRejectedValue(new Error("Perfil sem permissão para alterar esta empresa."));
     const onClose = vi.fn();
