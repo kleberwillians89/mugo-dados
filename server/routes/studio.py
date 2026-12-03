@@ -970,6 +970,7 @@ ERRORS.update({
     "ITEM_TITLE_REQUIRED": (422, "Dê um título à pauta antes de pedir ajuda à IA."),
     "CHAT_EMPTY": (422, "Escreva uma pergunta."),
     "AI_RATE_LIMIT": (429, "Muitos pedidos à IA em sequência. Aguarde um minuto."),
+    "BRAND_KNOWLEDGE_EMPTY": (422, "Envie um brand book em Documentos e conhecimento e aguarde o aprendizado antes de sugerir o perfil."),
 })
 
 AssistAction = Literal["legenda", "variacoes", "ganchos", "hashtags", "roteiro_reels", "revisar"]
@@ -1006,9 +1007,8 @@ class ChatInput(BaseModel):
 
 
 class SuggestInput(BaseModel):
-    # Sem campos desde a remoção da Biblioteca (o guia em PDF saiu junto).
-    # "ignore" mantém compatível um navegador com a versão anterior em cache.
     model_config = ConfigDict(extra="ignore")
+    source: Literal["history", "knowledge"] = "history"
 
 
 @router.get("/intelligence")
@@ -1109,6 +1109,12 @@ async def write_profile_suggestion(client_id: str, suggestion_id: UUID, body: Su
 async def run_profile_suggestion(client_id: str, body: SuggestInput, authorization: str | None = Header(default=None)):
     cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
     try:
+        if body.source == "knowledge":
+            await _agency_only(authorization)
+            from services.studio_brand_brain import suggest_from_knowledge
+            from services.studio_engines import throttle
+            throttle(cid)
+            return await suggest_from_knowledge(cid)
         return await suggest_profile(cid)
     except StudioError as exc:
         raise _http(exc) from None
