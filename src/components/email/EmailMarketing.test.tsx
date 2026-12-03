@@ -175,6 +175,17 @@ describe("E-mail marketing", () => {
     expect(openCampaigns).toHaveBeenCalledOnce();
   });
 
+  it("fluxos: continua abrindo quando a API retorna um tipo novo", async () => {
+    api.getFlows.mockResolvedValue({
+      ...FLOWS_FIXTURE,
+      flows: [...FLOWS_FIXTURE.flows, { ...FLOWS_FIXTURE.flows[0], kind: "fluxo_futuro", label: "Fluxo futuro" }],
+    });
+    await act(async () => { root.render(<FlowsPanel canEdit sender={null} onOpenSender={() => {}} />); });
+    await flush();
+    expect(host.textContent).toContain("Boas-vindas");
+    expect(host.textContent).not.toContain("Fluxo futuro");
+  });
+
   it("fluxos: mostra resultado por fluxo e liga um fluxo", async () => {
     api.getFlows.mockResolvedValue(FLOWS_FIXTURE);
     api.previewFlow.mockResolvedValue({ subject: "x", html: "<p>x</p>" });
