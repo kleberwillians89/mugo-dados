@@ -43,8 +43,10 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
     "reativacao": {"delay_days": 90, "consent": "consentimento", "subject": "Sentimos sua falta, {{primeiro_nome}}",
                    "text": "Faz um tempo que você não passa por aqui. Tem muita coisa nova esperando por você."},
 }
-LABEL.update({"compra_paga": "Compra paga", "rastreio": "Rastreio", "remarketing_entrega": "Remarketing pós-entrega"})
+LABEL.update({"compra_paga": "Compra paga", "rastreio": "Rastreio", "remarketing_entrega": "Remarketing pós-entrega", "avaliacao_entrega": "Pedido de avaliação"})
 DEFAULTS.update({
+    "avaliacao_entrega": {"delay_days": 3, "consent": "consentimento", "subject": "Como foi o pedido {{pedido}}?",
+                          "text": "Oi, {{primeiro_nome}}! Seu pedido chegou e gostaríamos de ouvir sua opinião. Conte como foi sua experiência."},
     "compra_paga": {"delay_days": 0, "consent": "todos", "subject": "Pagamento confirmado para o pedido {{pedido}}",
                     "text": "Recebemos o pagamento do seu pedido {{pedido}}. Obrigado por comprar com a {{marca}}."},
     "rastreio": {"delay_days": 0, "consent": "todos", "subject": "Rastreie seu pedido {{pedido}}",
@@ -90,7 +92,8 @@ def default_flow(kind: str) -> Dict[str, Any]:
         "design": {"blocks": [
             {"type": "logo", "align": "center"}, {"type": "titulo", "text": d["subject"], "align": "center"},
             {"type": "texto", "text": d["text"], "align": "center"},
-            {"type": "botao", "label": "Ir para a loja", "href": "{{link_loja}}", "align": "center"},
+            {"type": "botao", "label": "Avaliar minha compra" if kind == "avaliacao_entrega" else "Ir para a loja",
+             "href": "" if kind == "avaliacao_entrega" else "{{link_loja}}", "align": "center"},
         ]},
     }
 
@@ -144,10 +147,17 @@ async def save_flow(client_id: str, kind: str, patch: Dict[str, Any], *, user_id
     clean = clean_flow(patch)
     current = next(f for f in await list_flows(client_id) if f["kind"] == kind)
     merged = {**current, **clean}
-    if kind == "remarketing_entrega":
+    if kind in order_flows.EMAIL_CONSENT_KINDS:
         merged["consent"] = "consentimento"
         if merged["enabled"] and merged["channel"] == "whatsapp":
-            raise FlowError("CHANNEL_UNAVAILABLE", "Ative o remarketing pós-entrega por e-mail com aceite de marketing.")
+            raise FlowError("CHANNEL_UNAVAILABLE", "Este fluxo usa e-mail com aceite de marketing.")
+    if kind == "avaliacao_entrega":
+        merged["custom_html"] = None
+        if merged["enabled"] and not any(
+            block.get("type") == "botao" and order_flows.tracking_link(block.get("href"))
+            for block in merged["design"]["blocks"]
+        ):
+            raise FlowError("NO_REVIEW_LINK", "Preencha o link HTTPS no botão de avaliação.")
     if merged["enabled"]:
         if merged["channel"] == "whatsapp" and not merged.get("whatsapp_template"):
             raise FlowError("NO_TEMPLATE", "Escolha o template aprovado do WhatsApp.")
@@ -166,7 +176,7 @@ async def save_flow(client_id: str, kind: str, patch: Dict[str, Any], *, user_id
         if (await resolve_commerce_provider(client_id)).get("provider") == "shopify":
             from .shopify_oauth import register_webhooks, resolve_shopify_connection_context
             topic = {"compra_paga": "orders/paid", "rastreio": "orders/updated",
-                     "remarketing_entrega": "fulfillment_events/create"}[kind]
+                     "remarketing_entrega": "fulfillment_events/create", "avaliacao_entrega": "fulfillment_events/create"}[kind]
             context = await resolve_shopify_connection_context(client_id)
             hooks = await register_webhooks(context.shop_domain, context.access_token, topics=[topic])
             if hooks["failed"]:
@@ -283,7 +293,7 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
             if kind in order_flows.KINDS and flow["channel"] == "whatsapp" and contact.get("phone"):
                 if phone_key(contact["phone"], international=True) in wa_blocked:
                     ok, reason = False, "descadastrado"
-            if kind == "remarketing_entrega":
+            if kind in order_flows.EMAIL_CONSENT_KINDS:
                 ok = flow["channel"] == "email" and (contact.get("consent") is True or contact.get("imported_email") is True) and contact["hash"] not in blocked
                 reason = "" if ok else "sem aceite para marketing neste canal"
             if ok and quota[flow["channel"]] is not None:
