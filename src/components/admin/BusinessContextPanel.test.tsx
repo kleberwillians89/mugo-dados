@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const tenant = vi.hoisted(() => ({id: "curavino"}));
-const api = vi.hoisted(() => ({ getBusinessContext: vi.fn(), saveBusinessContext: vi.fn() }));
+const api = vi.hoisted(() => ({ getBusinessContext: vi.fn(), saveBusinessContext: vi.fn(), suggestBusinessContext: vi.fn() }));
 
 vi.mock("../../app/api", () => api);
 vi.mock("../../app/activeClient", () => ({
@@ -217,4 +217,14 @@ it("salvar em voo invalida o tenant original e não altera o cache da empresa re
     expect(readDashboardCache(other)).toBe("other");
     expect(container.textContent).not.toContain("Contexto salvo");
   } finally {clearDashboardCacheByPrefix("intelligence-workspace");}
+});
+
+it("preenche lacunas sugeridas sem sobrescrever contexto salvo", async () => {
+  api.suggestBusinessContext.mockResolvedValue({ client_id: "curavino", suggestion: { segment: "Outro", positioning: "Vinhos selecionados" }, sources: ["brand book"] });
+  await act(async () => root.render(<BusinessContextPanel canEdit knowledgeFirst />));
+  await act(async () => button("Preencher com IA")?.click());
+  expect(api.suggestBusinessContext).toHaveBeenCalledWith(true);
+  expect(field("Segmento")?.value).toBe("Vinhos");
+  expect(field("Posicionamento")?.value).toBe("Vinhos selecionados");
+  expect(api.saveBusinessContext).not.toHaveBeenCalled();
 });
