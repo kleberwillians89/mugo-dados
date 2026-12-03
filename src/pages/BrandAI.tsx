@@ -103,8 +103,8 @@ export default function BrandAI({ canManage, isAgency = false }: { canManage: bo
         ? "Envie planejamentos, brand books, apresentações e tabelas de produtos. O texto fica guardado (o arquivo original não é armazenado) e a IA aprende com ele."
         : "O que a IA da Mugô aprendeu com os materiais da sua empresa."}</p>
       {canManage ? <BrandLearning key={`learning:${clientId}`} onLearned={() => setVersion((v) => v + 1)} /> : null}
-      {canManage ? <BrandImport key={`import:${clientId}:${version}`} onApplied={() => setContextVersion((v) => v + 1)} /> : null}
-      <BrandKnowledge key={clientId} canManage={canManage} version={version} />
+      {canManage ? <BrandImport key={`import:${clientId}:${version}`} onApplied={() => setContextVersion((v) => v + 1)} onDocumentsChanged={() => setVersion((v) => v + 1)} /> : null}
+      <BrandKnowledge key={clientId} canManage={canManage} version={version} onDocumentsChanged={() => setVersion((v) => v + 1)} />
       <BrandAgent key={`agent:${clientId}`} canManage={canManage} company={company} onLearned={() => setVersion((v) => v + 1)} />
     </div> : null}
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, FileSearch, FileText, Plus, ScanText, Trash2, UploadCloud } from "lucide-react";
 import { applyBrandImport, previewBrandImport, type ApprovedField, type ImportCompetitor, type ImportField, type ImportPillar, type ImportPreview, type ImportValue } from "../../app/brandImport";
-import { BRAND_PROFILE_SAVED, STUDIO_CHANNELS, STUDIO_FORMATS, getKnowledge, type BrandDocument, type StudioChannel } from "../../app/studio";
+import { BRAND_PROFILE_SAVED, deleteKnowledgeDocument, STUDIO_CHANNELS, STUDIO_FORMATS, getKnowledge, type BrandDocument, type StudioChannel } from "../../app/studio";
 import { needsOcr, teachAndKeepOriginal } from "../../app/brandKnowledgeUpload";
 import { clearDashboardCacheByPrefix } from "../../hooks/dashboard/cache";
 import { getActiveClientId } from "../../app/activeClient";
@@ -16,10 +16,10 @@ type Mode = ApprovedField["mode"];
  * 3) a pessoa revisa, corrige e marca; 4) só depois de confirmar, grava os campos marcados. Nada é marcado sozinho
  * em regra operacional (pilares, frequência, formatos, plataformas).
  */
-export default function BrandImport({ onApplied }: { onApplied?: () => void }) {
+export default function BrandImport({ onApplied, onDocumentsChanged }: { onApplied?: () => void; onDocumentsChanged?: () => void }) {
   const [docs, setDocs] = useState<BrandDocument[] | null>(null);
   const [docId, setDocId] = useState("");
-  const [busy, setBusy] = useState<"upload" | "preview" | "apply" | null>(null);
+  const [busy, setBusy] = useState<"upload" | "preview" | "apply" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -47,11 +47,25 @@ export default function BrandImport({ onApplied }: { onApplied?: () => void }) {
       const res = await teachAndKeepOriginal(file, "institucional", { ocr });
       setDocs((list) => [res.document, ...(list || []).filter((d) => d.id !== res.document.id)]);
       setDocId(res.document.id);
+      onDocumentsChanged?.();
     } catch (cause) {
       if (needsOcr(cause)) setOcrFile(file);
       setError(cause instanceof Error ? cause.message : "Não foi possível ler o arquivo.");
     }
     finally { setBusy(null); if (input.current) input.current.value = ""; }
+  }
+
+  async function removeDocument() {
+    const doc = docs?.find((d) => d.id === docId);
+    if (!doc || !window.confirm(`Excluir “${doc.name}”? O contexto já salvo e o original na Biblioteca serão preservados.`)) return;
+    setBusy("delete"); setError(null);
+    try {
+      await deleteKnowledgeDocument(doc.id);
+      const next = (docs || []).filter((d) => d.id !== doc.id);
+      setDocs(next); setDocId(next[0]?.id || ""); setPreview(null); setSelected(new Set()); setConfirming(false);
+      onDocumentsChanged?.();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível excluir."); }
+    finally { setBusy(null); }
   }
 
   async function read() {
@@ -119,11 +133,12 @@ export default function BrandImport({ onApplied }: { onApplied?: () => void }) {
       <div className="kbRow">
         <button type="button" className="ds-button is-primary" disabled={!docId || Boolean(busy)} onClick={() => void read()}>
           {busy === "preview" ? "Lendo o documento… (até 2 min)" : "Ler e montar prévia"}</button>
+        {docId ? <button type="button" className="ds-button" aria-label="Excluir documento selecionado" title="Excluir documento" disabled={Boolean(busy)} onClick={() => void removeDocument()}><Trash2 size={14} aria-hidden="true" /> Excluir</button> : null}
         <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => input.current?.click()}>
           <UploadCloud size={14} aria-hidden="true" /> {busy === "upload" ? "Enviando…" : "Enviar outro documento"}</button>
         <input ref={input} type="file" accept={ACCEPT} hidden onChange={(e) => void upload(e.target.files?.[0])} aria-label="Arquivo do planejamento" />
       </div>
-      <small className="libHint">PDF com texto selecionável, Word, PowerPoint, Excel, CSV ou TXT. PDF escaneado (só imagem) não é lido: envie a versão com texto. O arquivo original não fica guardado, só o texto.</small>
+      <small className="libHint">PDF com texto selecionável, Word, PowerPoint, Excel, CSV ou TXT. PDF escaneado pode ser lido com IA após confirmação. O original fica na Biblioteca quando suportado. O contexto salvo prevalece.</small>
     </div>
 
     {error ? <p role="alert" className="studioError">{error}</p> : null}

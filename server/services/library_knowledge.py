@@ -99,11 +99,14 @@ REASONS = {"DOC_TOO_LARGE": "maior que 10 MB", "DOC_EMPTY": "sem texto para ler"
 
 
 async def learn_one(client_id: str, item: Dict[str, Any], *, user_id: Optional[str]) -> Dict[str, Any]:
-    from .brand_knowledge import MAX_BYTES, learn
+    from .brand_knowledge import DOCUMENTS, MAX_BYTES, _clean_name, learn
     name = file_name(item)
     if int(item.get("size_bytes") or 0) > MAX_BYTES:
         return {"name": name, "status": "pulado", "reason": REASONS["DOC_TOO_LARGE"]}
     try:
+        excluded = await sb_select(DOCUMENTS, select="id", limit=1, filters={"client_id": f"eq.{client_id}", "name": f"eq.{_clean_name(name)}", "status": "eq.excluido"})
+        if excluded:
+            return {"name": name, "status": "pulado", "reason": "documento excluído"}
         raw = await _download(client_id, str(item.get("url") or ""), MAX_BYTES)
         text = await _text(client_id, name, raw)
         result = await learn(client_id, file_name=name, kind=CATEGORY_KIND.get(str(item.get("category") or ""), "outro"),

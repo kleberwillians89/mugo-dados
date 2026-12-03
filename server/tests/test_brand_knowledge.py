@@ -98,10 +98,18 @@ class Store:
     async def load(self, client_id):
         return dict(self.knowledge)
 
+    async def rpc(self, function, payload):
+        if function == "brand_commit_knowledge":
+            if self.knowledge.get("manual_validated") and not payload["p_allow_validated"]:
+                return False
+            await self.upsert(bk.KNOWLEDGE, [{"knowledge": payload["p_knowledge"], "sources": payload["p_sources"]}], "client_id")
+            return True
+        raise AssertionError(function)
+
     def patches(self, llm):
         return [patch.object(bk, "sb_insert", self.insert), patch.object(bk, "sb_insert_many", self.insert_many),
                 patch.object(bk, "sb_update", self.update), patch.object(bk, "sb_upsert", self.upsert),
-                patch.object(bk, "sb_delete", self.delete), patch.object(bk, "load_knowledge", self.load),
+                patch.object(bk, "sb_delete", self.delete), patch.object(bk, "sb_rpc", self.rpc), patch.object(bk, "load_knowledge", self.load),
                 patch("services.studio_llm.llm_json", llm)]
 
 
@@ -136,6 +144,21 @@ class ChunkTests(unittest.TestCase):
 
 
 class LearnTests(unittest.TestCase):
+    def test_validated_knowledge_keeps_new_document_as_reference_without_ai(self):
+        db, llm = Store(), _llm()
+        db.knowledge["manual_validated"] = True
+        out = with_patches(db.patches(llm), lambda: run(bk.learn("m2", file_name="novo.pdf", kind="produto", text="Novo texto " * 8, user_id="u")))
+        self.assertEqual(out["document"]["status"], "referencia")
+        self.assertEqual(out["knowledge"], "Empresa: M2")
+        llm.assert_not_called()
+        self.assertEqual(db.upserts, [])
+
+    def test_exclude_scoped_rpc_and_preserves_knowledge(self):
+        rpc = AsyncMock(return_value=True)
+        with patch.object(bk, "sb_rpc", rpc):
+            self.assertEqual(run(bk.exclude_document("m2", "doc")), {"ok": True})
+        rpc.assert_awaited_once_with("brand_exclude_document", {"p_client_id": "m2", "p_document_id": "doc"})
+
     def test_text_is_saved_before_ai_and_knowledge_merged(self):
         db, llm = Store(), _llm()
         out = with_patches(db.patches(llm), lambda: run(bk.learn("m2", file_name="horarios.pdf", kind="produto",

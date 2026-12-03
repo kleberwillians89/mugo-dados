@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { ExternalLink, FileText, FolderDown, MessageSquare, Pencil, RotateCw, ScanText, Sparkles, Type, UploadCloud } from "lucide-react";
+import { Trash2, ExternalLink, FileText, FolderDown, MessageSquare, Pencil, RotateCw, ScanText, Sparkles, Type, UploadCloud } from "lucide-react";
 import KnowledgeCloudImport from "./KnowledgeCloudImport";
 import { needsOcr, originalsByDocument, teachAndKeepOriginal, type TeachWithOriginal } from "../../app/brandKnowledgeUpload";
-import { getKnowledge, learnFromLibrary, retryKnowledgeDocument, saveKnowledge, teachFromText, type BrandKnowledge as Knowledge, type KnowledgeKind, type TeachResult } from "../../app/studio";
+import { deleteKnowledgeDocument, getKnowledge, learnFromLibrary, retryKnowledgeDocument, saveKnowledge, teachFromText, type BrandKnowledge as Knowledge, type KnowledgeKind, type TeachResult } from "../../app/studio";
 import { parseKnowledge } from "./brandKnowledge.helpers";
 
 const KINDS: Record<KnowledgeKind, string> = { institucional: "Institucional", produto: "Produtos e preços", campanha: "Campanha",
@@ -27,7 +27,7 @@ function describeUpload(res: Partial<TeachWithOriginal>): string {
  * O conteúdo de cada material fica guardado antes de a IA ler: se a IA falhar, dá para tentar de novo sem reenviar.
  * ``version`` muda quando outra parte da tela (o agente) altera a memória: recarrega.
  */
-export default function BrandKnowledge({ canManage, version = 0 }: { canManage: boolean; version?: number }) {
+export default function BrandKnowledge({ canManage, version = 0, onDocumentsChanged }: { canManage: boolean; version?: number; onDocumentsChanged?: () => void }) {
   const [data, setData] = useState<Knowledge | null>(null);
   const [kind, setKind] = useState<KnowledgeKind>("institucional");
   const [text, setText] = useState("");
@@ -78,6 +78,7 @@ export default function BrandKnowledge({ canManage, version = 0 }: { canManage: 
       const res = await task();
       setData((d) => ({ knowledge: res.knowledge, sources: res.sources, updated_at: new Date().toISOString(),
         documents: [res.document, ...(d?.documents || []).filter((x) => x.id !== res.document.id)] }));
+      onDocumentsChanged?.();
       const extra = describeUpload(res as Partial<TeachWithOriginal>);
       if (res.warning) setWarn(`“${res.document.name}”: ${res.warning}${extra}`);
       else setOk((res.document.summary ? `Aprendi com “${res.document.name}”: ${res.document.summary}` : `Aprendi com “${res.document.name}”.`) + extra);
@@ -109,10 +110,21 @@ export default function BrandKnowledge({ canManage, version = 0 }: { canManage: 
     if (done) setOcrQueue((queue) => queue.slice(1));
   }
   function onDrop(event: DragEvent) { event.preventDefault(); setDrag(false); if (canManage && !busy) void onFiles(event.dataTransfer.files); }
+  async function removeDocument(id: string, name: string) {
+    if (!window.confirm(`Excluir “${name}”? O contexto já salvo e o original na Biblioteca serão preservados.`)) return;
+    setBusy("delete"); setError(null); setOk(null); setWarn(null);
+    try {
+      await deleteKnowledgeDocument(id);
+      setData((d) => d && { ...d, documents: d.documents.filter((doc) => doc.id !== id) });
+      onDocumentsChanged?.();
+      setOk("Documento excluído do conhecimento. O contexto salvo foi preservado.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível excluir o documento."); }
+    finally { setBusy(null); }
+  }
   async function saveEdit() {
     if (editing === null) return;
     setBusy("edit"); setError(null);
-    try { const res = await saveKnowledge(editing); setData((d) => d && { ...d, knowledge: res.knowledge }); setEditing(null); setOk("Conhecimento atualizado."); }
+    try { const res = await saveKnowledge(editing); setData((d) => d && { ...d, knowledge: res.knowledge }); setEditing(null); setOk("Conhecimento validado e protegido contra alterações automáticas."); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível salvar."); }
     finally { setBusy(null); }
   }
@@ -162,16 +174,17 @@ export default function BrandKnowledge({ canManage, version = 0 }: { canManage: 
       {ok ? <p className="studioOk">{ok}</p> : null}
       {library ? <p className="libHint" role="status" data-testid="library-learn">{library}</p> : null}
       {data.documents.length ? <div className="kbDocs">
-        <h4>Já lidos <span>{data.documents.length}</span></h4>
-        <ul>{data.documents.slice(0, 8).map((d) => <li key={d.id || d.name + d.created_at} title={d.summary || undefined}
+        <h4>Documentos <span>{data.documents.length}</span></h4>
+        <ul>{data.documents.map((d) => <li key={d.id || d.name + d.created_at} title={d.summary || undefined}
           className={d.status && d.status !== "aprendido" ? `is-${d.status}` : undefined}>
           {d.kind === "conversa" ? <MessageSquare size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}<span>{d.name}</span>
           <small>{KINDS[d.kind] || d.kind} · {d.created_at ? when(d.created_at) : "agora"}
-            {d.status === "falhou" ? " · guardado, a IA ainda não aprendeu" : d.status === "pendente" ? " · guardado, aguardando a IA" : ""}</small>
+            {d.status === "falhou" ? " · guardado, a IA ainda não aprendeu" : d.status === "pendente" ? " · guardado, aguardando a IA" : d.status === "referencia" ? " · disponível para importação" : ""}</small>
           {d.id && originals[d.id] ? <a className="kbLink" href={originals[d.id]} target="_blank" rel="noreferrer">
             <ExternalLink size={13} aria-hidden="true" /> Abrir original</a> : null}
-          {d.status && d.status !== "aprendido" && d.id ? <button type="button" className="kbLink kbRetry" disabled={Boolean(busy)}
+          {(d.status === "pendente" || d.status === "falhou") && d.id ? <button type="button" className="kbLink kbRetry" disabled={Boolean(busy)}
             onClick={() => void run(d.name, () => retryKnowledgeDocument(d.id))}><RotateCw size={13} aria-hidden="true" /> Tentar de novo</button> : null}
+          {d.id && d.kind !== "conversa" ? <button type="button" className="kbLink" aria-label={`Excluir ${d.name}`} title="Excluir documento" disabled={Boolean(busy)} onClick={() => void removeDocument(d.id, d.name)}><Trash2 size={14} aria-hidden="true" /></button> : null}
         </li>)}</ul>
       </div> : null}
     </div> : null}
@@ -182,7 +195,7 @@ export default function BrandKnowledge({ canManage, version = 0 }: { canManage: 
         {canManage && editing === null && data.knowledge ? <button type="button" className="kbLink" onClick={() => setEditing(data.knowledge)}><Pencil size={14} aria-hidden="true" /> Corrigir</button> : null}
       </header>
       <div className="kbMeter" title={`${data.knowledge.length} de ${MAX} caracteres`}>
-        <span style={{ width: `${used}%` }} /><small>{data.sources} fonte{data.sources === 1 ? "" : "s"} · memória {used}% usada{used >= 90 ? " — a IA vai resumir o menos útil para caber o novo" : ""}</small>
+        <span style={{ width: `${used}%` }} /><small>{data.sources} fonte{data.sources === 1 ? "" : "s"} · memória {used}% usada{used >= 90 ? " — revise o texto para incorporar novos fatos" : ""}</small>
       </div>
       {editing !== null ? <div className="kbPaste">
         <textarea rows={16} value={editing} maxLength={MAX} onChange={(e) => setEditing(e.target.value)} aria-label="Editar conhecimento" />
