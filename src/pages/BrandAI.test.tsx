@@ -10,7 +10,7 @@ vi.mock("../components/Shell", () => ({ default: ({ children }: { children: Reac
 vi.mock("../components/data/PageHeader", () => ({ default: ({ title }: { title: string }) => <h1>{title}</h1> }));
 // Os componentes reaproveitados têm testes próprios: aqui só conferimos que a página os monta com a permissão certa.
 vi.mock("../components/studio/BrandKnowledge", () => ({ default: ({ canManage }: { canManage: boolean }) => <div data-testid="knowledge">{canManage ? "kb-edit" : "kb-read"}</div> }));
-vi.mock("../components/brandContext/BrandProfileEditor", () => ({ default: ({ open }: { open: boolean }) => (open ? <div data-testid="profile-editor" /> : null) }));
+vi.mock("../components/brandContext/BrandProfileEditor", () => ({ default: ({ open, suggestOnOpen }: { open: boolean; suggestOnOpen: boolean }) => (open ? <div data-testid="profile-editor" data-suggest={suggestOnOpen} /> : null) }));
 vi.mock("../components/brandContext/ContextHealth", () => ({ default: ({ onAction }: { onAction: (a: { tab?: string }) => void }) =>
   <button type="button" onClick={() => onAction({ tab: "documentos" })}>Resolver pendência</button> }));
 vi.mock("../components/brandContext/BrandLearning", () => ({ default: () => <div data-testid="learning" /> }));
@@ -46,6 +46,13 @@ describe("Contexto da Marca", () => {
     expect(host.querySelector('[data-testid="business"]')?.textContent).toBe("bc-edit");
     expect(button("Editar perfil")).toBeTruthy();
     expect(button("Sugerir com IA")).toBeTruthy();  // sugestão da IA: só equipe Mugô
+  });
+
+  it("abre a sugestão de perfil no contexto da marca sem navegar", async () => {
+    await show(<BrandAI canManage isAgency />);
+    await act(async () => { button("Sugerir com IA").click(); });
+    expect(host.querySelector('[data-testid="profile-editor"]')?.getAttribute("data-suggest")).toBe("true");
+    expect(window.location.pathname).toBe("/contexto-da-marca");
   });
 
   it("leitor só consulta: sem edição, sem upload e sem atalhos de administração", async () => {
