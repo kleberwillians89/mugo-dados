@@ -38,3 +38,24 @@ class OrderFlowTests(unittest.IsolatedAsyncioTestCase):
         rows = [{"rastreamentos": [{"rastreamento": "AB1", "urlRastreamento": "https://example.com/r/AB1",
                                   "dataEnviado": "2026-12-01", "dataEstimadaEntrega": "2026-12-03"}]}]
         self.assertEqual(list(flows.wake_shipments(rows)), [("AB1", "https://example.com/r/AB1", "2026-12-01", None)])
+
+    async def test_review_waits_three_days_after_confirmed_delivery(self):
+        now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
+        row = {"shop_domain": "example.myshopify.com", "shopify_order_id": "24", "email": "buyer@example.com",
+               "financial_status": "paid", "fulfillment_status": "fulfilled",
+               "raw_payload": {"fulfillments": [{"id": 5, "status": "success", "tracking_url": "https://example.com/ship"}]}}
+        config = [{"kind": "avaliacao_entrega", "delay_days": 3, "updated_at": "2026-12-01T12:00:00Z"}]
+        contact = {"email": row["email"], "last_order_at": "2026-12-07T12:00:00Z"}
+
+        async def due(happened_at):
+            delivery = {"shop_domain": row["shop_domain"], "payload_json": {
+                "status": "delivered", "fulfillment_id": 5, "happened_at": happened_at}}
+            with patch.object(flows, "_paged", AsyncMock(side_effect=[([row], False), ([delivery], False)])):
+                return (await flows.candidates("ruah", "shopify", [contact], config, now))["avaliacao_entrega"]
+
+        self.assertEqual(await due(None), [])
+        self.assertEqual(await due("2026-12-06T12:00:00Z"), [])
+        result = await due("2026-12-05T12:00:00Z")
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0][0]["pedido"], "24")
+        self.assertEqual(result, await due("2026-12-05T12:00:00Z"))

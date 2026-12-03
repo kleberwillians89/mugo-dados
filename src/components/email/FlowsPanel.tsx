@@ -9,7 +9,7 @@ import BlockEditor from "./BlockEditor";
 import EmailPreview from "./EmailPreview";
 import HtmlInput from "./HtmlInput";
 
-const ICON: Record<FlowKind, typeof Gift> = { boas_vindas: Gift, pos_venda: HeartHandshake, segunda_compra: Repeat, reativacao: Sparkles, compra_paga: Gift, rastreio: Gift, remarketing_entrega: Repeat };
+const ICON: Record<FlowKind, typeof Gift> = { boas_vindas: Gift, pos_venda: HeartHandshake, segunda_compra: Repeat, reativacao: Sparkles, compra_paga: Gift, rastreio: Gift, remarketing_entrega: Repeat, avaliacao_entrega: HeartHandshake };
 const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const WA_VARS = [{ id: "nome", label: "Nome" }, { id: "marca", label: "Marca" }, { id: "link", label: "Link da loja" }, { id: "pedido", label: "Pedido" }, { id: "link_rastreio", label: "Link do rastreio" }] as const;
 
@@ -17,6 +17,7 @@ const WA_COPY: Record<FlowKind, string> = {
   compra_paga: "O pagamento do pedido {{1}} na [marca] foi confirmado.",
   rastreio: "O pedido {{1}} foi enviado. Acompanhe a entrega aqui: {{2}}",
   remarketing_entrega: "",
+  avaliacao_entrega: "",
   boas_vindas: "Oi, {{1}}! Obrigado pela sua primeira compra na [marca]. Se tiver dúvidas sobre o pedido, pode responder por aqui.",
   pos_venda: "Oi, {{1}}! Como foi a sua experiência com a [marca]? Se precisar de ajuda com o que comprou, estamos por aqui.",
   segunda_compra: "Oi, {{1}}! Quer descobrir mais produtos da [marca]? Confira a seleção da loja: {{2}}",
@@ -26,7 +27,9 @@ const WA_COPY: Record<FlowKind, string> = {
 function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onSaved, whatsappOnly, brandName, onCreateModel }: {
   flow: CommercialFlow; canEdit: boolean; templates: WaTemplate[]; waSendSupported: boolean; emailReady: boolean; whatsappOnly?: boolean; brandName?: string; onCreateModel?: (draft: WaTemplateInput) => void; onSaved: (flow: CommercialFlow) => void;
 }) {
-  const [draft, setDraft] = useState(() => whatsappOnly && !flow.enabled && flow.kind !== "remarketing_entrega" ? { ...flow, channel: "whatsapp" as const, consent: "consentimento" as const } : flow);
+  const evaluation = flow.kind === "avaliacao_entrega";
+  const emailOnly = evaluation || flow.kind === "remarketing_entrega";
+  const [draft, setDraft] = useState(() => whatsappOnly && !flow.enabled && !emailOnly ? { ...flow, channel: "whatsapp" as const, consent: "consentimento" as const } : flow);
   const [html, setHtml] = useState(!!flow.custom_html);
   const [report, setReport] = useState<HtmlReport | null>(null);
   const [busy, setBusy] = useState(false);
@@ -63,13 +66,13 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
           <div className="emFlowRow">
             <label className="emField"><span>Canal</span>
               <select value={draft.channel} disabled={!canEdit || whatsappOnly} onChange={(e) => change({ channel: e.target.value as CommercialFlow["channel"] })}>
-                <option value="email">E-mail</option>{flow.kind !== "remarketing_entrega" ? <option value="whatsapp">WhatsApp</option> : null}
+                <option value="email">E-mail</option>{!emailOnly ? <option value="whatsapp">WhatsApp</option> : null}
               </select></label>
             <label className="emField"><span>Quando</span>
               <span className="emInline"><input type="number" min={0} max={365} value={draft.delay_days} disabled={!canEdit}
                 onChange={(e) => change({ delay_days: Number(e.target.value) })} /> {FLOW_HELP[flow.kind].delay}</span></label>
             <label className="emField"><span>Quem recebe</span>
-              <select value={draft.consent} disabled={!canEdit || flow.kind === "remarketing_entrega"} onChange={(e) => change({ consent: e.target.value as CommercialFlow["consent"] })}>
+              <select value={draft.consent} disabled={!canEdit || emailOnly} onChange={(e) => change({ consent: e.target.value as CommercialFlow["consent"] })}>
                 <option value="consentimento">Só quem aceitou marketing</option>
                 <option value="todos">{draft.channel === "email" ? "Todos (com descadastro)" : "Aceitou marketing ou já conversou no WhatsApp"}</option>
               </select></label>
@@ -80,10 +83,10 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
               <label className="emField"><span>Pré-cabeçalho</span><input value={draft.preheader} disabled={!canEdit} onChange={(e) => change({ preheader: e.target.value })} /></label>
               <div className="emCardHead">
                 <span className="emMuted">Conteúdo</span>
-                <div className="ds-segmented" role="group" aria-label="Modo do e-mail do fluxo">
+                {evaluation ? <span className="emMuted">Preencha o link HTTPS no botão Avaliar minha compra.</span> : <div className="ds-segmented" role="group" aria-label="Modo do e-mail do fluxo">
                   <button type="button" aria-pressed={!html} disabled={!canEdit} onClick={() => setHtml(false)}>Blocos</button>
                   <button type="button" aria-pressed={html} disabled={!canEdit} onClick={() => setHtml(true)}>HTML próprio</button>
-                </div>
+                </div>}
               </div>
               {html ? (
                 <HtmlInput value={draft.custom_html || ""} disabled={!canEdit} report={report} hint={`Variáveis: ${VARIABLE_HINT}`}

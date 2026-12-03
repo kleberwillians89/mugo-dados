@@ -8,7 +8,8 @@ from . import email_marketing
 from .ig_supabase import sb_select
 from .sales_by_origin import _paged
 
-KINDS = ("compra_paga", "rastreio", "remarketing_entrega")
+EMAIL_CONSENT_KINDS = ("remarketing_entrega", "avaliacao_entrega")
+KINDS = ("compra_paga", "rastreio", *EMAIL_CONSENT_KINDS)
 
 
 def tracking_link(value):
@@ -57,7 +58,7 @@ async def candidates(client_id, provider, contacts, flows, now):
             for event in events:
                 payload = event.get("payload_json") or {}
                 payments.setdefault((event["shop_domain"], str(payload.get("id"))), payload.get("updated_at") or event["received_at"])
-        if any(f["kind"] == "remarketing_entrega" for f in flows):
+        if any(f["kind"] in EMAIL_CONSENT_KINDS for f in flows):
             events, _ = await _paged("shopify_webhook_events", select="shop_domain,payload_json", filters={
                 **filters, "topic": "eq.fulfillment_events/create", "status": "eq.processed", "received_at": f"gte.{since}"},
                 order="received_at.asc,id.asc")
@@ -135,7 +136,7 @@ async def candidates(client_id, provider, contacts, flows, now):
                 delivery = max(_dt(delivered) for _, _, _, delivered in shipments)
                 last_order = _dt(contact.get("last_order_at"))
                 order_date = _dt((row.get("raw_payload") or {}).get("created_at") or row.get("order_date"))
-                if order_date and (not last_order or last_order <= order_date):
+                if kind == "avaliacao_entrega" or (order_date and (not last_order or last_order <= order_date)):
                     milestones = [(identity, "", delivery.isoformat())]
             for key, url, value in milestones:
                 at = _dt(value)

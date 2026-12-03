@@ -178,7 +178,7 @@ export function senderNotice(status: SenderStatus | null): string | null {
 
 // ---------------------------------------------------------------- fluxos comerciais
 
-export type FlowKind = "boas_vindas" | "pos_venda" | "segunda_compra" | "reativacao" | "compra_paga" | "rastreio" | "remarketing_entrega";
+export type FlowKind = "boas_vindas" | "pos_venda" | "segunda_compra" | "reativacao" | "compra_paga" | "rastreio" | "remarketing_entrega" | "avaliacao_entrega";
 export type CommercialFlow = {
   kind: FlowKind; label: string; enabled: boolean; channel: "email" | "whatsapp"; delay_days: number; consent: "consentimento" | "todos";
   subject: string; preheader: string; design: EmailDesign; custom_html: string | null; whatsapp_template: string | null;
@@ -196,6 +196,7 @@ export const previewFlow = (kind: FlowKind, flow: Partial<CommercialFlow>) =>
 export const FLOW_HELP: Record<FlowKind, { when: string; delay: string }> = {
   compra_paga: { when: "Pagamento confirmado", delay: "dias depois do pagamento" },
   rastreio: { when: "Remessa com rastreio", delay: "dias depois do envio" },
+  avaliacao_entrega: { when: "Entrega confirmada", delay: "dias depois da entrega" },
   remarketing_entrega: { when: "Entrega confirmada", delay: "dias depois da entrega" },
   boas_vindas: { when: "Primeira compra", delay: "dias depois da primeira compra" },
   pos_venda: { when: "Depois de cada compra", delay: "dias depois da compra" },
