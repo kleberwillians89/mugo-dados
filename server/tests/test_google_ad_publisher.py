@@ -90,7 +90,7 @@ class PublishTests(IsolatedAsyncioTestCase):
             self.assertEqual(operations[2]["adGroupOperation"]["create"]["status"], "PAUSED")
             self.assertEqual(operations[-1]["adGroupAdOperation"]["create"]["status"], "PAUSED")
         claim = updates.await_args_list[0].kwargs
-        self.assertEqual(claim["filters"]["status"], "in.(rascunho,erro)")
+        self.assertEqual(claim["filters"]["status"], "eq.rascunho")
         self.assertEqual(result["status"], "publicada")
 
     async def test_failed_atomic_claim_blocks_duplicate_without_google_call(self):

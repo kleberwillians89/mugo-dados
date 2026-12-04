@@ -1,3 +1,4 @@
+import CampaignProposalReview from "./CampaignProposalReview";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { getActiveClientId } from "../../app/activeClient";
 import { deleteAdDraft, duplicateAdDraft, generateAdDraft, getBuilderCatalog, getBuilderOptions, listAdDrafts, publishAdDraft, saveAdDraft, metaPublicationPreflight, readMetaCampaignOverview, type BuilderOptions, type MetaCatalog, type MetaStructure, type MetaOverviewCampaign, type MetaPublicationPreflight, type AdDraft, type AdPayload, type AdCreative, MAX_ADS, normalizeAdFormats } from "../../app/metaAds";
@@ -532,8 +533,18 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request }: { 
           <p className="ds-caption">A campanha, o conjunto e {(editing.payload.ad.extra_ads || []).length ? "os anúncios" : "o anúncio"} serão criados PAUSADOS no Meta. A ativação posterior é feita no Gerenciador.</p>
           {!locked && metaStepIssues(editing.payload, 3).length ? <p role="alert" className="metaAdsMissing">{metaStepIssues(editing.payload, 3).join(" ")}</p> : null}
         </section> : null}
+        {!locked && step === 3 && !editing.draft.joined ? <CampaignProposalReview<AdDraft>
+          key={`${clientId}:${editing.draft.id}`} platform="meta" draftId={editing.draft.id}
+          disabled={Boolean(busy) || !audienceApproved} beforeReview={() => save()}
+          onEnrolled={() => setEditing((current) => current && current.draft.id === editing.draft.id
+            ? { ...current, draft: { ...current.draft, proposal_required: true } } : current)}
+          onPublished={(draft) => {
+            upsert(draft);
+            setEditing(null);
+            setNotice("Campanha aprovada criada pausada. A ativação é uma ação separada.");
+          }} /> : null}
         {stepIssue ? <p className="ds-caption metaAdsMissing" role="alert">{stepIssue}</p> : null}
-        {editing.draft.status === "erro" && editing.draft.error ? <div className="ds-notice is-negative"><p className="ds-noticeTitle">{editing.draft.error}</p></div> : null}
+        {(editing.draft.status === "erro" || editing.draft.status === "publicando") && editing.draft.error ? <div className="ds-notice is-negative"><p className="ds-noticeTitle">{editing.draft.error}</p></div> : null}
         <div className="metaAdsFormActions">
           {editing.draft.ads_manager_url ? <a className="ds-link" href={editing.draft.ads_manager_url} target="_blank" rel="noreferrer">Abrir no Gerenciador de Anúncios</a> : <span />}
           <span className="metaAdsButtons">
@@ -542,7 +553,7 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request }: { 
             {!locked ? <button type="submit" className="ds-button" disabled={Boolean(busy)}>{busy === "save" ? "Salvando…" : "Salvar rascunho"}</button> : null}
             {!locked && step < 3 ? <button type="button" className="ds-button is-primary" disabled={Boolean(busy)}
               onClick={advance}>{step === 0 ? "Avançar: conjunto de anúncios" : step === 1 ? "Avançar: anúncio" : "Revisar campanha"}</button> : null}
-            {!locked && step === 3 ? <button type="button" className="ds-button is-primary"
+            {!locked && step === 3 && !editing.draft.proposal_required ? <button type="button" className="ds-button"
               disabled={Boolean(busy) || preflightBusy || !metaPreflight?.ready || !audienceApproved || metaStepIssues(editing.payload, 3).length > 0}
               onClick={() => void publish()}>{busy === "publish" ? "Criando no Meta…" : halfway ? "Terminar de criar no Meta (pausada)" : "Criar no Meta Ads (pausada)"}</button> : null}
           </span>

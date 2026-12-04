@@ -303,7 +303,8 @@ def _view(row: Dict[str, Any]) -> Dict[str, Any]:
             if act and ids.get("campaign_id") else None)
     return {"id": str(row["id"]), "month": row.get("month"), "source_campaign": row.get("source_campaign"), "status": row.get("status"),
             "payload": payload, "missing": readiness(payload), "meta_ids": ids, "ads_manager_url": link, "error": row.get("error"),
-            "published_at": row.get("published_at"), "updated_at": row.get("updated_at"), "joined": bool(ids.get("joined"))}
+            "published_at": row.get("published_at"), "updated_at": row.get("updated_at"),
+            "proposal_required": row.get("proposal_reviews") is not None, "joined": bool(ids.get("joined"))}
 
 
 async def list_drafts(client_id: str) -> List[Dict[str, Any]]:
@@ -431,9 +432,12 @@ async def save_draft(client_id: str, draft_id: str, data: Dict[str, Any]) -> Dic
     payload = clean_payload(data)
     if payload["ad"]["calendar_item_id"] and not payload["ad"]["image_url"]:
         payload["ad"]["image_url"] = await _calendar_art(client_id, payload["ad"]["calendar_item_id"])
-    rows = await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{draft_id}"},
+    from .media_proposals import draft_filters
+    rows = await sb_update(TABLE, filters=draft_filters(client_id, draft_id, row),
                            patch={"payload": payload, "status": "rascunho", "error": None, "updated_at": _now()})
-    return _view(rows[0] if rows else {**row, "payload": payload})
+    if not rows:
+        raise StudioError("PROPOSAL_CHANGED")
+    return _view(rows[0])
 
 
 async def duplicate_draft(client_id: str, draft_id: str, user_id: str, *, into_campaign: bool = False,
@@ -856,7 +860,7 @@ async def set_pixel(client_id: str, draft_id: str, pixel_id: str, *, user_name: 
     ids = dict(row.get("meta_ids") or {})
     payload = clean_payload(row.get("payload") or {})
     cfg = OBJECTIVES[payload["objective"]]
-    if not ids.get("adset_id"):
+    if not ids.get("adset_id") or (row.get("proposal_reviews") is not None and row.get("status") != "publicada"):
         raise StudioError("AD_NOT_READY", "A campanha ainda não foi criada na Meta.")
     if not cfg.get("event"):
         raise StudioError("AD_NOT_READY", "Este objetivo não usa pixel.")
@@ -1052,7 +1056,8 @@ async def delete_draft(client_id: str, draft_id: str) -> None:
     row = await _draft(client_id, draft_id)
     if row.get("status") == "publicando":
         raise StudioError("AD_ALREADY_PUBLISHED")
-    await sb_delete(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{draft_id}"}, returning="minimal")
+    from .media_proposals import draft_filters
+    await sb_delete(TABLE, filters=draft_filters(client_id, draft_id, row), returning="minimal")
 
 
 async def edit_live_budget(client_id: str, draft_id: str, daily_budget: float) -> Dict[str, Any]:
@@ -1232,7 +1237,7 @@ async def _ad_account(client_id: str) -> Dict[str, str]:
     if scopes and ADS_SCOPE not in scopes:
         raise StudioError("AD_PERMISSION_MISSING")
     token = await ensure_valid_meta_token(client_id, connection_id=connection_id, platform="meta_ads", connection_type="paid", persisted_only=True)
-    return {"token": token, "act": act if act.startswith("act_") else f"act_{act}"}
+    return {"token": token, "act": act if act.startswith("act_") else f"act_{act}", "connection_id": connection_id}
 
 
 async def _context(client_id: str) -> Dict[str, Any]:
@@ -1782,9 +1787,14 @@ def _ts(day: str, end: bool = False) -> str:
     return f"{day}T{'23:59:00' if end else '08:00:00'}-0300"
 
 
-async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
+async def publish(client_id: str, draft_id: str, *, proposal_version: str | None = None) -> Dict[str, Any]:
     """Cria campanha, conjunto, criativo e anúncio PAUSADOS. Retoma de onde parou se um passo falhou antes."""
+    from .media_proposals import completed, draft_filters, verify
     row = await _draft(client_id, draft_id)
+    if completed(row, proposal_version):
+        return _view(row)
+    if row.get("status") == "publicando":
+        raise StudioError("AD_PUBLICATION_IN_PROGRESS")
     if row.get("status") == "publicada":
         raise StudioError("AD_ALREADY_PUBLISHED")
     payload = clean_payload(row.get("payload") or {})
@@ -1792,8 +1802,10 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
     if missing:
         raise StudioError("AD_NOT_READY", "Falta: " + "; ".join(missing))
     ctx = await _context(client_id)
+    verify(row, payload, {key: ctx.get(key) for key in ("act", "page_id", "ig_id", "connection_id")},
+           "meta", proposal_version)
     ids: Dict[str, Any] = dict(row.get("meta_ids") or {})
-    if ids.get("joined") and ids.get("ad_account_id") and ids["ad_account_id"] != ctx["act"]:
+    if (proposal_version or ids.get("joined")) and ids.get("ad_account_id") and ids["ad_account_id"] != ctx["act"]:
         raise StudioError("AD_ACCOUNT_CHANGED", "A conta de anúncios mudou desde a campanha original. Use Duplicar campanha.")
     ids["ad_account_id"] = ctx["act"]
     meta = payload["meta"]
@@ -1801,11 +1813,16 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
     auto_audience = OBJECTIVES.get(payload["objective"], {}).get("audience")
     needs_pixel = ms.needs_event(meta["performance_goal"], meta["conversion_location"])
     filters = {"client_id": f"eq.{client_id}", "id": f"eq.{draft_id}"}
-    await sb_update(TABLE, filters=filters, patch={"status": "publicando", "error": None, "updated_at": _now()})
+    claimed = await sb_update(TABLE, filters=draft_filters(client_id, draft_id, row),
+                              patch={"status": "publicando", "error": None, "updated_at": _now()})
+    if not claimed:
+        raise StudioError("AD_PUBLICATION_IN_PROGRESS")
     async def checkpoint() -> None:
         # Persist provider IDs after EACH successful create to resume safely on failure.
         # This avoids creating a second campaign when a later adset/creative request is rejected.
-        await sb_update(TABLE, filters=filters, patch={"meta_ids": ids, "updated_at": _now()})
+        rows = await sb_update(TABLE, filters=filters, patch={"meta_ids": ids, "updated_at": _now()})
+        if proposal_version and not rows:
+            raise StudioError("AD_PUBLICATION_UNCERTAIN")
 
     level = "campaign"
     try:
@@ -2012,10 +2029,21 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
             # Mostra em que nível do Gerenciador a Meta recusou (Campanha, Conjunto ou Anúncio).
             message = f"{ms.ERROR_LEVEL_HINTS[level]}: {message}"
             ids["error_level"] = level
-        await sb_update(TABLE, filters=filters, patch={"status": "erro", "meta_ids": ids, "error": str(message)[:600], "updated_at": _now()})
+        await sb_update(TABLE, filters=filters, patch={
+            "status": "publicando" if proposal_version else "erro",
+            "meta_ids": ids, "error": str(message)[:600], "updated_at": _now(),
+        })
         if exc.code == "AD_META_REJECTED":
             raise MetaAdError(exc.code, message) from None
         raise
+    except Exception as exc:
+        if not proposal_version:
+            raise
+        await sb_update(TABLE, filters=filters, patch={
+            "meta_ids": ids, "error": "Resultado incerto no Meta. Confira a conta antes de repetir.",
+            "updated_at": _now(),
+        })
+        raise StudioError("AD_PUBLICATION_UNCERTAIN") from exc
     ids.pop("error_level", None)
     rows = await sb_update(TABLE, filters=filters, patch={"status": "publicada", "meta_ids": ids, "error": None,
                                                           "published_at": _now(), "updated_at": _now()})

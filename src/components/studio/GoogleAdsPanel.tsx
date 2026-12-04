@@ -1,3 +1,4 @@
+import CampaignProposalReview from "./CampaignProposalReview";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Brief } from "../../app/briefs";
 import { getActiveClientId } from "../../app/activeClient";
@@ -143,11 +144,19 @@ export default function GoogleAdsPanel({ request = null }: { request?: GooglePre
       {drafts.map((draft) => <article className="googleCampaignCard" key={draft.id}>
         <div><strong>{draft.payload.name}</strong><small>{draft.payload.objective} · Pesquisa · R$ {draft.payload.daily_budget.toLocaleString("pt-BR")}/dia · {draft.status}</small>
           {draft.error ? <small className="studioError">{draft.error}</small> : null}</div>
+        {draft.status === "rascunho" || draft.status === "erro" ? <CampaignProposalReview<GoogleCampaignDraft>
+          key={`${clientId}:${draft.id}`} platform="google_ads" draftId={draft.id} disabled={busy}
+          onEnrolled={() => setDrafts((list) => list.map((item) => item.id === draft.id
+            ? { ...item, proposal_required: true } : item))}
+          onPublished={(published) => {
+            setDrafts((list) => list.map((item) => item.id === published.id ? published : item));
+            setNotice("Campanha aprovada criada pausada. A ativação é uma ação separada.");
+          }} /> : null}
         <div className="googleCampaignCardActions">
           {draft.status === "publicada" && draft.ads_manager_url
             ? <a className="ds-button" href={draft.ads_manager_url} target="_blank" rel="noreferrer">Abrir no Google Ads</a>
-            : <button type="button" className="ds-button is-primary" disabled={busy || draft.status === "publicando"} onClick={() => void publish(draft)}>
-              {draft.status === "publicando" ? "Publicando…" : "Criar pausada no Google"}</button>}
+            : !draft.proposal_required || draft.status === "publicando" ? <button type="button" className="ds-button" disabled={busy || draft.status === "publicando"} onClick={() => void publish(draft)}>
+              {draft.status === "publicando" ? "Publicando…" : "Criar pausada no Google"}</button> : null}
           <button type="button" className="ds-button" disabled={busy} onClick={() => void duplicate(draft)}>Duplicar campanha</button>
           {draft.status !== "publicada" && draft.status !== "publicando" ? <>
             <button type="button" className="ds-button" disabled={busy} onClick={() => open(draft)}>Editar</button>

@@ -11,6 +11,7 @@ export type GoogleCampaignPayload = {
   contains_eu_political_advertising: boolean | null;
 };
 export type GoogleCampaignDraft = {
+  proposal_required?: boolean;
   id: string; status: "rascunho" | "publicando" | "publicada" | "erro"; payload: GoogleCampaignPayload;
   created_at: string | null; updated_at: string | null;
   publication_available: boolean; message: string;

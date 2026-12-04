@@ -96,6 +96,7 @@ export type AdPayload = {
   ad: { primary_text: string; headline: string; description: string; cta: string; link: string; image_url: string; calendar_item_id: string | null; media_type?: "image" | "video"; video_url?: string; video_id?: string | null; instagram_post_id?: string | null; whatsapp_number?: string | null; format?: AdFormat; cards?: AdCard[]; extra_ads?: AdCreative[] };
 };
 export type AdDraft = {
+  proposal_required?: boolean;
   id: string; month: string | null; source_campaign: string | null; status: "rascunho" | "publicando" | "publicada" | "erro";
   payload: AdPayload; missing: string[]; meta_ids: Record<string, string>; ads_manager_url: string | null; error: string | null; joined?: boolean;
   published_at: string | null; updated_at: string | null;

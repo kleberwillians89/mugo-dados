@@ -181,8 +181,13 @@ async def publication_context(client_id: str) -> Dict[str, Any]:
     }
 
 
-async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
+async def publish(client_id: str, draft_id: str, *, proposal_version: str | None = None) -> Dict[str, Any]:
+    from .media_proposals import completed, draft_filters, verify
     row = await drafts.owned(client_id, draft_id)
+    if proposal_version and completed(row, proposal_version):
+        return drafts.view(row)
+    if row.get("status") == "publicada" and (proposal_version or row.get("proposal_reviews")):
+        raise StudioError("PROPOSAL_CHANGED")
     if row.get("status") == "publicada":
         return drafts.view(row)
     if row.get("status") == "publicando":
@@ -193,9 +198,11 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
         raise StudioError("AD_NOT_READY", "Falta: " + "; ".join(missing))
 
     context = await resolve_google_ads_context(client_id)
+    verify(row, payload, {"customer_id": context.customer_id, "connection_id": context.connection_id,
+                          "login_customer_id": context.login_customer_id}, "google_ads", proposal_version)
     claim = await sb_update(
         drafts.TABLE,
-        filters={"client_id": f"eq.{client_id}", "id": f"eq.{draft_id}", "status": "in.(rascunho,erro)"},
+        filters=draft_filters(client_id, draft_id, row),
         patch={"status": "publicando", "error": None, "updated_at": _now()},
     )
     if not claim:

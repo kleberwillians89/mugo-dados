@@ -8,6 +8,7 @@ from services import google_ad_drafts as drafts
 from services import google_ad_publisher as publisher
 from services.integration_errors import IntegrationError
 from services.studio_calendar import StudioError
+from services import media_proposals as proposals
 from services.tenant import require_client_role, require_user_id
 
 router = APIRouter(prefix="/api/clients/{client_id}/studio/google-ads", tags=["google-ads-drafts"])
@@ -20,6 +21,9 @@ class Input(BaseModel):
     deliverable: str = Field(default="Campanha Google Ads", max_length=160)
 
 def _http(error: StudioError) -> HTTPException:
+    if error.code in proposals.ERRORS:
+        status, detail = proposals.ERRORS[error.code]
+        return HTTPException(status_code=status, detail=detail)
     if error.code == "AD_DRAFT_NOT_FOUND":
         return HTTPException(status_code=404, detail="Rascunho não encontrado nesta empresa.")
     if error.code in {"AD_NOT_READY", "AD_OBJECTIVE_INVALID"}:
@@ -114,10 +118,39 @@ async def remove_campaign(client_id: str, draft_id: UUID, authorization: Optiona
     return {"ok": True}
 
 
-@router.post("/{draft_id}/publish")
-async def publish_campaign(client_id: str, draft_id: UUID, authorization: Optional[str] = Header(default=None)):
+@router.post("/{draft_id}/proposal/preview")
+async def review_proposal(client_id: str, draft_id: UUID, body: proposals.ProposalContext,
+                          authorization: Optional[str] = Header(default=None)):
     cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
     try:
+        _, candidate = await proposals.current_review(cid, str(draft_id), "google_ads", authorization, body, enroll=True)
+        return candidate
+    except StudioError as error:
+        raise _http(error) from None
+
+
+@router.post("/{draft_id}/proposal/approve")
+async def approve_proposal(client_id: str, draft_id: UUID, body: proposals.ApprovalInput,
+                           authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
+    uid = await require_user_id(authorization)
+    try:
+        row, candidate = await proposals.current_review(cid, str(draft_id), "google_ads", authorization, body.context)
+        if row.get("proposal_reviews") is None:
+            raise StudioError("PROPOSAL_APPROVAL_REQUIRED")
+        return await proposals.approve(row, candidate, body.version, uid)
+    except StudioError as error:
+        raise _http(error) from None
+
+
+@router.post("/{draft_id}/publish")
+async def publish_campaign(client_id: str, draft_id: UUID, authorization: Optional[str] = Header(default=None),
+                          body: proposals.PublicationInput | None = None):
+    cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
+    try:
+        if body:
+            await proposals.require_execution_scope(await drafts.owned(cid, str(draft_id)), body.version, authorization)
+            return {"draft": await publisher.publish(cid, str(draft_id), proposal_version=body.version)}
         return {"draft": await publisher.publish(cid, str(draft_id))}
     except StudioError as error:
         raise _http(error) from None
