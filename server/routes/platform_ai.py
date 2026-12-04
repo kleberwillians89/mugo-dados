@@ -62,11 +62,12 @@ async def muse_diagnostic(authorization: str | None = Header(default=None)):
     import os
     import httpx
     from services.platform_ai import reason
+    from services.meta_muse import RESPONSES_URL, responses_payload, response_text
     if await reason():
         raise HTTPException(409, "IA da plataforma desligada.")
     key = os.getenv("META_MODEL_API_KEY", "").strip()
     model = os.getenv("META_MUSE_MODEL", "").strip()
-    result = {"configured": bool(key and model), "expected_model": model == "muse-spark-1.3"}
+    result = {"configured": bool(key and model), "expected_model": model == "muse-wonder-1.0"}
     if not result["configured"]:
         return result
     try:
@@ -74,17 +75,13 @@ async def muse_diagnostic(authorization: str | None = Header(default=None)):
             headers = {"Authorization": f"Bearer {key}"}
             response = await client.get("https://api.meta.ai/v1/models", headers=headers)
             result["models_status"] = response.status_code
-            if response.status_code != 200:
-                return result
-            models = response.json().get("data", [])
+            models = response.json().get("data", []) if response.status_code == 200 else []
             result["available_models"] = [m["id"] for m in models if isinstance(m, dict) and isinstance(m.get("id"), str) and len(m["id"]) <= 100 and all(c.isalnum() or c in "-_." for c in m["id"])][:100]
             result["model_available"] = model in result["available_models"]
-            if not result["model_available"]:
-                return result
-            response = await client.post("https://api.meta.ai/v1/chat/completions", headers=headers, json={"model": model, "messages": [{"role": "user", "content": "Responda apenas OK"}], "max_tokens": 4096})
+            response = await client.post(RESPONSES_URL, headers=headers, json=responses_payload(model, "Responda apenas OK"))
             result["generation_status"] = response.status_code
             if response.status_code == 200:
-                result["has_content"] = bool(response.json()["choices"][0]["message"].get("content"))
+                result["has_content"] = bool(response_text(response.json()))
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
         result["diagnostic_failed"] = True
     return result
