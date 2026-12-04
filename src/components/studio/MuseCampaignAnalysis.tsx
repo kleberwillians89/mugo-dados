@@ -51,12 +51,13 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
       if (!controller.signal.aborted) setBusy(false);
     }
   }
+  const activeCount = result?.campaigns.filter(row => typeof row === "object" && row !== null && "status" in row && row.status === "ACTIVE").length ?? 0;
   return <section className="ds-section muse-panel">
     <div className="muse-header">
       <div className="muse-heading"><span className="muse-symbol"><Sparkles size={22}/></span><div>
         <span className="muse-eyebrow">INTELIGÊNCIA DE MÍDIA · META + MUGÔ IA</span>
         <h2 className="ds-sectionTitle">Análise de campanhas</h2>
-        <p className="ds-caption">Diagnóstico de desempenho e oportunidades de otimização.</p>
+        <p className="ds-caption">Gestão das campanhas ativas com aprendizado do histórico.</p>
       </div></div>
       <span className="muse-readonly">Somente leitura</span>
     </div>
@@ -77,8 +78,10 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
     {result ? <div aria-live="polite">
       <div className="muse-result-header"><FileText size={20}/><div><strong>Relatório de inteligência</strong><p className="ds-caption">{result.date_range?.since} a {result.date_range?.until} · {result.campaigns.length} {result.campaigns.length === 1 ? "campanha" : "campanhas"}</p></div></div>
       <p className="ds-caption">{result.providers?.join(" + ") || "Muse"}{result.partial ? " · Consolidação indisponível; exibindo diagnóstico especialista." : ""}</p>
+      <div className="muse-plan-context"><strong>{activeCount} campanhas ativas · {(result.campaigns.length - activeCount)} referências históricas</strong><p>As recomendações operacionais são direcionadas às campanhas ativas. O histórico orienta novos testes.</p></div>
       <details className="muse-diagnostic"><summary>Diagnóstico completo e evidências</summary><AnalysisText value={result.analysis}/></details>
-      {result.recommendations?.length ? <div className="muse-recommendations"><h3>Prioridades de otimização</h3>{result.recommendations.map((item,i) => <div className="muse-recommendation" key={`${item.campaign_id}-${i}`}><small>Prioridade {i+1} · Meta Ads</small><strong>{item.campaign_name || item.campaign_id}</strong><p>{item.action}</p><p><strong>Justificativa:</strong> {item.reason}</p><p><strong>Risco:</strong> {item.risk}</p><small>Revisão manual necessária. Nenhuma alteração executada.</small>{onManage ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Revisar verba e criativos desta campanha</button> : null}</div>)}</div> : null}
+      {result.recommendations?.length ? <div className="muse-recommendations"><h3>Prioridades das campanhas ativas</h3>{result.recommendations.map((item,i) => <div className="muse-recommendation" key={`${item.campaign_id}-${i}`}><small>Prioridade {i+1} · Meta Ads</small><strong>{item.campaign_name || item.campaign_id}</strong><p>{item.action}</p><p><strong>Justificativa:</strong> {item.reason}</p><p><strong>Risco:</strong> {item.risk}</p><small>Revisão manual necessária. Nenhuma alteração executada.</small>{onManage ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Revisar verba e criativos desta campanha</button> : null}</div>)}</div> : null}
+      {!result.recommendations?.length ? <p className="ds-caption">Nenhuma recomendação operacional validada para campanhas ativas neste relatório.</p> : null}
       {onManage ? <button type="button" className="ds-button is-primary" onClick={() => onManage()}>Revisar campanhas no Meta Ads</button> : null}
       <p className="ds-caption muse-note">Análise gerada por IA. Revise as recomendações antes de alterar campanhas.</p>
     </div> : !busy && !error ? <div className="muse-empty">Selecione o período e gere uma análise das suas campanhas Meta.</div> : null}
