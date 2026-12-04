@@ -41,7 +41,7 @@ export default function MuseCampaignAnalysis({ clientId }: { clientId: string })
   return <section className="ds-section muse-panel">
     <div className="muse-header">
       <div className="muse-heading"><span className="muse-symbol"><Sparkles size={22}/></span><div>
-        <span className="muse-eyebrow">INTELIGÊNCIA DE MÍDIA · META MUSE</span>
+        <span className="muse-eyebrow">INTELIGÊNCIA DE MÍDIA · META + MUGÔ IA</span>
         <h2 className="ds-sectionTitle">Análise de campanhas</h2>
         <p className="ds-caption">Diagnóstico de desempenho e oportunidades de otimização.</p>
       </div></div>
@@ -54,9 +54,10 @@ export default function MuseCampaignAnalysis({ clientId }: { clientId: string })
       <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {busy ? "Analisando…" : result ? "Atualizar análise" : "Analisar com Muse"}</button>
     </div>
     {error ? <p role="alert" className="studioError">{error}</p> : null}
-    {busy ? <p role="status" className="muse-empty">Consultando as métricas e preparando o diagnóstico…</p> : null}
+    {busy ? <p role="status" className="muse-empty">Consultando métricas, diagnóstico Muse e consolidação Mugô IA…</p> : null}
     {result ? <div aria-live="polite">
       <div className="muse-result-header"><FileText size={20}/><div><strong>Relatório de inteligência</strong><p className="ds-caption">{result.date_range?.since} a {result.date_range?.until} · {result.campaigns.length} {result.campaigns.length === 1 ? "campanha" : "campanhas"}</p></div></div>
+      <p className="ds-caption">{result.providers?.join(" + ") || "Muse"}{result.partial ? " · Consolidação indisponível; exibindo diagnóstico especialista." : ""}</p>
       <AnalysisText value={result.analysis}/>
       <p className="ds-caption muse-note">Análise gerada por IA. Revise as recomendações antes de alterar campanhas.</p>
     </div> : !busy && !error ? <div className="muse-empty">Selecione o período e gere uma análise das suas campanhas Meta.</div> : null}
