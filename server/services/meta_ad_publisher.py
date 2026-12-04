@@ -1055,6 +1055,32 @@ async def delete_draft(client_id: str, draft_id: str) -> None:
     await sb_delete(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{draft_id}"}, returning="minimal")
 
 
+async def edit_live_name(client_id: str, draft_id: str, name: str) -> Dict[str, Any]:
+    """Rename the existing campaign, never create a new campaign."""
+    name = name.strip()
+    if not name or len(name) > 120:
+        raise StudioError("AD_NOT_READY", "Informe um nome de até 120 caracteres.")
+    row = await _draft(client_id, draft_id)
+    ids = row.get("meta_ids") or {}
+    if row.get("status") != "publicada" or not ids.get("campaign_id"):
+        raise StudioError("AD_NOT_PUBLISHED_YET")
+    account = await _ad_account(client_id)
+    target = str(ids["campaign_id"])
+    if ids.get("ad_account_id") and str(ids["ad_account_id"]).removeprefix("act_") != account["act"].removeprefix("act_"):
+        raise StudioError("AD_ACCOUNT_CHANGED")
+    current = await _graph("GET", f"/{target}", token=account["token"], params={"fields": "id,name,account_id"})
+    if str(current.get("account_id") or "").removeprefix("act_") != account["act"].removeprefix("act_"):
+        raise StudioError("AD_ACCOUNT_CHANGED")
+    if current.get("name") != name:
+        await _graph("POST", f"/{target}", token=account["token"], data={"name": name})
+        current = await _graph("GET", f"/{target}", token=account["token"], params={"fields": "id,name,account_id"})
+    if current.get("name") != name:
+        raise StudioError("AD_NOT_READY", "A Meta não confirmou o nome. Confira antes de tentar novamente.")
+    payload = {**(row.get("payload") or {}), "name": name}
+    rows = await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{draft_id}"}, patch={"payload": payload, "updated_at": _now()})
+    return {"draft": _view(rows[0] if rows else {**row, "payload": payload}), "meta_confirmed": True}
+
+
 async def edit_live_budget(client_id: str, draft_id: str, daily_budget: float) -> Dict[str, Any]:
     """Update the provider's actual budget level then persist verified value; never activate delivery."""
     import math

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getActiveClientId } from "../../app/activeClient";
 import {
-  listShopPromotionCodes, updateLiveMetaBudget, updateLiveMetaCreative, readLiveMetaStructure, changeLiveMetaObjectStatus, updateLiveMetaAdsetBudget, readLiveMetaObjectInsights,
+  listShopPromotionCodes, updateLiveMetaName, updateLiveMetaBudget, updateLiveMetaCreative, readLiveMetaStructure, changeLiveMetaObjectStatus, updateLiveMetaAdsetBudget, readLiveMetaObjectInsights,
   type LiveMetaStructure, type LiveMetaObjectInsights,
   type AdDraft, type AdPayload, type ShopPromotionCode,
 } from "../../app/metaAds";
@@ -24,6 +24,7 @@ export default function MetaLiveEditor({ draft, month, calendar, onUpdated, onAd
   const clientId = getActiveClientId();
   const [open, setOpen] = useState(false);
   useEffect(() => { if (autoOpen) setOpen(true); }, [autoOpen]);
+  const [name, setName] = useState(draft.payload.name);
   const [budget, setBudget] = useState(draft.payload.daily_budget);
   const [ad, setAd] = useState<AdPayload["ad"]>({ ...draft.payload.ad });
   const [structure, setStructure] = useState<LiveMetaStructure | null>(null);
@@ -35,7 +36,7 @@ export default function MetaLiveEditor({ draft, month, calendar, onUpdated, onAd
   const [codes, setCodes] = useState<ShopPromotionCode[]>([]);
   const [codesBusy, setCodesBusy] = useState(false);
   const [codesMessage, setCodesMessage] = useState("");
-  const [busy, setBusy] = useState<"budget" | "creative" | null>(null);
+  const [busy, setBusy] = useState<"name" | "budget" | "creative" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const ids = draft.meta_ids || {};
@@ -45,6 +46,7 @@ export default function MetaLiveEditor({ draft, month, calendar, onUpdated, onAd
     draft.payload.ad.media_type !== "video";
 
   useEffect(() => {
+    setName(draft.payload.name);
     setBudget(draft.payload.daily_budget);
     setAd({ ...draft.payload.ad });
     setError(""); setNotice("");
@@ -129,6 +131,20 @@ export default function MetaLiveEditor({ draft, month, calendar, onUpdated, onAd
     } finally { setCodesBusy(false); }
   }
 
+  async function applyName() {
+    const next = name.trim();
+    if (!next || next.length > 120 || busy) return;
+    if (!window.confirm(`Renomear a campanha original na Meta para "${next}"? O ID e a estrutura serão preservados.`)) return;
+    setBusy("name"); setError(""); setNotice("");
+    try {
+      const response = await updateLiveMetaName(draft.id, next);
+      if (getActiveClientId() !== clientId) return;
+      onUpdated(response.draft);
+      setNotice("Nome confirmado na campanha original da Meta.");
+    } catch (cause) { if (getActiveClientId() === clientId) setError(message(cause)); }
+    finally { setBusy(null); }
+  }
+
   async function applyBudget() {
     if (!Number.isFinite(budget) || budget <= 0 || busy) return;
     if (!window.confirm(`Alterar o orçamento na Meta de ${currency(draft.payload.daily_budget)}/dia para ${currency(budget)}/dia? Essa alteração pode afetar gastos reais imediatamente.`)) return;
@@ -184,6 +200,10 @@ export default function MetaLiveEditor({ draft, month, calendar, onUpdated, onAd
         {error ? <p role="alert" className="studioError">{error}</p> : null}
         {notice ? <p role="status" className="ds-noticeText">{notice}</p> : null}
 
+        <h3>Identificação da campanha original</h3>
+        <p className="ds-caption">ID Meta: {String(ids.campaign_id || "—")}. Renomear não cria outra campanha.</p>
+        <label>Nome da campanha <input value={name} maxLength={120} onChange={e => setName(e.target.value)} disabled={!!busy}/></label>
+        <button type="button" className="ds-button" disabled={!!busy || !name.trim() || name.trim() === draft.payload.name} onClick={() => void applyName()}>{busy === "name" ? "Salvando…" : "Salvar nome na Meta"}</button>
         <h3>Adicionar criativos à campanha</h3>
         <p className="ds-caption">Carregue vários vídeos ou imagens para montar novos anúncios pausados no mesmo conjunto.</p>
         {ids.adset_id ? <button type="button" className="ds-button is-primary" disabled={addingCreatives}
