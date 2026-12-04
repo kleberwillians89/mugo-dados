@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { http } from "../app/api";
 import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
 import { errorLabel, featureLabel, getAiUsage, type AiUsageReport } from "../app/aiUsage";
@@ -31,6 +32,16 @@ export default function AiUsage() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
 
+  const [museBusy, setMuseBusy] = useState(false);
+  const [museResult, setMuseResult] = useState<Record<string, boolean | number> | null>(null);
+  const [museError, setMuseError] = useState(false);
+  async function testMuse() {
+    setMuseBusy(true); setMuseResult(null); setMuseError(false);
+    try { setMuseResult(await http<Record<string, boolean | number>>("/api/platform/ai/muse/diagnostic", { method: "POST", timeoutMs: 130000 })); }
+    catch { setMuseError(true); }
+    finally { setMuseBusy(false); }
+  }
+
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try { const { start, end } = range(period); setData(await getAiUsage(start, end)); }
@@ -46,6 +57,21 @@ export default function AiUsage() {
     <PageHeader company="Mugô" title="Consumo de IA" controls={<SegmentedControl ariaLabel="Período" value={period} onSelect={(id) => setPeriod(id as Period)}
       options={(Object.keys(PERIOD_LABEL) as Period[]).map((p) => ({ id: p, label: PERIOD_LABEL[p] }))} />} />
     <PlatformAiSwitch />
+    <section className="aiUsageCard" aria-label="Diagnóstico Meta Muse">
+      <h3>Meta Muse · Diagnóstico</h3>
+      <p className="libHint">Teste administrativo da conexão em produção. Não altera campanhas nem os provedores atuais. Pode consumir tokens.</p>
+      <button type="button" className="ds-button" disabled={museBusy} onClick={() => void testMuse()}>{museBusy ? "Testando…" : "Testar conexão Muse"}</button>
+      {museError ? <p role="alert" className="studioError">Não foi possível executar o diagnóstico. Confira as permissões, a chave geral de IA e o deploy do backend.</p> : null}
+      {museResult ? <div role="status">
+        <p>Configuração: {museResult.configured ? "Presente" : "Ausente"}</p>
+        <p>Modelo esperado: {museResult.expected_model ? "Sim" : "Não"}</p>
+        <p>Listagem de modelos: {museResult.models_status ?? "Não executada"}</p>
+        <p>Modelo disponível: {museResult.model_available === undefined ? "Não verificado" : museResult.model_available ? "Sim" : "Não"}</p>
+        <p>Geração: {museResult.generation_status ?? "Não executada"}</p>
+        <p>Conteúdo gerado: {museResult.has_content === undefined ? "Não verificado" : museResult.has_content ? "Sim" : "Não"}</p>
+        {museResult.diagnostic_failed ? <p>Falha de comunicação ou resposta inesperada.</p> : null}
+      </div> : null}
+    </section>
     <p className="libHint">Tokens que cada cliente gastou com a IA (OpenAI) no Mugoverso: Matriz, Redação, Calendário, Campanhas, Inteligência e demais. O custo é <b>estimado</b> pela tabela de preços da OpenAI; a fatura oficial fica em platform.openai.com → Usage.</p>
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     {loading && !data ? <PageSkeleton label="Carregando o consumo de IA…" /> : null}
