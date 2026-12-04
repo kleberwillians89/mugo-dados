@@ -31,6 +31,7 @@ import MediaNow from "../components/studio/MediaNow";
 import MediaClientCampaigns from "../components/studio/MediaClientCampaigns";
 import { listBriefs, type Brief } from "../app/briefs";
 import "../styles/studio.css";
+import "../styles/mediaWorkspace.css";
 import "../styles/mediaCampaignHub.css";
 
 const MONTH_NAMES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -279,10 +280,8 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
       <button type="button" className="ds-button" aria-label="Próximo mês" onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
     </div> : undefined} dateline={planning ? (plan ? <span>Plano {plan.status === "aprovado" ? "aprovado" : "em rascunho"}{plan.updated_at ? ` · atualizado em ${new Date(plan.updated_at).toLocaleDateString("pt-BR")}` : ""}</span>
       : <span>Estratégia calculada com Meta Ads, Google Ads, loja, metas e calendário editorial.</span>) : <span>Campanhas no ar agora e o que fazer com elas.</span>} />
-    {canManage ? <div className="mediaTabs" role="tablist" aria-label="Mídia On">
-      <button type="button" role="tab" aria-selected={tab === "agora"} className={tab === "agora" ? "is-active" : ""} onClick={() => setTab("agora")}>Campanhas</button>
-      <button type="button" role="tab" aria-selected={tab === "inteligencia"} className={tab === "inteligencia" ? "is-active" : ""} onClick={() => setTab("inteligencia")}>Inteligência</button>
-      <button type="button" role="tab" aria-selected={tab === "planejamento"} className={tab === "planejamento" ? "is-active" : ""} onClick={() => setTab("planejamento")}>Planejamento</button>
+    {canManage ? <div className="mediaWorkspaceNav" role="tablist" aria-label="Mídia On">
+      {([{id:"agora",title:"Campanhas",desc:"Operação e desempenho",num:"01"},{id:"inteligencia",title:"Inteligência",desc:"Diagnóstico e recomendações",num:"02"},{id:"planejamento",title:"Planejamento",desc:"Metas, orçamento e estratégia",num:"03"}] as const).map(item => <button key={item.id} type="button" role="tab" aria-selected={tab===item.id} className={tab===item.id?"is-active":""} onClick={()=>setTab(item.id)}><small>{item.num}</small><strong>{item.title}</strong><span>{item.desc}</span></button>)}
     </div> : null}
     {intelligence ? <section aria-label="Central de inteligência de mídia" className="mediaIntelligence">
       <div className="mediaAnalysisHead"><h2>Inteligência de mídia</h2><p>Diagnóstico das campanhas e oportunidades de mercado, em um único lugar.</p></div>
@@ -355,9 +354,9 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
       <p>Estratégia do mês, verba por canal e relatórios aprofundados. A operação fica na aba Campanhas.</p></div>
     <div className="mediaExperienceSwitch" role="group" aria-label="Modo de visualização">
       <button type="button" className={`mediaExperienceButton is-simple ${experienceMode === "simple" ? "is-active" : ""}`}
-        aria-pressed={experienceMode === "simple"} onClick={() => setExperienceMode("simple")}>Resumo Executivo</button>
+        aria-pressed={experienceMode === "simple"} onClick={() => setExperienceMode("simple")}><strong>Visão executiva</strong><small>Resultados e prioridades</small></button>
       <button type="button" className={`mediaExperienceButton is-technical ${experienceMode === "technical" ? "is-active" : ""}`}
-        aria-pressed={experienceMode === "technical"} onClick={() => setExperienceMode("technical")}>Análise Técnica</button>
+        aria-pressed={experienceMode === "technical"} onClick={() => setExperienceMode("technical")}><strong>Análise técnica</strong><small>Cenários, métricas e parâmetros</small></button>
     </div>
     {canManage && experienceMode === "technical" ? <BrandContextPanel clientId={getActiveClientId()} /> : null}
 
