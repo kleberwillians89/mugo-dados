@@ -52,7 +52,7 @@ function displayMetric(value: number | null | undefined, format: typeof METRICS[
 }
 const day = (iso: string) => iso.split("-").reverse().join("/");
 
-export default function MediaClientCampaigns() {
+export default function MediaClientCampaigns({ onManage, onIntelligence }: { onManage?: () => void; onIntelligence?: () => void } = {}) {
   const clientId = getActiveClientId();
   const clientName = getActiveClientName();
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
@@ -124,7 +124,7 @@ export default function MediaClientCampaigns() {
         <h2 id="media-all-clients-heading">Status das campanhas Meta · {clientName}</h2>
         <p>Confira quais campanhas estão ativas, pausadas ou encerradas.</p>
       </div>
-      <button className="ds-button" type="button" disabled={loading} onClick={() => setRefreshKey((k) => k + 1)}>Atualizar campanhas</button>
+      <div className="mediaCampaignActions">{onManage ? <button className="ds-button is-primary" type="button" onClick={onManage}>Gerenciar campanhas Meta</button> : null}<button className="ds-button" type="button" disabled={loading} onClick={() => setRefreshKey((k) => k + 1)}>Atualizar campanhas</button></div>
     </div>
     <div className="mediaAllClientsFilters">
       <label>Status
@@ -157,8 +157,8 @@ export default function MediaClientCampaigns() {
         <div><h3>Desempenho das campanhas filtradas</h3>
           {period ? <p>{day(period.since)} a {day(period.until)} · métricas da Meta Ads</p> : null}
         </div>
-        <button type="button" className="ds-button" disabled={analyzing || !period || !filtered.some((c) => c.metrics)}
-          onClick={() => void analyze()}>{analyzing ? "Analisando…" : "Analisar recorte com a Mugô IA"}</button>
+        <div className="mediaCampaignActions">{onIntelligence ? <button type="button" className="ds-button" onClick={onIntelligence}>Central de inteligência</button> : null}<button type="button" className="ds-button" disabled={analyzing || !period || !filtered.some((c) => c.metrics)}
+          onClick={() => void analyze()}>{analyzing ? "Analisando…" : "Analisar recorte com a Mugô IA"}</button></div>
       </div>
       {metricsUnavailable ? <p role="status" className="mediaAllClientsWarning">A Meta está indisponível para consultar as métricas agora.</p> : null}
       <div className="mediaFilteredPerformance">
