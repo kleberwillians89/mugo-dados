@@ -76,7 +76,9 @@ async def muse_diagnostic(authorization: str | None = Header(default=None)):
             result["models_status"] = response.status_code
             if response.status_code != 200:
                 return result
-            result["model_available"] = any(m.get("id") == model for m in response.json().get("data", []))
+            models = response.json().get("data", [])
+            result["available_models"] = [m["id"] for m in models if isinstance(m, dict) and isinstance(m.get("id"), str) and len(m["id"]) <= 100 and all(c.isalnum() or c in "-_." for c in m["id"])][:100]
+            result["model_available"] = model in result["available_models"]
             if not result["model_available"]:
                 return result
             response = await client.post("https://api.meta.ai/v1/chat/completions", headers=headers, json={"model": model, "messages": [{"role": "user", "content": "Responda apenas OK"}], "max_tokens": 4096})
