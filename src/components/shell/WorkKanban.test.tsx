@@ -91,11 +91,24 @@ describe("Kanban integrado e recolhível", () => {
     expect(crm.listCrmTasks).toHaveBeenCalledTimes(1);
   });
 
-  it("primeira vez: abre expandido; sem link para a página completa", async () => {
+  it("primeira vez: começa recolhido; sem link para a página completa", async () => {
     crm.listCrmTasks.mockResolvedValue({ available: true, tasks: [] });
     await show(TEAM);
-    expect(host.querySelector("[data-testid=board]")).not.toBeNull();
+    expect(host.querySelector("[data-testid=board]")).toBeNull();
     expect(host.textContent).not.toContain("Ver página completa");
+  });
+
+  it("Mugô IA, Biblioteca e Valor do Cliente têm faixa recolhida; configurações e quadro dedicado não duplicam", async () => {
+    crm.listCrmTasks.mockResolvedValue({ available: true, tasks: [] });
+    for (const route of ["mugo_ia", "library", "customer_value"] as const) {
+      await show({ ...TEAM, route });
+      expect(host.querySelector(".workKanban")).not.toBeNull();
+      expect(host.querySelector("[data-testid=board]")).toBeNull();
+    }
+    for (const route of ["central", "brand_ai", "integrations", "tasks", "my_tasks", "final_approval"] as const) {
+      await show({ ...TEAM, route });
+      expect(host.querySelector(".workKanban")).toBeNull();
+    }
   });
 
   it("no Início começa recolhido e honra a preferência gravada", async () => {

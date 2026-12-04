@@ -1140,18 +1140,8 @@ async def api_campaigns_muse_analysis(
     campaigns = result["campaigns"]
     if not campaigns:
         raise HTTPException(404, "Nenhuma campanha encontrada no período.")
-    muse_available = True
-    try:
-        analysis = await analyze_campaigns(cid, campaigns, context=result["context"])
-    except AiRuntimeError as exc:
-        if not unified or exc.code not in ("AI_MUSE_ERROR", "AI_MUSE_LENGTH", "AI_MUSE_AUTH", "AI_MUSE_PERMISSION", "AI_MUSE_MODEL", "AI_MUSE_LIMIT", "AI_MUSE_NOT_CONFIGURED"):
-            raise HTTPException(exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
-        muse_available = False
-        analysis = ""
-        logging.getLogger(__name__).warning("Muse analysis unavailable: %s", exc.code)
-    # Keep the existing specialist endpoint compatible; opt into synthesis explicitly.
+    planning = {"status": "indisponivel"}
     if unified:
-        from services.studio_llm import STR, arr, llm_json, obj
         from services.media_plan import plan_vs_actual
         from datetime import datetime
         from zoneinfo import ZoneInfo
@@ -1164,6 +1154,19 @@ async def api_campaigns_muse_analysis(
                 planning = {"status": "aprovado", "month": current.get("month"), "budget": plan.get("budget"), "objective": plan.get("objective"), "allocation": plan.get("allocation"), "channels": current.get("channels"), "through": current.get("through")}
         except Exception:
             logging.getLogger(__name__).warning("Media planning unavailable")
+        result["context"]["planning"] = planning
+    muse_available = True
+    try:
+        analysis = await analyze_campaigns(cid, campaigns, context=result["context"])
+    except AiRuntimeError as exc:
+        if not unified or exc.code not in ("AI_MUSE_ERROR", "AI_MUSE_LENGTH", "AI_MUSE_AUTH", "AI_MUSE_PERMISSION", "AI_MUSE_MODEL", "AI_MUSE_LIMIT", "AI_MUSE_NOT_CONFIGURED"):
+            raise HTTPException(exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        muse_available = False
+        analysis = ""
+        logging.getLogger(__name__).warning("Muse analysis unavailable: %s", exc.code)
+    # Keep the existing specialist endpoint compatible; opt into synthesis explicitly.
+    if unified:
+        from services.studio_llm import STR, arr, llm_json, obj
         try:
             consolidated = await llm_json(
                 client_id=cid, brand="estrategia", guidance=False, timeout=45,
