@@ -9,7 +9,7 @@ export const KANBAN_ROUTES: ReadonlySet<AppRoute> = new Set<AppRoute>([
   "radar", "benchmark", "planning", "goals", "campaigns", "calendar",
   "redacao", "production", "briefing", "creators", "email_marketing", "capture",
   "media",
-  "brand_health", "meta", "google", "channels", "tiktok", "pinterest", "linkedin", "origins", "ecommerce", "customers", "clipping", "social_report", "whatsapp", "engagement", "ai_actions",
+  "brand_health", "meta", "google", "channels", "tiktok", "pinterest", "linkedin", "origins", "ecommerce", "customers", "clipping", "social_report", "whatsapp", "engagement", "ai_actions", "mugo_ia", "library", "customer_value",
 ]);
 
 export type KanbanCounts = { progress: number; approval: number; late: number };
