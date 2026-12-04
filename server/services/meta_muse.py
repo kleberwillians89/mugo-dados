@@ -35,10 +35,6 @@ async def analyze_campaigns(client_id: str, metrics: list[dict]) -> str:
     key = os.getenv("META_MODEL_API_KEY", "").strip()
     model = os.getenv("META_MUSE_MODEL", "").strip()
     bridge = os.getenv("MUSE_GATEWAY_SECRET", "").strip()
-    if bridge:
-        allowed = {x.strip() for x in os.getenv("MUSE_PILOT_CLIENTS", "").split(",") if x.strip()}
-        if client_id not in allowed:
-            raise AiRuntimeError("AI_MUSE_PILOT", "Muse em validação para empresas piloto.", 403)
     if not bridge and (not key or not model):
         raise AiRuntimeError("AI_MUSE_NOT_CONFIGURED", "Muse não configurado.", 503)
     # Accept only aggregate numeric metrics; never forward credentials or customer data.
