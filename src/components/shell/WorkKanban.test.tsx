@@ -98,10 +98,29 @@ describe("Kanban integrado e recolhível", () => {
     expect(host.textContent).not.toContain("Ver página completa");
   });
 
-  it("no Início aparece pela própria página", async () => {
+  it("no Início começa recolhido e honra a preferência gravada", async () => {
     crm.listCrmTasks.mockResolvedValue({ available: true, tasks: [] });
     await show({ ...TEAM, route: "home" }, "home");
-    expect(host.querySelector(".workKanban.is-home")).not.toBeNull();
+    const kanban = host.querySelector(".workKanban.is-home");
+    expect(kanban).not.toBeNull();
+    expect(kanban?.querySelector("[data-testid=board]")).toBeNull();
+    expect(window.localStorage.getItem("mugo:kanban:open:u1")).toBeNull();
+    await act(async () => btn("Expandir")!.click());
+    await act(async () => root.unmount()); root = createRoot(host);
+    await show({ ...TEAM, route: "home" }, "home");
+    expect(host.querySelector("[data-testid=board]")).not.toBeNull();
+  });
+
+  it("abre um link direto de tarefa no Início sem alterar a preferência", async () => {
+    collapsed("u1");
+    window.history.replaceState(null, "", "/?task=t9");
+    try {
+      await show({ ...TEAM, route: "home" }, "home");
+      expect(host.querySelector("[data-testid=board]")).not.toBeNull();
+      expect(window.localStorage.getItem("mugo:kanban:open:u1")).toBe("0");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("avisos de atribuição ficam no sino: abrir marca como lido e pede a tarefa ao quadro", async () => {

@@ -12,9 +12,14 @@ const OPEN_KEY = (userId: string | null) => `mugo:kanban:open:${userId || "anon"
 const IN_PROGRESS: TaskStatus[] = ["pending", "in_progress", "changes"];
 const IN_APPROVAL: TaskStatus[] = ["internal_review", "client_review"];
 
-/** Primeira vez (nada salvo): expandido. Depois vale a escolha da pessoa. */
-function readOpen(userId: string | null): boolean {
-  try { return window.localStorage.getItem(OPEN_KEY(userId)) !== "0"; } catch { return true; }
+/** A escolha salva vale em todas as telas. No Início, a primeira visita começa recolhida. */
+function readOpen(userId: string | null, place: "shell" | "home"): boolean {
+  if (place === "home" && new URLSearchParams(window.location.search).has("task")) return true;
+  try {
+    const saved = window.localStorage.getItem(OPEN_KEY(userId));
+    if (saved !== null) return saved !== "0";
+  } catch { /* sem storage: usa o padrão da tela */ }
+  return place !== "home";
 }
 
 /**
@@ -27,12 +32,12 @@ export default function WorkKanban({ place = "shell" }: { place?: "shell" | "hom
   // No Início o Kanban vem dentro da página (antes dos processos); nas outras telas, pelo Shell.
   const show = Boolean(work && work.mode && work.clientId && (place === "home" || KANBAN_ROUTES.has(work.route)));
   const userId = work?.userId ?? null;
-  const [open, setOpen] = useState(() => readOpen(userId));
+  const [open, setOpen] = useState(() => readOpen(userId, place));
   const [counts, setCounts] = useState<Counts | null>(null);
   const mode = work?.mode;
   const clientId = work?.clientId;
 
-  useEffect(() => { setOpen(readOpen(userId)); }, [userId]);
+  useEffect(() => { setOpen(readOpen(userId, place)); }, [userId, place]);
 
   const loadCounts = useCallback(async (fresh = false) => {
     if (!mode || !clientId) return;
@@ -80,7 +85,7 @@ export default function WorkKanban({ place = "shell" }: { place?: "shell" | "hom
   return <section className={`workKanban${open ? " is-open" : ""}${place === "home" ? " is-home" : ""}`} aria-label="Kanban de tarefas">
     <div className="workKanbanBar">
       <span className="workKanbanTitle"><KanbanSquare size={17} aria-hidden="true" /> Kanban</span>
-      {counts ? <span className="workKanbanCounts" aria-live="polite">
+      {counts && (place !== "home" || !open) ? <span className="workKanbanCounts" aria-live="polite">
         <span><b>{counts.progress}</b> em andamento</span>
         <span><b>{counts.approval}</b> em aprovação</span>
         {counts.late ? <span className="is-late"><b>{counts.late}</b> atrasada{counts.late > 1 ? "s" : ""}</span> : null}

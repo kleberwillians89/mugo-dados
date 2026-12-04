@@ -18,9 +18,9 @@ const NOTICES = [
     message: "4 posts esperam aprovação do cliente há mais de 48h.",
     actions: [{ label: "Ir para Aprovação Final", route: "final_approval" }, { label: "Cobrar o cliente no WhatsApp", kind: "remind", request_id: "r1", contact_id: "k1" }] },
 ];
-async function render(onOpen = vi.fn()) {
+async function render(onOpen = vi.fn(), home = false) {
   host = document.createElement("div"); document.body.appendChild(host);
-  await act(async () => createRoot(host).render(<MugoNoticed onOpen={onOpen} />));
+  await act(async () => createRoot(host).render(<MugoNoticed onOpen={onOpen} home={home} />));
   await act(async () => {});
   return onOpen;
 }
@@ -82,9 +82,25 @@ describe("A Mugô IA notou", () => {
     expect(host.textContent).not.toContain("Black Roove");
   });
 
-  it("sem nada relevante (ou sem a tabela ainda), o quadro não aparece", async () => {
+  it("distingue falha de carregamento de uma lista vazia", async () => {
     m.list.mockResolvedValue({ notices: [], total: 0, unavailable: true });
-    await render();
-    expect(host.innerHTML).toBe("");
+    await render(vi.fn(), true);
+    expect(host.textContent).toContain("Não foi possível carregar");
+    expect(host.textContent).not.toContain("Nenhum aviso");
+    m.list.mockResolvedValue({ notices: [], total: 0 });
+    await act(async () => button("Tentar novamente").click());
+    expect(host.textContent).toContain("Nenhum aviso prioritário");
+  });
+
+  it("mostra três avisos prioritários no Início e permite ver os demais", async () => {
+    const notices = Array.from({ length: 5 }, (_, index) => ({ ...NOTICES[index % 2], id: String(index) }));
+    m.list.mockResolvedValue({ notices, total: notices.length });
+    await render(vi.fn(), true);
+    expect(host.querySelector("ul")?.hidden).toBe(false);
+    expect(host.querySelectorAll("li")).toHaveLength(3);
+    expect(host.textContent).toContain("Alerta operacional");
+    expect(host.textContent).toContain("Pendência");
+    await act(async () => button("Ver todos os avisos").click());
+    expect(host.querySelectorAll("li")).toHaveLength(5);
   });
 });
