@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+import time
 from uuid import UUID
 
 from .auth import get_user_from_bearer
@@ -22,6 +23,7 @@ from .mci_context_projection import (
     EDITORIAL_FIELDS, NOTICE_FIELDS, DISMISSAL_FIELDS, NOTICES, DISMISSALS,
 )
 from .mci_core import AuthorizedSnapshot
+from .mci_observed_media import media_observations
 from .source_capabilities import SOURCES, Dataset, _latest
 
 PILOT_ENV = "MCI_INTERNAL_PILOT"
@@ -127,7 +129,7 @@ async def _inventory(cid, scopes, now):
         *(describe(s) for s in sorted(scopes))))}
 
 
-async def internal_preview(client_id, authorization):
+async def internal_preview(client_id, authorization, *, prioritize=False):
     # Disabled installs do not even perform a pilot auth/DB query.
     if not os.getenv(PILOT_ENV) or not isinstance(client_id, str) or not CLIENT_PATTERN.fullmatch(client_id):
         return _disabled()
@@ -173,6 +175,13 @@ async def internal_preview(client_id, authorization):
 
         result = await load_monitor_and_preview(snapshot, authorize=authorize,
             authorize_notice=authorize_notice, now=now, limit=3)
+        observed = []
+        evidence_partial = False
+        if "paid_media" in scopes:
+            try:
+                observed = await media_observations(client_id, now)
+            except Exception:
+                evidence_partial = True
         # Validate session and memberships again without legacy caches.
         current = await get_user_from_bearer(authorization)
         if (current or {}).get("id") != uid or await _fresh_scopes(client_id, uid) != scopes:
@@ -185,9 +194,25 @@ async def internal_preview(client_id, authorization):
                   "observed_at": item["observed_at"]}
                  for item in preview["items"] if item["client_id"] == client_id
                  and item["action"]["route"] in routes]
-        return {"enabled": True, "client_id": client_id, "status": preview["status"],
-                "items": items, "total": preview["total"],
-                "context_available": bool(result["editorial_context"]["editorial"])}
+        # Existing operational alerts take precedence. Observations are new
+        # review suggestions, not duplicate legacy alerts or conversion diagnoses.
+        can_prioritize = {"brand_context", "paid_media"} <= scopes and len(observed) >= 2
+        ai_status = "not_requested"
+        if prioritize and can_prioritize:
+            editorial = await specialist_editorial_context(client_id, authorization)
+            if editorial:
+                observed, ai_status = await prioritize_observations(client_id, observed, editorial)
+            else:
+                ai_status = "unavailable"
+            # Never return a result after a permission change during the model call.
+            current = await get_user_from_bearer(authorization)
+            if (current or {}).get("id") != uid or await _fresh_scopes(client_id, uid) != scopes:
+                return _disabled()
+        combined = (items + observed)[:3]
+        return {"enabled": True, "client_id": client_id, "status": "partial" if evidence_partial else preview["status"],
+                "items": combined, "total": None if evidence_partial or preview["total"] is None else preview["total"]+len(observed),
+                "context_available": bool(result["editorial_context"]["editorial"]),
+                "can_prioritize": can_prioritize, "ai_status": ai_status}
     except Exception:
         # No details or old context on failure. Recheck access even on error.
         try:
@@ -197,3 +222,79 @@ async def internal_preview(client_id, authorization):
         except Exception:
             pass
         return _disabled()
+
+
+async def specialist_editorial_context(client_id, authorization):
+    """Opt-in existing Muse request only. No new MCP permission.
+    Read the same saved editorial fields as Mugô IA, with explicit pilot
+    brand+media scope. Only minimized business fields go to the new recipient.
+    No raw document, memory, public voice or individual record is forwarded.
+    """
+    try:
+        identity = await get_user_from_bearer(authorization)
+        uid = (identity or {}).get("id")
+        if not {"brand_context", "paid_media"} <= configured_scopes(client_id, uid):
+            return None
+        scopes = await _fresh_scopes(client_id, uid)
+        if not {"brand_context", "paid_media"} <= scopes:
+            return None
+        from .business_context import load_business_context
+        from mcp_readonly.tools import business_text
+        business = await load_business_context(client_id)
+        fields = business.get("context") or {}
+        # Keep destination-specific scope small; no names of contacts, credentials
+        # or arbitrary document material. The same editorial fields retain their
+        # labels and are treated only as premises.
+        keys = ("segment","product_description","audience","positioning","commercial_context","goals")
+        safe = {}
+        for key in keys:
+            value = business_text(fields.get(key), 320)
+            if value and not re.search(r"(?i)bearer|api[_ -]?key|senha|password|token|secret|https?://",value):
+                safe[key] = value
+        current = await get_user_from_bearer(authorization)
+        if (current or {}).get("id") != uid or await _fresh_scopes(client_id,uid) != scopes:
+            return None
+        return safe or None
+    except Exception:
+        return None
+
+
+# Explicit user-triggered, per-company process-local cooldown; no cached
+# content, no automatic calls on a page visit. Existing runtime handles BYOK.
+_prioritize_at = {}
+
+
+async def prioritize_observations(client_id, observations, editorial):
+    """Model may rank existing evidence-backed suggestions, never add claims.
+    Operational alerts are kept ahead of these suggestions by the caller.
+    """
+    if not 2 <= len(observations) <= 3 or not editorial:
+        return observations, "unavailable"
+    now = time.monotonic()
+    if now-_prioritize_at.get(client_id, -1e9) < 60:
+        return observations, "cooldown"
+    if len(_prioritize_at) >= 500:
+        _prioritize_at.clear()
+    _prioritize_at[client_id] = now
+    labels = list("ABC"[:len(observations)])
+    options = dict(zip(labels,observations))
+    try:
+        from .studio_engines import throttle
+        from .intelligence import _call_provider
+        from .business_context import ANALYSIS_CONTEXT_POLICY
+        throttle(client_id)
+        schema = {"name":"mci_prioritization_v1","strict":True,"schema":{
+            "type":"object","additionalProperties":False,"required":["order"],
+            "properties":{"order":{"type":"array","items":{"type":"string","enum":labels},
+                "minItems":len(labels),"maxItems":len(labels)}}}}
+        payload = {"brand_context":editorial, "options":[
+            {"label":k,"title":v["title"],"evidence":v["explanation"]} for k,v in options.items()]}
+        result = await _call_provider(client_id=client_id,payload=payload,schema=schema,
+            instructions=ANALYSIS_CONTEXT_POLICY+" Ordene as sugestões de investigação existentes segundo os objetivos editoriais e as evidências. Retorne somente a ordem dos rótulos; nunca invente nova conclusão.",
+            max_output_tokens=100,timeout_seconds=12)
+        order=result.get("order")
+        if not isinstance(order,list) or len(order)!=len(labels) or sorted(order)!=labels:
+            return observations,"unavailable"
+        return [options[k] for k in order],"prioritized"
+    except Exception:
+        return observations,"unavailable"
