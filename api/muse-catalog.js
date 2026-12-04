@@ -4,7 +4,8 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "method" });
   const secret = process.env.MUSE_DIAGNOSTIC_SECRET?.trim();
-  const supplied = req.headers.authorization;
+  const custom = req.headers["x-muse-diagnostic-secret"];
+  const supplied = typeof custom === "string" ? "Bearer " + custom.trim() : req.headers.authorization;
   if (!secret || secret.length < 32) {
     return res.status(503).json({ error: "diagnostic_not_configured" });
   }
