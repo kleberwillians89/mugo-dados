@@ -34,7 +34,8 @@ async def analyze_campaigns(client_id: str, metrics: list[dict]) -> str:
         raise disabled_error(off)
     key = os.getenv("META_MODEL_API_KEY", "").strip()
     model = os.getenv("META_MUSE_MODEL", "").strip()
-    if not key or not model:
+    bridge = os.getenv("MUSE_GATEWAY_SECRET", "").strip()
+    if not bridge and (not key or not model):
         raise AiRuntimeError("AI_MUSE_NOT_CONFIGURED", "Muse não configurado.", 503)
     # Accept only aggregate numeric metrics; never forward credentials or customer data.
     fields = ("spend", "impressions", "clicks", "ctr", "cpm", "cpa", "roas", "frequency", "purchases")
@@ -42,6 +43,15 @@ async def analyze_campaigns(client_id: str, metrics: list[dict]) -> str:
     try:
         async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
             prompt = "Analise métricas agregadas de anúncios Meta em português. Não invente métricas nem execute mudanças. ROAS é multiplicador. Não presuma margem, objetivo ou benchmarks. Numere campanhas pela ordem de entrada. Indique dados ausentes.\n" + json.dumps(data, allow_nan=False)
+            if bridge:
+                response = await client.post("https://dados.mugoagencia.com.br/api/muse-catalog",
+                    headers={"X-Muse-Diagnostic-Secret": bridge, "X-Muse-Diagnostic-Mode": "analysis"},
+                    json={"metrics": data})
+                response.raise_for_status()
+                result = response.json().get("analysis")
+                if not isinstance(result, str) or not result.strip():
+                    raise ValueError("empty response")
+                return result
             url, payload = generation_request(model, prompt)
             response = await client.post(url, headers={"Authorization": f"Bearer {key}"}, json=payload)
             errors = {401: ("AI_MUSE_AUTH", "Credencial Muse rejeitada."), 403: ("AI_MUSE_PERMISSION", "Permissão Muse insuficiente."), 404: ("AI_MUSE_MODEL", "Modelo ou endpoint Muse indisponível."), 429: ("AI_MUSE_LIMIT", "Limite Muse atingido.")}

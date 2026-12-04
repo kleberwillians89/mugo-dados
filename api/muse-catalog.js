@@ -21,6 +21,26 @@ export default async function handler(req, res) {
   const model = process.env.META_MUSE_MODEL?.trim();
   if (!key || !model) return res.status(503).json({ configured: false });
   try {
+    if (req.headers["x-muse-diagnostic-mode"] === "analysis") {
+      const fields = new Set(["spend", "impressions", "clicks", "ctr", "cpm", "cpa", "roas", "frequency", "purchases"]);
+      const rows = req.body?.metrics;
+      if (!Array.isArray(rows) || rows.length > 100 || rows.some(row => !row || typeof row !== "object" || Array.isArray(row) || Object.entries(row).some(([k,v]) => !fields.has(k) || !Number.isFinite(v)))) {
+        return res.status(400).json({ error: "invalid_metrics" });
+      }
+      if (!model.startsWith("muse-spark-")) return res.status(503).json({ error: "unsupported_model" });
+      const prompt = "Analise métricas agregadas de anúncios Meta em português. Não invente métricas nem execute mudanças. ROAS é multiplicador. Não presuma margem, objetivo ou benchmarks. Numere campanhas pela ordem de entrada. Indique dados ausentes.\n" + JSON.stringify(rows);
+      const response = await fetch("https://api.meta.ai/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], max_tokens: 4096, stream: false }),
+        redirect: "error",
+        signal: AbortSignal.timeout(55000),
+      });
+      const data = response.ok ? await response.json() : null;
+      const choice = data?.choices?.[0];
+      if (choice?.finish_reason !== "stop" || typeof choice?.message?.content !== "string" || !choice.message.content.trim()) return res.status(502).json({ error: "analysis_failed" });
+      return res.status(200).json({ analysis: choice.message.content.trim(), total_tokens: Number.isFinite(data?.usage?.total_tokens) ? data.usage.total_tokens : null });
+    }
     if (req.headers["x-muse-diagnostic-mode"] === "generation") {
       if (!model.startsWith("muse-spark-")) return res.status(400).json({ error: "unsupported_test_model" });
       const response = await fetch("https://api.meta.ai/v1/chat/completions", {
