@@ -1,3 +1,4 @@
+import MuseCampaignAnalysis from "../components/studio/MuseCampaignAnalysis";
 import IntelInsightsPanel from "../components/intel/IntelInsightsPanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BrandContextPanel from "../components/studio/BrandContextPanel";
@@ -331,6 +332,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
           </> : null}
         </> : null}
       </section> : null}
+      {canManage && clientId ? <MuseCampaignAnalysis key={clientId} clientId={clientId} /> : null}
       {canManage ? <MediaClientCampaigns /> : null}
       <MediaNow showRecommendations={false} googleOnly={canManage}
         reportLink={canView("google") ? <a className="ds-button" href={getPathForRoute("google")}>Relatório do Google</a> : null}

@@ -2327,3 +2327,7 @@ export async function getCustomerValue(margin?: number | null, options?: Request
   const query = margin ? `?margin=${encodeURIComponent(String(margin))}` : "";
   return http<CustomerValueResponse>(`/api/customers/value/overview${query}`, { signal: options?.signal, timeoutMs: 90_000 });
 }
+
+export function analyzeMetaMuse(clientId: string, days: number, signal?: AbortSignal): Promise<{ analysis: string; date_range: { since: string; until: string }; campaigns: unknown[]; read_only: boolean }> {
+  return http("/api/campaigns/muse-analysis?" + new URLSearchParams({ client_id: clientId, days: String(days) }), { method: "POST", signal, timeoutMs: 45000 });
+}
