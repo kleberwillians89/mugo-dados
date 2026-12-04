@@ -52,7 +52,7 @@ function displayMetric(value: number | null | undefined, format: typeof METRICS[
 }
 const day = (iso: string) => iso.split("-").reverse().join("/");
 
-export default function MediaClientCampaigns() {
+export default function MediaClientCampaigns({ onIntelligence }: { onIntelligence?: () => void } = {}) {
   const clientId = getActiveClientId();
   const clientName = getActiveClientName();
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
@@ -157,8 +157,7 @@ export default function MediaClientCampaigns() {
         <div><h3>Desempenho das campanhas filtradas</h3>
           {period ? <p>{day(period.since)} a {day(period.until)} · métricas da Meta Ads</p> : null}
         </div>
-        <button type="button" className="ds-button" disabled={analyzing || !period || !filtered.some((c) => c.metrics)}
-          onClick={() => void analyze()}>{analyzing ? "Analisando…" : "Analisar recorte com a Mugô IA"}</button>
+        {onIntelligence ? <button type="button" className="ds-button" onClick={onIntelligence}>Abrir inteligência de mídia</button> : <button type="button" className="ds-button" disabled={analyzing || !period || !filtered.some((c) => c.metrics)} onClick={() => void analyze()}>{analyzing ? "Analisando…" : "Analisar recorte com a Mugô IA"}</button>}
       </div>
       {metricsUnavailable ? <p role="status" className="mediaAllClientsWarning">A Meta está indisponível para consultar as métricas agora.</p> : null}
       <div className="mediaFilteredPerformance">
