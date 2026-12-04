@@ -42,7 +42,7 @@ export default async function handler(req, res) {
       });
       const data = response.ok ? await response.json() : null;
       const choice = data?.choices?.[0];
-      if (choice?.finish_reason !== "stop" || typeof choice?.message?.content !== "string" || !choice.message.content.trim()) return res.status(502).json({ error: "analysis_failed" });
+      if (choice?.finish_reason !== "stop" || typeof choice?.message?.content !== "string" || !choice.message.content.trim()) return res.status(502).json({ error: "analysis_failed", upstream_status: response.status, finish_reason: ["stop","length","content_filter"].includes(choice?.finish_reason) ? choice.finish_reason : null });
       return res.status(200).json({ analysis: choice.message.content.trim(), total_tokens: Number.isFinite(data?.usage?.total_tokens) ? data.usage.total_tokens : null });
     }
     if (req.headers["x-muse-diagnostic-mode"] === "generation") {
