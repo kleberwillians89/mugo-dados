@@ -1117,6 +1117,25 @@ async def api_campaigns(
     )
 
 
+@app.post("/api/campaigns/muse-analysis")
+async def api_campaigns_muse_analysis(
+    client_id: str,
+    days: int = Query(30, ge=1, le=90),
+    authorization: str | None = Header(default=None),
+):
+    from services.meta_muse import analyze_campaigns
+    cid = await require_client_role(client_id, authorization, allowed_roles=("agency_admin", "client_admin"))
+    result = await list_campaigns(client_id=cid, days=days, limit=100)
+    campaigns = result.get("campaigns") or []
+    if not campaigns:
+        raise HTTPException(404, "Nenhuma campanha encontrada no período.")
+    try:
+        analysis = await analyze_campaigns(cid, campaigns)
+    except AiRuntimeError as exc:
+        raise HTTPException(exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+    return {"analysis": analysis, "date_range": result.get("date_range"), "campaigns": campaigns, "read_only": True}
+
+
 @app.get("/api/ads")
 async def api_ads(
     client_id: str | None = None,
