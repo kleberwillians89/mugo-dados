@@ -25,3 +25,5 @@
 .mediaFilteredPerformance p,.mediaFilteredPerformance dt{font-size:12px;color:var(--ds-text-muted,#69717a)}
 .mediaFilteredPerformance dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:12px;margin:14px 0 0}
 .mediaFilteredPerformance dd{margin:2px 0 0;font-weight:650;font-variant-numeric:tabular-nums}
+
+.mediaCampaignActions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
