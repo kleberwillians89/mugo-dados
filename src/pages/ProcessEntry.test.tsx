@@ -20,12 +20,12 @@ describe("nova entrada e processos", () => {
   beforeEach(() => { host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host); });
   afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
-  it("Home abre os seis processos e não inventa contadores de atenção", async () => {
+  it("Home separa processos e consulta e abre Mídia On diretamente", async () => {
     const open = vi.fn();
     await act(async () => root.render(<Home canView={() => true} onOpen={open} />));
     expect(host.textContent).toContain("O que vamos fazer hoje?");
-    for (const label of ["Planejar", "Criar conteúdo", "Lançar campanha", "Relacionamento", "CRM", "Redes sociais"]) expect(host.textContent).toContain(label);
-    expect(host.querySelectorAll(".processHomeCard")).toHaveLength(6);
+    for (const label of ["Planejar", "Criar conteúdo", "Mídia On", "Relacionamento", "CRM", "Clipping", "Redes sociais"]) expect(host.textContent).toContain(label);
+    expect(host.querySelectorAll(".processHomeCard")).toHaveLength(4);
     expect(host.textContent).not.toContain("Analisar resultados");
     expect(host.textContent).not.toContain("Precisa da sua atenção");
     expect(host.textContent).toContain("Aprovação Interna");
@@ -34,6 +34,11 @@ describe("nova entrada e processos", () => {
     expect(host.textContent).not.toContain("Tira-dúvidas");  // fica no menu lateral
     for (const moved of ["E-mail Marketing", "Disparos em massa", "Comentários"]) expect(host.textContent).not.toContain(moved);
     expect(host.textContent).not.toMatch(/\d+ pendência/);
+    const media = [...host.querySelectorAll("a")].find((item) => item.textContent?.includes("Mídia On"))!;
+    expect(media.getAttribute("href")).toBe("/midia");
+    await act(async () => media.click());
+    expect(open).toHaveBeenCalledWith("media");
+    expect(host.querySelector('nav[aria-labelledby="home-information-title"] a[href="/clipping"]')).not.toBeNull();
     const planning = [...host.querySelectorAll("a")].find((item) => item.textContent?.includes("Planejar"))!;
     await act(async () => planning.click());
     expect(open).toHaveBeenCalledWith("process_planning");
@@ -125,9 +130,9 @@ describe("nova entrada e processos", () => {
   it("as seis páginas usam somente links para ferramentas reais", async () => {
     const expected: Record<ProcessKind, AppRoute[]> = {
       planning: ["radar", "benchmark", "planning", "goals", "campaigns", "calendar"],
-      content: ["briefing", "campaigns", "redacao", "creators", "production", "clipping"],
+      content: ["briefing", "campaigns", "redacao", "production"],
       campaign: ["media"],
-      relationship: ["email_marketing", "capture", "engagement", "whatsapp", "whatsapp", "whatsapp"],
+      relationship: ["whatsapp", "email_marketing", "capture", "engagement"],
       analysis: ["origins", "ecommerce", "customers", "social_report", "brand_health", "ai_actions"],
       social: ["meta", "tiktok", "pinterest", "linkedin", "google"],
     };
@@ -149,27 +154,24 @@ describe("nova entrada e processos", () => {
     for (const gone of ["Aprovação Interna", "Aprovação Final", "E-mail Marketing", "Disparos em massa"]) expect(host.textContent).not.toContain(gone);
   });
 
-  it("Criar conteúdo: Briefing, Social Media, Redação, Criadores, Eventos e Clipping, nesta ordem", async () => {
+  it("Criar conteúdo preserva Criadores como link relacionado", async () => {
     const open = vi.fn();
     await act(async () => root.render(<ProcessEntry kind="content" canView={() => true} canUse={() => true} onOpen={open} />));
-    expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(["Briefing", "Social Media", "Redação", "Criadores", "Eventos", "Clipping"]);
+    expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(["Briefing", "Social Media", "Redação", "Eventos"]);
     expect(host.textContent).not.toContain("E-mail Marketing");
     const creators = [...host.querySelectorAll("a")].find((item) => item.textContent?.includes("Criadores"))!;
     await act(async () => creators.click());
     expect(open).toHaveBeenCalledWith("creators");
   });
 
-  it("Relacionamento: e-mail, captação, comentários e atalhos do WhatsApp, respeitando permissões", async () => {
+  it("Relacionamento agrupa as quatro ferramentas principais", async () => {
     const open = vi.fn();
     await act(async () => root.render(<ProcessEntry kind="relationship" canView={() => true} canUse={() => true} onOpen={open} />));
     expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(
-      ["E-mail Marketing", "Captação", "Comentários", "Disparos em massa", "Modelos de campanha", "WhatsApp"]);
-    const bulk = [...host.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent?.includes("Disparos em massa"))!;
-    expect(bulk.getAttribute("href")).toBe("/whatsapp?area=bulk");
-    await act(async () => bulk.click());
+      ["WhatsApp", "E-mail Marketing", "Captação", "Comentários"]);
+    const whatsapp = host.querySelector<HTMLAnchorElement>('a[href="/whatsapp"]')!;
+    await act(async () => whatsapp.click());
     expect(open).toHaveBeenCalledWith("whatsapp");
-    expect(window.sessionStorage.getItem("mugo:whatsapp:area")).toBe("bulk");
-    window.sessionStorage.clear();
     await act(async () => root.render(<ProcessEntry kind="relationship" canView={(route) => route === "engagement"} canUse={() => true} onOpen={open} />));
     expect(host.textContent).toContain("Comentários");
     expect(host.textContent).not.toContain("Disparos em massa");  // sem WhatsApp, sem atalho

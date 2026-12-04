@@ -24,3 +24,6 @@
 
 .mugoNoticedToggle{flex-wrap:wrap}
 .mugoNoticedCritical{padding:4px 8px;border-radius:999px;background:#fbe9e7;color:#95241a;font-size:12px;font-weight:700}
+.mugoNoticeState{margin:0;color:var(--text-secondary);font-size:13px}
+.mugoNoticeState button{margin-inline-start:8px}
+.mugoNoticeMore{justify-self:start}

@@ -10,22 +10,40 @@ type Props = {
   /** Início: até 3. Minhas Tarefas: todos. */
   limit?: number;
   showCompany?: boolean;
+  home?: boolean;
 };
 
-/** "A Mugô IA notou": os alertas mais urgentes, cada um com o botão do que fazer. Sem nada relevante, não aparece. */
-export default function MugoNoticed({ onOpen, limit = 3, showCompany = true }: Props) {
+const HOME_NOTICE_LABEL: Record<string, string> = {
+  publicacao_falhou: "Alerta operacional",
+  conta_sem_saldo: "Alerta operacional",
+  integracao_caida: "Alerta operacional",
+  custo_subindo: "Alerta operacional",
+  aprovacao_parada: "Pendência",
+  data_com_rascunho: "Pendência",
+};
+export default function MugoNoticed({ onOpen, limit = 3, showCompany = true, home = false }: Props) {
   const titleId = useId();
   const listId = useId();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(home);
   const [notices, setNotices] = useState<MugoNotice[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [showAll, setShowAll] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ id: string; text: string; error?: boolean } | null>(null);
 
   useEffect(() => {
     let alive = true;
-    listNotices(limit).then((r) => { if (alive) setNotices(r.notices); }).catch(() => { if (alive) setNotices([]); });
+    setLoadError(false);
+    listNotices(home ? 100 : limit).then((r) => {
+      if (!alive) return;
+      setNotices(r.notices);
+      setTotal(r.total);
+      setLoadError(Boolean(r.unavailable));
+    }).catch(() => { if (alive) setLoadError(true); });
     return () => { alive = false; };
-  }, [limit]);
+  }, [home, limit, retry]);
 
   const [completionMessage, setCompletionMessage] = useState("");
 
@@ -36,6 +54,7 @@ export default function MugoNoticed({ onOpen, limit = 3, showCompany = true }: P
         await dismissNotice(n.id, true);
         setCompletionMessage("Aviso marcado como feito.");
       } else await dismissNotice(n.id);
+      setTotal((count) => Math.max(0, count - 1));
       setNotices((list) => (list || []).filter((x) => x.id !== n.id));
     } catch { setFeedback({ id: n.id, text: completed ? "Não foi possível marcar como feito agora." : "Não foi possível dispensar agora.", error: true }); } finally { setBusy(null); }
   }
@@ -55,24 +74,33 @@ export default function MugoNoticed({ onOpen, limit = 3, showCompany = true }: P
     if (a.route) onOpen(n.client_id, a.route);
   }
 
-  if (!notices || !notices.length) return completionMessage ? <p role="status">{completionMessage}</p> : null;
-  const hasCritical = notices.some((notice) => notice.critical);
+  if (!home && !loadError && !notices?.length) return completionMessage ? <p role="status">{completionMessage}</p> : null;
+  const visibleNotices = home && !showAll ? (notices ?? []).slice(0, limit) : (notices ?? []);
+  const hasCritical = visibleNotices.some((notice) => notice.critical);
+  const canShowAll = home && !showAll && (notices?.length ?? 0) > limit;
   return <section className="mugoNoticed" aria-labelledby={titleId}>
     <h2 id={titleId}>
       <button type="button" className="mugoNoticedToggle" aria-expanded={expanded} aria-controls={listId}
         onClick={() => setExpanded((value) => !value)}>
         <Sparkles size={16} aria-hidden="true" />
-        <span>A Mugô IA notou</span>
+        <span>{home ? "Recomendações e alertas" : "A Mugô IA notou"}</span>
         {hasCritical ? <span role="status" className="mugoNoticedCritical">Alerta crítico</span> : null}
-        {!expanded ? <small>{notices.length} {notices.length === 1 ? "aviso" : "avisos"}</small> : null}
+        {!expanded && visibleNotices.length > 0 ? <small>{visibleNotices.length} {visibleNotices.length === 1 ? "aviso" : "avisos"}</small> : null}
         <ChevronDown className="mugoNoticedChevron" size={18} aria-hidden="true" />
       </button>
     </h2>
     {completionMessage ? <p role="status">{completionMessage}</p> : null}
+    {loadError ? <div className="mugoNoticeState" role="status">
+      Não foi possível carregar todos os avisos.
+      <button type="button" className="ds-link" onClick={() => setRetry((value) => value + 1)}>Tentar novamente</button>
+    </div> : null}
+    {home && !loadError && !notices ? <p className="mugoNoticeState" role="status">Carregando avisos…</p> : null}
+    {home && !loadError && notices && total === 0 ? <p className="mugoNoticeState" role="status">Nenhum aviso prioritário no momento.</p> : null}
     <ul id={listId} hidden={!expanded}>
-      {notices.map((n) => <li key={n.id} className="mugoNotice" data-kind={n.kind}>
+      {visibleNotices.map((n) => <li key={n.id} className="mugoNotice" data-kind={n.kind}>
         <span className="mugoNoticeIcon" aria-hidden="true">{n.icon}</span>
         <div className="mugoNoticeBody">
+          {home && HOME_NOTICE_LABEL[n.kind] ? <small className="mugoNoticeCompany">{HOME_NOTICE_LABEL[n.kind]}</small> : null}
           {showCompany ? <small className="mugoNoticeCompany">{n.client_name}</small> : null}
           <p>{n.message}</p>
           <div className="mugoNoticeActions">
@@ -85,5 +113,9 @@ export default function MugoNoticed({ onOpen, limit = 3, showCompany = true }: P
         <button type="button" className="mugoNoticeClose" aria-label="Dispensar" disabled={busy === n.id} onClick={() => void dismiss(n)}><X size={16} /></button>
       </li>)}
     </ul>
+    {expanded && canShowAll ? <button type="button" className="ds-link mugoNoticeMore" onClick={() => setShowAll(true)}>Ver todos os avisos</button> : null}
+    {expanded && home && showAll && visibleNotices.length < total && !loadError ? <p className="mugoNoticeState" role="status">
+      Exibindo {visibleNotices.length} de {total} avisos.
+    </p> : null}
   </section>;
 }

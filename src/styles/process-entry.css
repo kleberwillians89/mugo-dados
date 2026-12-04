@@ -70,3 +70,11 @@
 .processApprovals a{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 14px;border:1px solid var(--mugo-soft-gray,#e7eceb);border-radius:999px;background:#fff;color:var(--mugo-deep-blue,#0c4160);font-weight:600;font-size:14px;text-decoration:none}
 .processApprovals a:hover{border-color:var(--mugo-deep-blue,#0c4160)}
 .processApprovals a:focus-visible{outline:2px solid var(--mugo-deep-blue,#0c4160);outline-offset:2px}
+
+.processHomeSection{display:grid;gap:12px;min-width:0}
+.processHomeSection h2,.processHomeWork h2{margin:0;font:650 18px/1.3 var(--font-display);color:var(--text-primary)}
+.processHomeInformation{display:flex;flex-wrap:wrap;gap:8px 20px}
+.processHomeInformation a{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--mugo-deep-blue);font-size:14px;text-decoration:none}
+.processHomeInformation a:hover{text-decoration:underline;text-underline-offset:3px}
+.processHomeInformation a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+@media(min-width:1180px){.processHomeGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
