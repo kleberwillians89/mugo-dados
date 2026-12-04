@@ -1167,6 +1167,9 @@ async def api_campaigns_muse_analysis(
                 "Valide as afirmações contra as métricas; indique divergências e limitações. "
                 "Não invente metas, orçamento mensal, dados Google ou resultados. "
                 "Use o plano aprovado como referência, sem aumentar o orçamento total. "
+                 "Priorize exclusivamente campanhas com status ACTIVE nas ações operacionais. Campanhas pausadas ou encerradas servem apenas como aprendizado histórico; não recomende reativação. "
+                "Compare resultados apenas entre objetivos equivalentes; CTR de tráfego não é referência de sucesso para reconhecimento. Não infira vendas por cliques nem causalidade por correlação. "
+                "Se não houver plano aprovado ou mensuração confiável, não proponha aumento ou realocação de verba; priorize investigação. "
                 "Em português brasileiro, proponha até quatro ações fundamentadas, sem executar alterações. "
                 "Para cada recomendação estruturada, use campaign_id real, ação, justificativa e risco. Não invente IDs.",
                 prompt=json.dumps({"context": result["context"], "campaigns": campaigns,
@@ -1174,9 +1177,11 @@ async def api_campaigns_muse_analysis(
                 schema_name="media_unified_analysis",
                 schema=obj({"diagnostico": STR, "evidencias": arr(STR), "acoes": arr(STR), "limitacoes": arr(STR), "recommendations": arr(obj({"campaign_id": STR, "action": STR, "reason": STR, "risk": STR}))}),
             )
-            known = {str(row["id"]): row for row in campaigns if row.get("id")}
+            known = {str(row["id"]): row for row in campaigns if row.get("id") and row.get("status") == "ACTIVE"}
             recommendations = []
-            for item in consolidated.get("recommendations", [])[:4]:
+            for item in consolidated.get("recommendations", []):
+                if len(recommendations) >= 4:
+                    break
                 target = known.get(item.get("campaign_id"))
                 if target and all(isinstance(item.get(k), str) and item[k].strip() for k in ("action", "reason", "risk")):
                     recommendations.append({"campaign_id": str(target["id"]), "campaign_name": target.get("name"), "action": item["action"][:500], "reason": item["reason"][:1000], "risk": item["risk"][:500]})
