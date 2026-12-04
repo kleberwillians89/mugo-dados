@@ -85,58 +85,68 @@ async def muse_diagnostic(authorization: str | None = Header(default=None)):
                 models = []
             result["available_models"] = [m["id"] for m in models if isinstance(m, dict) and isinstance(m.get("id"), str) and len(m["id"]) <= 100 and all(c.isalnum() or c in "-_." for c in m["id"])][:100]
             result["model_available"] = model in result["available_models"]
-            url, payload = generation_request(model, "Responda apenas OK")
-            response = await client.post(url, headers=headers, json=payload)
-            result["generation_status"] = response.status_code
-            if response.status_code != 200:
-                try:
-                    error = response.json().get("error", {})
-                    code = error.get("code") if isinstance(error, dict) else None
-                    allowed = {"invalid_api_key", "model_not_found", "not_found", "permission_denied", "unsupported_country_region_territory", "invalid_request_error", "rate_limit_exceeded", "insufficient_quota", "access_denied", "invalid_model", "model_not_available"}
-                    result["provider_error"] = code if isinstance(code, str) and code in allowed else "unrecognized_error"
-                except (ValueError, AttributeError):
-                    result["provider_error"] = "non_json_error"
-            if response.status_code == 200:
-                result["has_content"] = bool(response_text(response.json()))
+            if not result["model_available"]:
+                result["generation_skipped"] = True
+            else:
+                url, payload = generation_request(model, "Responda apenas OK")
+                response = await client.post(url, headers=headers, json=payload)
+                result["generation_status"] = response.status_code
+                if response.status_code != 200:
+                    try:
+                        error = response.json().get("error", {})
+                        code = error.get("code") if isinstance(error, dict) else None
+                        allowed = {"invalid_api_key", "model_not_found", "not_found", "permission_denied", "unsupported_country_region_territory", "invalid_request_error", "rate_limit_exceeded", "insufficient_quota", "access_denied", "invalid_model", "model_not_available"}
+                        result["provider_error"] = code if isinstance(code, str) and code in allowed else "unrecognized_error"
+                    except (ValueError, AttributeError):
+                        result["provider_error"] = "non_json_error"
+                if response.status_code == 200:
+                    result["has_content"] = bool(response_text(response.json()))
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         result["diagnostic_failed"] = True
-    # Compare the same fixed requests with curl; never put the key in argv.
+    # Read-only catalog probe: no second paid generation request.
     import asyncio
     import json
     import shutil
     curl = shutil.which("curl")
     result["curl_available"] = bool(curl)
     if curl:
-        async def probe(url, payload=None):
-            args = [curl, "-q", "--silent", "--show-error", "--noproxy", "*",
-                    "--connect-timeout", "8", "--max-time", "25",
-                    "--proto", "=https", "--header", "@-",
-                    "--write-out", "\\n%{http_code}", url]
-            if payload is not None:
-                args += ["--data-binary", json.dumps(payload)]
+        proc = None
+        try:
             proc = await asyncio.create_subprocess_exec(
-                *args, stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-            try:
-                raw, _ = await asyncio.wait_for(proc.communicate(
-                    f"Authorization: Bearer {key}\\nContent-Type: application/json\\n".encode()), 28)
-            except asyncio.TimeoutError:
-                proc.kill()
-                await proc.communicate()
-                raise
-            body, _, status = raw.rpartition(b"\\n")
-            return int(status), json.loads(body)
-        async def compare():
-            try:
-                status, data = await probe("https://api.meta.ai/v1/models")
-                result["curl_models_status"] = status
+                curl, "-q", "--silent", "--noproxy", "*",
+                "--connect-timeout", "8", "--max-time", "25",
+                "--proto", "=https", "--header", "@-",
+                "--write-out", "\n%{http_code}",
+                "https://api.meta.ai/v1/models",
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL)
+            raw, _ = await asyncio.wait_for(proc.communicate(
+                f"Authorization: Bearer {key}\n".encode()), 28)
+            result["curl_exit_code"] = proc.returncode
+            body, _, status = raw.rpartition(b"\n")
+            if status.isdigit():
+                result["curl_models_status"] = int(status)
+            if proc.returncode != 0:
+                result["curl_failed"] = True
+                result["curl_error_kind"] = {
+                    5: "proxy_dns", 6: "dns", 7: "connect",
+                    28: "timeout", 35: "tls_handshake",
+                    60: "tls_certificate", 77: "ca_certificate",
+                }.get(proc.returncode, "curl_transport")
+            elif result.get("curl_models_status") == 200:
+                data = json.loads(body)
                 models = data.get("data", [])
                 result["curl_catalog_count"] = len(models) if isinstance(models, list) else -1
-                url, payload = generation_request(model, "Responda apenas OK")
-                status, data = await probe(url, payload)
-                result["curl_generation_status"] = status
-                result["curl_has_content"] = status == 200 and bool(response_text(data))
-            except (OSError, asyncio.TimeoutError, ValueError, TypeError, AttributeError, KeyError, IndexError):
-                result["curl_failed"] = True
-        await compare()
+            else:
+                result["curl_error_kind"] = "http_status"
+        except asyncio.TimeoutError:
+            if proc is not None and proc.returncode is None:
+                proc.kill()
+                await proc.communicate()
+            result["curl_failed"] = True
+            result["curl_error_kind"] = "timeout"
+        except (OSError, ValueError, TypeError, AttributeError):
+            result["curl_failed"] = True
+            result["curl_error_kind"] = "process_or_parse"
     return result
