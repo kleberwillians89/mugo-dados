@@ -16,6 +16,10 @@ import asyncio
 import base64
 import json
 import re
+import hashlib
+import os
+from contextvars import ContextVar
+from urllib.parse import urlsplit
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -30,6 +34,8 @@ from . import meta_structure as ms
 TABLE = "studio_ad_drafts"
 ADS_SCOPE = "ads_management"
 MIN_DAILY_BRL = 6.0
+_FRESH_PROPOSAL_READS = ContextVar("fresh_proposal_reads", default=False)
+PROPOSAL_ASSET_LIMIT = 32 * 1024 * 1024
 
 # Objetivo do Mídia On → objetivo do Meta (ODAX) + otimização do conjunto.
 OBJECTIVES: Dict[str, Dict[str, Any]] = {
@@ -296,6 +302,7 @@ def readiness(payload: Dict[str, Any]) -> List[str]:
 
 
 def _view(row: Dict[str, Any]) -> Dict[str, Any]:
+    from .media_proposals import recovery_available
     payload = clean_payload(row.get("payload") or {})
     ids = row.get("meta_ids") or {}
     act = str(ids.get("ad_account_id") or "").removeprefix("act_")
@@ -303,7 +310,8 @@ def _view(row: Dict[str, Any]) -> Dict[str, Any]:
             if act and ids.get("campaign_id") else None)
     return {"id": str(row["id"]), "month": row.get("month"), "source_campaign": row.get("source_campaign"), "status": row.get("status"),
             "payload": payload, "missing": readiness(payload), "meta_ids": ids, "ads_manager_url": link, "error": row.get("error"),
-            "published_at": row.get("published_at"), "updated_at": row.get("updated_at"), "joined": bool(ids.get("joined"))}
+            "published_at": row.get("published_at"), "updated_at": row.get("updated_at"),
+            "proposal_required": row.get("proposal_reviews") is not None, "recovery_available": recovery_available(row), "joined": bool(ids.get("joined"))}
 
 
 async def list_drafts(client_id: str) -> List[Dict[str, Any]]:
@@ -431,9 +439,12 @@ async def save_draft(client_id: str, draft_id: str, data: Dict[str, Any]) -> Dic
     payload = clean_payload(data)
     if payload["ad"]["calendar_item_id"] and not payload["ad"]["image_url"]:
         payload["ad"]["image_url"] = await _calendar_art(client_id, payload["ad"]["calendar_item_id"])
-    rows = await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{draft_id}"},
+    from .media_proposals import draft_filters
+    rows = await sb_update(TABLE, filters=draft_filters(client_id, draft_id, row),
                            patch={"payload": payload, "status": "rascunho", "error": None, "updated_at": _now()})
-    return _view(rows[0] if rows else {**row, "payload": payload})
+    if not rows:
+        raise StudioError("PROPOSAL_CHANGED")
+    return _view(rows[0])
 
 
 async def duplicate_draft(client_id: str, draft_id: str, user_id: str, *, into_campaign: bool = False,
@@ -442,6 +453,8 @@ async def duplicate_draft(client_id: str, draft_id: str, user_id: str, *, into_c
     - padrão: campanha NOVA (verba própria). IDs da Meta, status e erros não passam para a cópia.
     - into_campaign: inicia criativos novos em um conjunto da campanha existente."""
     original = await _draft(client_id, draft_id)
+    if original.get("status") == "publicando" and original.get("proposal_reviews") is not None:
+        raise StudioError("AD_PUBLICATION_IN_PROGRESS")
     new_payload = clean_payload(original.get("payload") or {})
     meta_ids: Dict[str, Any] = {}
     if into_campaign:
@@ -477,6 +490,7 @@ async def duplicate_draft(client_id: str, draft_id: str, user_id: str, *, into_c
         "status": "rascunho",
         "created_by": user_id,
         **({"meta_ids": meta_ids} if meta_ids else {}),
+        **({"proposal_reviews": []} if original.get("proposal_reviews") is not None and not into_campaign else {}),
     })
     if not inserted:
         raise StudioError("AD_SAVE_FAILED")
@@ -853,10 +867,12 @@ async def set_pixel(client_id: str, draft_id: str, pixel_id: str, *, user_name: 
     """Troca o conjunto de dados (pixel) de uma campanha já criada: no conjunto de anúncios (otimização) e no
     rastreamento de cada anúncio. Não liga nada nem muda verba."""
     row = await _draft(client_id, draft_id)
+    if row.get("status") == "publicando" and row.get("proposal_reviews") is not None:
+        raise StudioError("AD_PUBLICATION_IN_PROGRESS")
     ids = dict(row.get("meta_ids") or {})
     payload = clean_payload(row.get("payload") or {})
     cfg = OBJECTIVES[payload["objective"]]
-    if not ids.get("adset_id"):
+    if not ids.get("adset_id") or (row.get("proposal_reviews") is not None and row.get("status") != "publicada"):
         raise StudioError("AD_NOT_READY", "A campanha ainda não foi criada na Meta.")
     if not cfg.get("event"):
         raise StudioError("AD_NOT_READY", "Este objetivo não usa pixel.")
@@ -1056,7 +1072,8 @@ async def delete_draft(client_id: str, draft_id: str) -> None:
     row = await _draft(client_id, draft_id)
     if row.get("status") == "publicando":
         raise StudioError("AD_ALREADY_PUBLISHED")
-    await sb_delete(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{draft_id}"}, returning="minimal")
+    from .media_proposals import draft_filters
+    await sb_delete(TABLE, filters=draft_filters(client_id, draft_id, row), returning="minimal")
 
 
 async def edit_live_name(client_id: str, draft_id: str, name: str) -> Dict[str, Any]:
@@ -1218,6 +1235,8 @@ async def _graph(method: str, path: str, *, token: str, data: Optional[Dict[str,
         minutes = max(1, int(-(-wait // 60)))
         raise MetaAdError("AD_META_RATE_LIMITED", f"A Meta pediu uma pausa nas chamadas desta conta; libera em cerca de {minutes} min.")
     if method.upper() == "GET" and not data:
+        if _FRESH_PROPOSAL_READS.get():
+            return await _graph_request(method, path, token=token, params=params)
         return await gov.shared_get(gov.cache_key("GET", path, token, params),
                                     lambda: _graph_request(method, path, token=token, data=data, params=params))
     body = await _graph_request(method, path, token=token, data=data, params=params)
@@ -1262,7 +1281,7 @@ async def _ad_account(client_id: str) -> Dict[str, str]:
     if scopes and ADS_SCOPE not in scopes:
         raise StudioError("AD_PERMISSION_MISSING")
     token = await ensure_valid_meta_token(client_id, connection_id=connection_id, platform="meta_ads", connection_type="paid", persisted_only=True)
-    return {"token": token, "act": act if act.startswith("act_") else f"act_{act}"}
+    return {"token": token, "act": act if act.startswith("act_") else f"act_{act}", "connection_id": connection_id}
 
 
 async def _context(client_id: str) -> Dict[str, Any]:
@@ -1278,6 +1297,19 @@ async def _context(client_id: str) -> Dict[str, Any]:
     if not page_id:
         raise StudioError("AD_PAGE_MISSING")
     return {**account, "page_id": page_id, "ig_id": ig_id}
+
+
+async def proposal_account_currency(context: Dict[str, Any]) -> str | None:
+    """Read the actual billing currency; the existing proposal editor prices in BRL."""
+    fresh = _FRESH_PROPOSAL_READS.set(True)
+    try:
+        account = await _graph("GET", f"/{context['act']}", token=context["token"],
+                               params={"fields": "currency"})
+        return str(account.get("currency") or "").strip().upper() or None
+    except (StudioError, httpx.RequestError):
+        return None
+    finally:
+        _FRESH_PROPOSAL_READS.reset(fresh)
 
 
 async def publication_preflight(client_id: str, objective: str = "leads", needs_pixel: Optional[bool] = None) -> Dict[str, Any]:
@@ -1383,14 +1415,16 @@ def targeting_for(payload: Dict[str, Any], interests: List[Dict[str, str]], regi
     return targeting
 
 
-async def _image_hash(act: str, url: str, token: str) -> str:
-    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
-        response = await client.get(url)
-    if response.status_code >= 400 or not response.content:
-        raise StudioError("AD_IMAGE_UNREACHABLE")
-    if not str(response.headers.get("content-type", "")).startswith("image/"):
-        raise StudioError("AD_IMAGE_UNREACHABLE")
-    body = await _graph("POST", f"/{act}/adimages", token=token, data={"bytes": base64.b64encode(response.content).decode()})
+async def _image_hash(act: str, url: str, token: str, *, verified: bytes | None = None) -> str:
+    if verified is None:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+            response = await client.get(url)
+        if response.status_code >= 400 or not response.content:
+            raise StudioError("AD_IMAGE_UNREACHABLE")
+        if not str(response.headers.get("content-type", "")).startswith("image/"):
+            raise StudioError("AD_IMAGE_UNREACHABLE")
+        verified = response.content
+    body = await _graph("POST", f"/{act}/adimages", token=token, data={"bytes": base64.b64encode(verified).decode()})
     images = body.get("images") or {}
     first = next(iter(images.values()), {}) if isinstance(images, dict) else {}
     if not first.get("hash"):
@@ -1443,6 +1477,26 @@ async def _upload_video(act: str, unit: Dict[str, Any], token: str, name: str) -
     video_id = str((made or {}).get("id") or "")
     if not video_id:
         raise MetaAdError("AD_META_REJECTED", "a Meta não devolveu o ID do vídeo.")
+    return video_id
+
+
+async def _upload_verified_video(act: str, token: str, name: str, verified: tuple[bytes, str]) -> str:
+    """Upload the verified bytes once, with no URL fallback or retry."""
+    from . import meta_call_governor as gov
+    path = f"/{act}/advideos"
+    if gov.blocked_for(path) > 0:
+        raise StudioError("AD_META_RATE_LIMITED")
+    content, mime = verified
+    async with httpx.AsyncClient(timeout=600) as client:
+        response = await client.post(f"{META_GRAPH_BASE_URL}{path}", params={"access_token": token},
+            data={"name": name}, files={"source": ("video.mov" if mime == "video/quicktime" else "video.mp4", content, mime)})
+    gov.observe(path, response.headers)
+    gov.invalidate()
+    if response.status_code >= 400:
+        raise StudioError("AD_PUBLICATION_UNCERTAIN")
+    video_id = str(response.json().get("id") or "")
+    if not video_id:
+        raise StudioError("AD_PUBLICATION_UNCERTAIN")
     return video_id
 
 
@@ -1812,9 +1866,124 @@ def _ts(day: str, end: bool = False) -> str:
     return f"{day}T{'23:59:00' if end else '08:00:00'}-0300"
 
 
-async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
+async def _proposal_assets(payload: dict, client_id: str, retain: dict | None = None) -> dict:
+    """Only owned first-party public media; never fetch arbitrary URLs or follow redirects."""
+    base = urlsplit(os.getenv("SUPABASE_URL") or "")
+    bucket = (os.getenv("IG_MEDIA_BUCKET") or "ig-media").strip()
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", client_id)[:80]
+    if not safe or safe != client_id or base.scheme != "https" or not base.hostname:
+        raise StudioError("PROPOSAL_ASSET_UNVERIFIED")
+    urls = {}
+    for unit in ad_units(payload["ad"]):
+        if unit["format"] == "carousel":
+            urls.update({card["image_url"]: "image" for card in unit["cards"]})
+        elif unit["media_type"] == "video":
+            if not unit.get("image_url"):
+                raise StudioError("PROPOSAL_ASSET_UNVERIFIED")
+            urls[unit["video_url"]] = "video"
+            urls[unit["image_url"]] = "image"
+        else:
+            urls[unit["image_url"]] = "image"
+    total = 0
+    result = {}
+    async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=False) as http:
+        for url, kind in urls.items():
+            parsed = urlsplit(url)
+            prefix = f"/storage/v1/object/public/{bucket}/"
+            path = parsed.path
+            if (parsed.scheme != "https" or parsed.netloc != base.netloc or parsed.username
+                    or parsed.query or parsed.fragment or not path.startswith(prefix)
+                    or not re.fullmatch(r"[A-Za-z0-9_./-]+", path)
+                    or any(part in (".", "..", "") for part in path.split("/")[1:])):
+                raise StudioError("PROPOSAL_ASSET_UNVERIFIED")
+            parts = path[len(prefix):].split("/")
+            if len(parts) < 3 or parts[0] not in ("studio-art", "studio-library") or parts[1] != safe:
+                raise StudioError("PROPOSAL_ASSET_UNVERIFIED")
+            try:
+                async with http.stream("GET", url) as response:
+                    mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
+                    allowed = ("image/jpeg", "image/png", "image/webp") if kind == "image" else ("video/mp4", "video/quicktime")
+                    if response.status_code != 200 or mime not in allowed:
+                        raise StudioError("PROPOSAL_ASSET_UNVERIFIED")
+                    content = bytearray()
+                    async for chunk in response.aiter_bytes(chunk_size=65536):
+                        total += len(chunk)
+                        if total > PROPOSAL_ASSET_LIMIT:
+                            raise StudioError("PROPOSAL_ASSET_UNVERIFIED")
+                        content.extend(chunk)
+                if not content:
+                    raise StudioError("PROPOSAL_ASSET_UNVERIFIED")
+            except httpx.RequestError as exc:
+                raise StudioError("PROPOSAL_ASSET_UNVERIFIED") from exc
+            result[url] = {"sha256": hashlib.sha256(content).hexdigest(), "bytes": len(content), "type": mime}
+            if retain is not None:
+                retain[url] = (bytes(content), mime)
+    return result
+
+
+async def proposal_reference_snapshot(payload: dict, ctx: dict, *, client_id: str, retain: dict | None = None) -> dict:
+    token = _FRESH_PROPOSAL_READS.set(True)
+    try:
+        result = await _proposal_reference_snapshot(payload, ctx)
+        result["assets"] = await _proposal_assets(payload, client_id, retain)
+        return result
+    finally:
+        _FRESH_PROPOSAL_READS.reset(token)
+
+
+async def _proposal_reference_snapshot(payload: dict, ctx: dict) -> dict:
+    """Resolve targeting and pixel before approval and again before any provider write."""
+    aud, config = payload["audience"], payload["meta"]
+    # Automatic audience creation / existing post contents are not frozen by this flow.
+    # Legacy manual publication stays available for these cases.
+    if (OBJECTIVES.get(payload["objective"], {}).get("audience") or config.get("conversion_location") == "INSTAGRAM_PROFILE" or config.get("use_existing_post")
+            or any(unit.get("instagram_post_id") for unit in ad_units(payload["ad"]))):
+        raise StudioError("PROPOSAL_CHANGED")
+    if len({unit_key(unit) for unit in ad_units(payload["ad"])}) != len(ad_units(payload["ad"])):
+        raise StudioError("PROPOSAL_CHANGED")
+    token, act = ctx["token"], ctx["act"]
+    if aud.get("saved_audience"):
+        saved_id = aud["saved_audience"]["id"]
+        remote = await _graph("GET", f"/{saved_id}", token=token, params={"fields": "id,account_id,targeting"})
+        if (str(remote.get("id") or "") != saved_id
+                or str(remote.get("account_id") or "").removeprefix("act_") != act.removeprefix("act_")
+                or not isinstance(remote.get("targeting"), dict) or not remote["targeting"]):
+            raise StudioError("PROPOSAL_CHANGED")
+        targeting = dict(remote["targeting"])
+    else:
+        refs = aud["interest_refs"]
+        known = {ref["name"].lower() for ref in refs}
+        typed = [name for name in aud["interests"] if name.lower() not in known]
+        interests = await _interest_ids(typed, token)
+        regions = await _region_keys(aud["regions"], token)
+        if len(interests) != len(typed) or len(regions) != len(aud["regions"]):
+            raise StudioError("PROPOSAL_CHANGED")
+        targeting = targeting_for(payload, refs + interests, regions)
+    targeting = apply_account_audiences(targeting, aud)
+    # Membership changes dynamically. Bind the audience ID and definition, not individual people.
+    custom = []
+    for key in ("custom_audiences", "excluded_custom_audiences"):
+        for item in targeting.get(key) or []:
+            aid = str(item.get("id") or "")
+            if not aid:
+                raise StudioError("PROPOSAL_CHANGED")
+            remote = await _graph("GET", f"/{aid}", token=token, params={"fields": "id,account_id,subtype,rule"})
+            if (str(remote.get("id") or "") != aid or
+                    str(remote.get("account_id") or "").removeprefix("act_") != act.removeprefix("act_")):
+                raise StudioError("PROPOSAL_CHANGED")
+            custom.append({"id": aid, "subtype": remote.get("subtype"), "rule": remote.get("rule")})
+    pixel = await _chosen_pixel(act, token, payload.get("pixel_id")) if ms.needs_event(config["performance_goal"], config["conversion_location"]) else ""
+    return {"targeting": targeting, "pixel_id": pixel, "audience_definitions": custom}
+
+
+async def publish(client_id: str, draft_id: str, *, proposal_version: str | None = None, authorize=None) -> Dict[str, Any]:
     """Cria campanha, conjunto, criativo e anúncio PAUSADOS. Retoma de onde parou se um passo falhou antes."""
+    from .media_proposals import completed, draft_filters, execution_claim, persist_receipt, verify
     row = await _draft(client_id, draft_id)
+    if completed(row, proposal_version):
+        return _view(row)
+    if row.get("status") == "publicando":
+        raise StudioError("AD_PUBLICATION_IN_PROGRESS")
     if row.get("status") == "publicada":
         raise StudioError("AD_ALREADY_PUBLISHED")
     payload = clean_payload(row.get("payload") or {})
@@ -1822,20 +1991,40 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
     if missing:
         raise StudioError("AD_NOT_READY", "Falta: " + "; ".join(missing))
     ctx = await _context(client_id)
+    proposal_account = {key: ctx.get(key) for key in ("act", "page_id", "ig_id", "connection_id")}
+    references = None
+    verified_assets = {}
+    if proposal_version:
+        proposal_account["currency"] = await proposal_account_currency(ctx)
+        references = await proposal_reference_snapshot(payload, ctx, client_id=client_id, retain=verified_assets)
+    verify(row, payload, proposal_account, "meta", proposal_version, references)
     ids: Dict[str, Any] = dict(row.get("meta_ids") or {})
-    if ids.get("joined") and ids.get("ad_account_id") and ids["ad_account_id"] != ctx["act"]:
+    if (proposal_version or ids.get("joined")) and ids.get("ad_account_id") and ids["ad_account_id"] != ctx["act"]:
         raise StudioError("AD_ACCOUNT_CHANGED", "A conta de anúncios mudou desde a campanha original. Use Duplicar campanha.")
+    if proposal_version and ids.get("campaign_id"):
+        raise StudioError("PROPOSAL_NOT_READY")
+    if proposal_version:
+        ids = {}  # never reuse preview video IDs or prior external writes
     ids["ad_account_id"] = ctx["act"]
     meta = payload["meta"]
     # Retenção/remarketing (rascunhos antigos): públicos do pixel criados automaticamente.
     auto_audience = OBJECTIVES.get(payload["objective"], {}).get("audience")
     needs_pixel = ms.needs_event(meta["performance_goal"], meta["conversion_location"])
     filters = {"client_id": f"eq.{client_id}", "id": f"eq.{draft_id}"}
-    await sb_update(TABLE, filters=filters, patch={"status": "publicando", "error": None, "updated_at": _now()})
+    if proposal_version and authorize is not None:
+        await authorize(row, proposal_version)
+    execution = execution_claim(proposal_version)
+    claimed = await sb_update(TABLE, filters=draft_filters(client_id, draft_id, row),
+                              patch={"status": "publicando", "error": None, "updated_at": _now(),
+                                     **({"proposal_execution": execution} if proposal_version else {})})
+    if not claimed:
+        raise StudioError("AD_PUBLICATION_IN_PROGRESS")
     async def checkpoint() -> None:
         # Persist provider IDs after EACH successful create to resume safely on failure.
         # This avoids creating a second campaign when a later adset/creative request is rejected.
-        await sb_update(TABLE, filters=filters, patch={"meta_ids": ids, "updated_at": _now()})
+        rows = await sb_update(TABLE, filters=filters, patch={"meta_ids": ids, "updated_at": _now()})
+        if proposal_version and not rows:
+            raise StudioError("AD_PUBLICATION_UNCERTAIN")
 
     level = "campaign"
     try:
@@ -1847,7 +2036,9 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
         level = "adset"
         if not ids.get("adset_id"):
             saved = payload["audience"].get("saved_audience")
-            if saved:
+            if references is not None:
+                targeting = dict(references["targeting"])
+            elif saved:
                 # Público salvo da conta: usa a segmentação dele (idade, locais, interesses) no lugar da escrita.
                 targeting = await saved_targeting(saved["id"], token)
             else:
@@ -1857,7 +2048,7 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
                 interests = refs + await _interest_ids(typed, token)
                 regions = await _region_keys(payload["audience"]["regions"], token)
                 targeting = targeting_for(payload, interests, regions)
-            pixel = await _chosen_pixel(act, token, payload.get("pixel_id")) if needs_pixel or auto_audience else ""
+            pixel = references["pixel_id"] if references is not None else (await _chosen_pixel(act, token, payload.get("pixel_id")) if needs_pixel or auto_audience else "")
             if pixel:
                 ids["pixel_id"] = pixel
             if auto_audience:
@@ -1871,7 +2062,8 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
                 if exclude:
                     ids["audiences"][exclude] = await ensure_audience(act, token, exclude, pixel)
                     targeting["excluded_custom_audiences"] = [{"id": ids["audiences"][exclude]}]
-            targeting = apply_account_audiences(targeting, payload["audience"])
+            if references is None:
+                targeting = apply_account_audiences(targeting, payload["audience"])
             placements = payload["placements"]
             if placements["mode"] == "manual":
                 targeting["publisher_platforms"] = placements["platforms"]
@@ -1950,6 +2142,13 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
                 data["description"] = ad["description"]
             return {"link_data": data}
 
+        async def image_for(url: str) -> str:
+            if proposal_version:
+                if url not in verified_assets:
+                    raise StudioError("PROPOSAL_ASSET_UNVERIFIED")
+                return await _image_hash(act, url, token, verified=verified_assets[url][0])
+            return await _image_hash(act, url, token)
+
         async def body_for(unit: Dict[str, Any], index: int) -> Dict[str, Any]:
             if index == 0 and meta.get("use_existing_post") and ad.get("instagram_post_id"):
                 # "Usar publicação existente": o anúncio é o próprio post do Instagram (curtidas e comentários ficam juntos).
@@ -1966,7 +2165,7 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
                 children = []
                 for card in unit["cards"]:
                     card_link = link if fixed_target else (card["link"] or link)
-                    child: Dict[str, Any] = {"link": card_link, "image_hash": await _image_hash(act, card["image_url"], token),
+                    child: Dict[str, Any] = {"link": card_link, "image_hash": await image_for(card["image_url"]),
                                              "call_to_action": cta(card_link)}
                     if card["headline"] or ad["headline"]:
                         child["name"] = card["headline"] or ad["headline"]
@@ -1982,7 +2181,12 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
                 # Vídeo já enviado na prévia oficial: reaproveita, sem enviar de novo.
                 video_id = videos.get(str(index)) or (ids.get("preview_videos") or {}).get(unit_key(unit))
                 if not video_id:
-                    video_id = await _upload_video(act, unit, token, f"{payload['name']} · vídeo {index + 1}")
+                    if proposal_version:
+                        if unit["video_url"] not in verified_assets:
+                            raise StudioError("PROPOSAL_ASSET_UNVERIFIED")
+                        video_id = await _upload_verified_video(act, token, f"{payload['name']} · vídeo {index + 1}", verified_assets[unit["video_url"]])
+                    else:
+                        video_id = await _upload_video(act, unit, token, f"{payload['name']} · vídeo {index + 1}")
                     videos[str(index)] = video_id
                     ids["video_ids"] = videos
                     if index == 0:
@@ -1993,15 +2197,17 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
                 if unit.get("image_url"):
                     # A Meta exige capa no anúncio de vídeo.
                     try:
-                        video["image_hash"] = await _image_hash(act, unit["image_url"], token)
+                        video["image_hash"] = await image_for(unit["image_url"])
                     except StudioError:
+                        if proposal_version:
+                            raise
                         video["image_url"] = unit["image_url"]
                 else:
                     cover = await _video_thumbnail(video_id, token)
                     if cover:
                         video["image_url"] = cover
                 return {"video_data": video}
-            return link_data_for(await _image_hash(act, unit["image_url"], token), headline, target)
+            return link_data_for(await image_for(unit["image_url"]), headline, target)
 
         # Todos os anúncios do conjunto (1 ou vários; cada um imagem, vídeo ou carrossel). Retoma de onde parou:
         # o que já foi criado na Meta é reconhecido pela arte, então tirar um anúncio que falhou e mandar de novo funciona.
@@ -2042,12 +2248,37 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
             # Mostra em que nível do Gerenciador a Meta recusou (Campanha, Conjunto ou Anúncio).
             message = f"{ms.ERROR_LEVEL_HINTS[level]}: {message}"
             ids["error_level"] = level
-        await sb_update(TABLE, filters=filters, patch={"status": "erro", "meta_ids": ids, "error": str(message)[:600], "updated_at": _now()})
+        await sb_update(TABLE, filters=filters, patch={
+            "status": "publicando" if proposal_version else "erro",
+            "meta_ids": ids, "error": str(message)[:600], "updated_at": _now(),
+        })
         if exc.code == "AD_META_REJECTED":
             raise MetaAdError(exc.code, message) from None
         raise
+    except Exception as exc:
+        if not proposal_version:
+            raise
+        await sb_update(TABLE, filters=filters, patch={
+            "meta_ids": ids, "error": "Resultado incerto no Meta. Confira a conta antes de repetir.",
+            "updated_at": _now(),
+        })
+        raise StudioError("AD_PUBLICATION_UNCERTAIN") from exc
     ids.pop("error_level", None)
-    rows = await sb_update(TABLE, filters=filters, patch={"status": "publicada", "meta_ids": ids, "error": None,
-                                                          "published_at": _now(), "updated_at": _now()})
+    final_patch = {"status": "publicada", "meta_ids": ids, "error": None,
+                                                          "published_at": _now(), "updated_at": _now()}
+    if proposal_version:
+        from .media_proposals import confirm_publication
+        try:
+            receipt_row = await persist_receipt(sb_update, row, execution, ids)
+            rows = await sb_update(TABLE, filters={**draft_filters(client_id, draft_id, receipt_row),
+                "proposal_execution->>token": f"eq.{execution['token']}",
+                "proposal_execution->>state": "eq.confirmed"}, patch=final_patch)
+            confirmed = confirm_publication(rows, row, ids)
+        except Exception as exc:
+            # The provider may have created resources. Never report success or retry automatically.
+            raise StudioError("AD_PUBLICATION_UNCERTAIN") from exc
+        print(f"[meta_ads_publish] client_id={client_id} draft={draft_id} status=published campaign={ids.get('campaign_id')}")
+        return _view(confirmed)
+    rows = await sb_update(TABLE, filters=filters, patch=final_patch)
     print(f"[meta_ads_publish] client_id={client_id} draft={draft_id} status=published campaign={ids.get('campaign_id')}")
     return _view(rows[0] if rows else {**row, "status": "publicada", "meta_ids": ids})
