@@ -22,7 +22,7 @@ export default function MuseCampaignAnalysis({ clientId }: { clientId: string })
   const [error, setError] = useState("");
   const [result, setResult] = useState<Awaited<ReturnType<typeof analyzeMetaMuse>> | null>(null);
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => { setResult(null); setError(""); setBusy(false); return () => { request.current?.abort(); request.current = null; }; }, [clientId]);
   async function run() {
     if (request.current) return;
     const controller = new AbortController();
@@ -34,8 +34,7 @@ export default function MuseCampaignAnalysis({ clientId }: { clientId: string })
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Não foi possível analisar.");
     } finally {
-      request.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (request.current === controller) { request.current = null; setBusy(false); }
     }
   }
   return <section className="ds-section muse-panel">
@@ -51,7 +50,7 @@ export default function MuseCampaignAnalysis({ clientId }: { clientId: string })
       <label><Clock size={16}/> Período <select value={days} disabled={busy} onChange={e => { setDays(Number(e.target.value)); setResult(null); setError(""); }}>
         <option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option>
       </select></label>
-      <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {busy ? "Analisando…" : result ? "Atualizar análise" : "Analisar com Muse"}</button>
+      <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {busy ? "Analisando…" : result ? "Atualizar análise" : "Analisar campanhas com IA"}</button>
     </div>
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     {busy ? <p role="status" className="muse-empty">Consultando métricas, diagnóstico Muse e consolidação Mugô IA…</p> : null}
