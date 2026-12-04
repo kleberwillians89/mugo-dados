@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { ChevronDown, Sparkles, X } from "lucide-react";
 import { dismissNotice, listNotices, remindClient, type MugoNotice, type NoticeAction } from "../../app/notices";
+import MciPilotPreview from "./MciPilotPreview";
 import type { AppRoute } from "../../app/routes";
 import "../../styles/mugo-noticed.css";
 
@@ -11,6 +12,8 @@ type Props = {
   limit?: number;
   showCompany?: boolean;
   home?: boolean;
+  pilotClientId?: string;
+  pilotUserId?: string;
 };
 
 const HOME_NOTICE_LABEL: Record<string, string> = {
@@ -21,7 +24,7 @@ const HOME_NOTICE_LABEL: Record<string, string> = {
   aprovacao_parada: "Pendência",
   data_com_rascunho: "Pendência",
 };
-export default function MugoNoticed({ onOpen, limit = 3, showCompany = true, home = false }: Props) {
+export default function MugoNoticed({ onOpen, limit = 3, showCompany = true, home = false, pilotClientId, pilotUserId }: Props) {
   const titleId = useId();
   const listId = useId();
   const [expanded, setExpanded] = useState(home);
@@ -90,6 +93,7 @@ export default function MugoNoticed({ onOpen, limit = 3, showCompany = true, hom
       </button>
     </h2>
     {completionMessage ? <p role="status">{completionMessage}</p> : null}
+    {home && expanded && pilotClientId && pilotUserId ? <MciPilotPreview key={pilotUserId + ":" + pilotClientId} clientId={pilotClientId} userId={pilotUserId} onOpen={onOpen} /> : null}
     {loadError ? <div className="mugoNoticeState" role="status">
       Não foi possível carregar todos os avisos.
       <button type="button" className="ds-link" onClick={() => setRetry((value) => value + 1)}>Tentar novamente</button>
