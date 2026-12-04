@@ -2328,6 +2328,6 @@ export async function getCustomerValue(margin?: number | null, options?: Request
   return http<CustomerValueResponse>(`/api/customers/value/overview${query}`, { signal: options?.signal, timeoutMs: 90_000 });
 }
 
-export function analyzeMetaMuse(clientId: string, days: number, signal?: AbortSignal): Promise<{ analysis: string; date_range: { since: string; until: string }; campaigns: unknown[]; read_only: boolean; providers?: string[]; partial?: boolean }> {
+export function analyzeMetaMuse(clientId: string, days: number, signal?: AbortSignal): Promise<{ analysis: string; date_range: { since: string; until: string }; campaigns: unknown[]; read_only: boolean; providers?: string[]; partial?: boolean; recommendations?: { campaign_id: string; campaign_name: string | null; action: string; reason: string; risk: string }[] }> {
   return http("/api/campaigns/muse-analysis?" + new URLSearchParams({ client_id: clientId, days: String(days), unified: "true" }), { method: "POST", signal, timeoutMs: 125_000 });
 }

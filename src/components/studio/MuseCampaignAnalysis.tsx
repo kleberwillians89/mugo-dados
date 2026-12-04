@@ -78,6 +78,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
       <div className="muse-result-header"><FileText size={20}/><div><strong>Relatório de inteligência</strong><p className="ds-caption">{result.date_range?.since} a {result.date_range?.until} · {result.campaigns.length} {result.campaigns.length === 1 ? "campanha" : "campanhas"}</p></div></div>
       <p className="ds-caption">{result.providers?.join(" + ") || "Muse"}{result.partial ? " · Consolidação indisponível; exibindo diagnóstico especialista." : ""}</p>
       <AnalysisText value={result.analysis}/>
+      {result.recommendations?.length ? <div className="muse-report"><h3>Recomendações por campanha</h3>{result.recommendations.map((item,i) => <div className="muse-report-block" key={`${item.campaign_id}-${i}`}><strong>{item.campaign_name || item.campaign_id}</strong><p>{item.action}</p><p><strong>Justificativa:</strong> {item.reason}</p><p><strong>Risco:</strong> {item.risk}</p><small>Revisão manual necessária. Nenhuma alteração executada.</small></div>)}</div> : null}
       {onManage ? <button type="button" className="ds-button is-primary" onClick={onManage}>Revisar campanhas no Meta Ads</button> : null}
       <p className="ds-caption muse-note">Análise gerada por IA. Revise as recomendações antes de alterar campanhas.</p>
     </div> : !busy && !error ? <div className="muse-empty">Selecione o período e gere uma análise das suas campanhas Meta.</div> : null}
