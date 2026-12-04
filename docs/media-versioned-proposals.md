@@ -59,3 +59,57 @@ apenas a coluna anulável `proposal_reviews` à tabela privada existente. Aplica
 antes de habilitar o fluxo. Coordenar a publicação do código. Em caso de rollback
 para um backend anterior, pausar o fluxo de publicação dos rascunhos inscritos
 até restabelecer a proteção da versão. A etapa não aplica a migration em produção.
+
+
+## Revisão complementar — moeda, persistência e recuperação
+
+- Os editores existentes são denominados em reais. No fluxo versionado, a
+  moeda da conta selecionada é lida do próprio provedor antes da aprovação e
+  novamente antes da criação. Moeda desconhecida ou diferente de BRL bloqueia
+  a aprovação/publicação; não há conversão implícita. A moeda integra o
+  snapshot aprovado. O fluxo manual legado não é modificado por esta regra.
+- O total para orçamento diário é uma projeção aritmética do período e não um
+  teto garantido pelo provedor. Sem data final, não apresentar total.
+- Para uma publicação versionada, o retorno de sucesso exige o registro final
+  persistido com o mesmo tenant, rascunho, estado e IDs externos. Falha ou
+  retorno vazio/inconsistente da persistência final é resultado incerto.
+  Não se deve reenviar a operação automaticamente.
+
+### Conferência operacional de estado incerto
+
+1. Não editar, duplicar para nova publicação, remover ou desbloquear o
+   rascunho. Não ativar campanhas. Registrar tenant, plataforma, conta,
+   rascunho, versão aprovada, horário, erro e IDs intermediários já persistidos.
+2. Confirmar que a operação original terminou (incluindo timeouts e workers).
+   Um operador autorizado deve consultar em leitura a conta exata no provedor.
+   No Google, o nome de campanha inclui o sufixo do rascunho; no Meta, usar os
+   IDs intermediários, quando disponíveis. Nome, por si só, não prova identidade.
+3. Conferir campanha, grupos/conjuntos, anúncios, estado pausado, conta,
+   datas, orçamento e criativos com o snapshot aprovado. Se houver duplicidade,
+   dados divergentes, ativos ausentes, resultado parcial ou identidade incerta,
+   manter o bloqueio. Não criar novos objetos automaticamente.
+4. Somente após comprovação de todos os objetos correspondentes, registrar
+   evidências e solicitar reconciliação local autorizada e auditada, usando
+   os IDs confirmados, sem operação externa de criação ou ativação. A ausência
+   de resultado na consulta não é prova de que nada foi criado.
+5. Esta etapa não inclui endpoint de desbloqueio/reconciliação automática:
+   nenhum operador deve editar diretamente o banco para liberar retry.
+   Uma ação de reconciliação verificada e auditada continua sendo requisito
+   de homologação operacional. Não habilitar o fluxo em produção sem ela.
+
+### Sequência e rollback
+
+A revisão da main 404fa21 possui a migration 000194 como última da cadeia
+e não possui 000195. Revalidar a sequência e eventuais PRs concorrentes
+imediatamente antes de aplicar. Em ambiente isolado, testar a migration,
+o schema do PostgREST, rascunhos legados e novos rascunhos. Depois homologar
+autorização efetiva de mídia, fontes e conta com perfis restritos.
+
+Antes da implantação, garantir capacidade operacional de bloquear os endpoints
+de publicação Meta e Google em todos os backends/replicas. Aplicar a migration
+aditiva antes do código que inscreve rascunhos; verificar a coluna e atualizar
+o schema; implantar backend compatível antes do frontend. Em rollback para
+backend que desconheça proposal_reviews, bloquear as rotas de publicação
+antes do rollback e mantê-las bloqueadas até restaurar uma versão protegida.
+Não remover a coluna nem descartar histórico de aprovação. O procedimento de
+bloqueio operacional não foi executado nem comprovado neste ambiente.

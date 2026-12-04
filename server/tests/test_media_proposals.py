@@ -14,7 +14,7 @@ from services.studio_calendar import StudioError
 
 ROW = {"id": "11111111-1111-4111-8111-111111111111", "client_id": "tenant-a",
        "updated_at": "2026-12-01T10:00:00+00:00", "status": "rascunho", "proposal_reviews": []}
-ACCOUNT = {"act": "act_42", "page_id": "page", "ig_id": "ig", "connection_id": "connection"}
+ACCOUNT = {"act": "act_42", "page_id": "page", "ig_id": "ig", "connection_id": "connection", "currency": "BRL"}
 SCOPE = {"sources": [{"source": "paid_media", "commercial": {"state": "available"},
                       "permissions": {"view": True}}]}
 CAMPAIGN = {"name": "Teste", "daily_budget": 50, "start_date": "2099-01-01", "end_date": "2099-01-07",
@@ -98,6 +98,7 @@ class MediaProposalTests(unittest.IsolatedAsyncioTestCase):
 
         with (patch.object(meta, "_draft", AsyncMock(side_effect=lambda *_: dict(current))),
               patch.object(meta, "_context", AsyncMock(return_value={**ACCOUNT, "token": "fixture"})),
+              patch.object(meta, "proposal_account_currency", AsyncMock(return_value="BRL")),
               patch.object(meta, "sb_update", AsyncMock(side_effect=update)),
               patch.object(meta, "_graph", AsyncMock(side_effect=httpx.ReadTimeout("timeout"))) as graph):
             with self.assertRaisesRegex(StudioError, "AD_PUBLICATION_UNCERTAIN"):
@@ -109,7 +110,7 @@ class MediaProposalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_completed_version_replay_does_not_contact_provider(self):
         row, version = await approved({**ROW, "payload": META_PAYLOAD}, meta.clean_payload(META_PAYLOAD))
-        with (patch.object(meta, "_draft", AsyncMock(return_value={**row, "status": "publicada"})),
+        with (patch.object(meta, "_draft", AsyncMock(return_value={**row, "status": "publicada", "meta_ids": {"campaign_id": "confirmed"}})),
               patch.object(meta, "_context", AsyncMock()) as account):
             result = await meta.publish("tenant-a", ROW["id"], proposal_version=version)
         self.assertEqual(result["status"], "publicada")
@@ -130,6 +131,7 @@ class MediaProposalTests(unittest.IsolatedAsyncioTestCase):
 
         with (patch.object(meta, "_draft", AsyncMock(return_value=row)),
               patch.object(meta, "_context", AsyncMock(return_value={**ACCOUNT, "token": "fixture"})),
+              patch.object(meta, "proposal_account_currency", AsyncMock(return_value="BRL")),
               patch.object(meta, "sb_update", AsyncMock(side_effect=update)),
               patch.object(meta, "_graph", AsyncMock(side_effect=httpx.ReadTimeout("timeout"))) as graph):
             outcomes = await asyncio.gather(*(meta.publish("tenant-a", ROW["id"], proposal_version=version)
@@ -137,3 +139,27 @@ class MediaProposalTests(unittest.IsolatedAsyncioTestCase):
         self.assertCountEqual([outcome.code for outcome in outcomes],
                               ["AD_PUBLICATION_UNCERTAIN", "AD_PUBLICATION_IN_PROGRESS"])
         graph.assert_awaited_once()
+
+    async def test_versioned_currency_must_be_verified_and_stay_brl(self):
+        for currency in (None, "USD"):
+            account = {**ACCOUNT, "currency": currency}
+            candidate = service.review(ROW, CAMPAIGN, account, "meta", service.ProposalContext(), SCOPE)
+            self.assertFalse(candidate["can_approve"])
+        row, version = await approved(ROW, CAMPAIGN)
+        with self.assertRaisesRegex(StudioError, "PROPOSAL_CURRENCY_UNSUPPORTED"):
+            service.verify(row, CAMPAIGN, {**ACCOUNT, "currency": "USD"}, "meta", version)
+
+    async def test_final_success_requires_matching_persisted_ids(self):
+        ids = {"campaign_id": "123", "adset_id": "456"}
+        published = {**ROW, "status": "publicada", "meta_ids": ids}
+        self.assertEqual(service.confirm_publication([published], ROW, ids), published)
+        for rows in ([], [ROW], [{**published, "client_id": "other"}],
+                     [{**published, "meta_ids": {"campaign_id": "999"}}]):
+            with self.subTest(rows=rows):
+                with self.assertRaisesRegex(StudioError, "AD_PUBLICATION_UNCERTAIN"):
+                    service.confirm_publication(rows, ROW, ids)
+
+    async def test_replay_without_persisted_campaign_id_is_uncertain(self):
+        row, version = await approved(ROW, CAMPAIGN)
+        with self.assertRaisesRegex(StudioError, "AD_PUBLICATION_UNCERTAIN"):
+            service.completed({**row, "status": "publicada"}, version)

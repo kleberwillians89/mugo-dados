@@ -20,7 +20,13 @@ vi.mock("../components/goals/MediaGoals", () => ({ default: () => null }));
 vi.mock("../components/studio/GoogleAdsPanel", () => ({ default: () => <section aria-label="Editor Google" /> }));
 vi.mock("../components/studio/MediaNow", () => ({ default: () => <section>Sua mídia agora</section> }));
 vi.mock("../components/studio/MediaLiveCampaigns", () => ({ default: () => null }));
-const openPlanning = async () => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent === "Planejamento") as HTMLButtonElement | undefined; if (b) await act(async () => { b.click(); }); };
+const planningTab = (scope: ParentNode = document) =>
+  [...scope.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((button) => button.querySelector("strong")?.textContent === "Planejamento");
+const openPlanning = async () => {
+  const b = planningTab();
+  expect(b).toBeDefined();
+  await act(async () => { b!.click(); });
+};
 
 import * as media from "../app/media";
 import MediaOn from "./MediaOn";
@@ -79,12 +85,12 @@ describe("Mídia On", () => {
     await act(async () => {});
     vi.mocked(media.generateStrategy).mockClear();
 
-    const button = (label: string) => Array.from(host.querySelectorAll("button")).find((el) => el.textContent?.startsWith(label)) as HTMLButtonElement;
+    const button = (label: string) => Array.from(host.querySelectorAll("button")).find((el) => (el.querySelector("strong")?.textContent ?? el.textContent)?.startsWith(label)) as HTMLButtonElement;
     const type = async (input: HTMLInputElement, value: string) => act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => { button("Análise Técnica").click(); });
+    await act(async () => { button("Análise técnica").click(); });
     await act(async () => { button("Leads").click(); });
     const leads = host.querySelector('[data-objective-parameter="target_leads"]') as HTMLInputElement;
     await type(leads, "250");
@@ -130,16 +136,16 @@ describe("Mídia On", () => {
     expect(host.textContent).not.toContain("Esse dado é um sinal observado");
     expect(vi.mocked(media.generateStrategy)).not.toHaveBeenCalled();
 
-    const button = (label: string) => Array.from(host.querySelectorAll("button")).find((el) => el.textContent === label) as HTMLButtonElement;
-    await act(async () => { button("Análise Técnica").click(); });
+    const button = (label: string) => Array.from(host.querySelectorAll("button")).find((el) => (el.querySelector("strong")?.textContent ?? el.textContent) === label) as HTMLButtonElement;
+    await act(async () => { button("Análise técnica").click(); });
     const margin = Array.from(host.querySelectorAll("input")).find((input) => input.parentElement?.textContent?.includes("Margem de contribuição")) as HTMLInputElement;
     expect(margin.value).toBe("40");
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(margin, "45");
       margin.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => { button("Resumo Executivo").click(); });
-    await act(async () => { button("Análise Técnica").click(); });
+    await act(async () => { button("Visão executiva").click(); });
+    await act(async () => { button("Análise técnica").click(); });
     const restored = Array.from(host.querySelectorAll("input")).find((input) => input.parentElement?.textContent?.includes("Margem de contribuição")) as HTMLInputElement;
     expect(restored.value).toBe("45");
     expect(vi.mocked(media.generateStrategy)).not.toHaveBeenCalled();
@@ -175,7 +181,7 @@ describe("Mídia On", () => {
     expect(host.textContent).not.toContain("Planejamento e análise de mídia");
     expect(vi.mocked(media.generateStrategy)).not.toHaveBeenCalled();
     await act(async () => { root2.render(<MediaOn canManage={false} />); });
-    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Planejamento")).toBe(false);
+    expect(planningTab(host)).toBeUndefined();
     expect(host.textContent).not.toContain("Criar campanha");
     act(() => root2.unmount()); host.remove();
   });

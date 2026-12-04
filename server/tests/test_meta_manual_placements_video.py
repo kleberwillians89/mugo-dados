@@ -52,6 +52,8 @@ class VideoPublishTests(unittest.IsolatedAsyncioTestCase):
         row = {"id":"draft","client_id":"roove","status":"rascunho","payload":p,"meta_ids":{}}
         posted=[]
         async def graph(method,path,*,token,data=None,params=None):
+            if method == "GET" and path.endswith("/thumbnails"):
+                return {"data": [{"uri": "https://cdn.example.com/thumbnail.jpg", "is_preferred": True}]}
             if method == "POST": posted.append((path,data))
             return {"id":str(len(posted))}
         with patch.object(pub,"_draft",new_callable=AsyncMock,return_value=row), \
@@ -59,7 +61,7 @@ class VideoPublishTests(unittest.IsolatedAsyncioTestCase):
              patch.object(pub,"_graph",side_effect=graph), \
              patch.object(pub,"_interest_ids",new_callable=AsyncMock,return_value=[]), \
              patch.object(pub,"_region_keys",new_callable=AsyncMock,return_value=[]), \
-             patch.object(pub,"sb_update",new_callable=AsyncMock,return_value=[]):
+             patch.object(pub,"sb_update",new_callable=AsyncMock,return_value=[row]):
             await pub.publish("roove","draft")
         self.assertEqual([x[0] for x in posted], ["/act_123/campaigns","/act_123/adsets","/act_123/advideos","/act_123/adcreatives","/act_123/ads"])
         self.assertTrue(all(data.get("status","PAUSED")=="PAUSED" for path,data in posted))

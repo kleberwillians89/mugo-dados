@@ -79,6 +79,26 @@ def _google_error(response: httpx.Response, operation: str) -> StudioError:
     return error
 
 
+async def proposal_account_currency(client_id: str, context: Any) -> str | None:
+    """Read-only GAQL lookup; never assume that an advertising account bills in BRL."""
+    try:
+        token = await get_google_access_token(client_id, context.connection_id)
+        async with httpx.AsyncClient(timeout=30) as http:
+            response = await http.post(
+                f"https://googleads.googleapis.com/{_version()}/customers/{context.customer_id}/googleAds:search",
+                headers=_headers(token, context.login_customer_id),
+                json={"query": "SELECT customer.currency_code FROM customer LIMIT 1"},
+            )
+        if response.status_code >= 400:
+            return None
+        results = response.json().get("results") or []
+        if len(results) != 1:
+            return None
+        return str(results[0].get("customer", {}).get("currencyCode") or "").strip().upper() or None
+    except (StudioError, IntegrationError, httpx.RequestError, ValueError, TypeError, AttributeError):
+        return None
+
+
 async def _suggest_geo_targets(
     *, http: httpx.AsyncClient, version: str, headers: Dict[str, str], names: List[str],
 ) -> List[str]:
@@ -198,8 +218,11 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
         raise StudioError("AD_NOT_READY", "Falta: " + "; ".join(missing))
 
     context = await resolve_google_ads_context(client_id)
-    verify(row, payload, {"customer_id": context.customer_id, "connection_id": context.connection_id,
-                          "login_customer_id": context.login_customer_id}, "google_ads", proposal_version)
+    proposal_account = {"customer_id": context.customer_id, "connection_id": context.connection_id,
+                        "login_customer_id": context.login_customer_id}
+    if proposal_version:
+        proposal_account["currency"] = await proposal_account_currency(client_id, context)
+    verify(row, payload, proposal_account, "google_ads", proposal_version)
     claim = await sb_update(
         drafts.TABLE,
         filters=draft_filters(client_id, draft_id, row),
@@ -260,9 +283,20 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
                 if uncertain else "Não foi possível comunicar com o Google Ads.",
             ) from None
         raise
-    rows = await sb_update(drafts.TABLE, filters=filters, patch={
+    final_patch = {
         "status": "publicada", "meta_ids": ids, "error": None,
         "published_at": _now(), "updated_at": _now(),
-    })
+    }
+    if proposal_version:
+        from .media_proposals import confirm_publication
+        try:
+            rows = await sb_update(drafts.TABLE, filters={**filters, "status": "eq.publicando"}, patch=final_patch)
+            confirmed = confirm_publication(rows, row, ids)
+        except Exception as exc:
+            # The provider may have created resources. Never report success or retry automatically.
+            raise StudioError("AD_PUBLICATION_UNCERTAIN") from exc
+        print(f"[google_ads_publish] client_id={client_id} draft={draft_id} status=published")
+        return drafts.view(confirmed)
+    rows = await sb_update(drafts.TABLE, filters=filters, patch=final_patch)
     print(f"[google_ads_publish] client_id={client_id} draft={draft_id} status=published")
     return drafts.view(rows[0] if rows else {**row, "status": "publicada", "meta_ids": ids})

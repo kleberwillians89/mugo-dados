@@ -1255,6 +1255,16 @@ async def _context(client_id: str) -> Dict[str, Any]:
     return {**account, "page_id": page_id, "ig_id": ig_id}
 
 
+async def proposal_account_currency(context: Dict[str, Any]) -> str | None:
+    """Read the actual billing currency; the existing proposal editor prices in BRL."""
+    try:
+        account = await _graph("GET", f"/{context['act']}", token=context["token"],
+                               params={"fields": "currency"})
+        return str(account.get("currency") or "").strip().upper() or None
+    except (StudioError, httpx.RequestError):
+        return None
+
+
 async def publication_preflight(client_id: str, objective: str = "leads", needs_pixel: Optional[bool] = None) -> Dict[str, Any]:
     """Read-only account readiness for creating one PAUSED Meta ad.
 
@@ -1802,8 +1812,10 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
     if missing:
         raise StudioError("AD_NOT_READY", "Falta: " + "; ".join(missing))
     ctx = await _context(client_id)
-    verify(row, payload, {key: ctx.get(key) for key in ("act", "page_id", "ig_id", "connection_id")},
-           "meta", proposal_version)
+    proposal_account = {key: ctx.get(key) for key in ("act", "page_id", "ig_id", "connection_id")}
+    if proposal_version:
+        proposal_account["currency"] = await proposal_account_currency(ctx)
+    verify(row, payload, proposal_account, "meta", proposal_version)
     ids: Dict[str, Any] = dict(row.get("meta_ids") or {})
     if (proposal_version or ids.get("joined")) and ids.get("ad_account_id") and ids["ad_account_id"] != ctx["act"]:
         raise StudioError("AD_ACCOUNT_CHANGED", "A conta de anúncios mudou desde a campanha original. Use Duplicar campanha.")
@@ -2045,7 +2057,18 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
         })
         raise StudioError("AD_PUBLICATION_UNCERTAIN") from exc
     ids.pop("error_level", None)
-    rows = await sb_update(TABLE, filters=filters, patch={"status": "publicada", "meta_ids": ids, "error": None,
-                                                          "published_at": _now(), "updated_at": _now()})
+    final_patch = {"status": "publicada", "meta_ids": ids, "error": None,
+                                                          "published_at": _now(), "updated_at": _now()}
+    if proposal_version:
+        from .media_proposals import confirm_publication
+        try:
+            rows = await sb_update(TABLE, filters={**filters, "status": "eq.publicando"}, patch=final_patch)
+            confirmed = confirm_publication(rows, row, ids)
+        except Exception as exc:
+            # The provider may have created resources. Never report success or retry automatically.
+            raise StudioError("AD_PUBLICATION_UNCERTAIN") from exc
+        print(f"[meta_ads_publish] client_id={client_id} draft={draft_id} status=published campaign={ids.get('campaign_id')}")
+        return _view(confirmed)
+    rows = await sb_update(TABLE, filters=filters, patch=final_patch)
     print(f"[meta_ads_publish] client_id={client_id} draft={draft_id} status=published campaign={ids.get('campaign_id')}")
     return _view(rows[0] if rows else {**row, "status": "publicada", "meta_ids": ids})
