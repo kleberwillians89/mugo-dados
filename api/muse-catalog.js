@@ -3,11 +3,17 @@ import { createHash, timingSafeEqual } from "node:crypto";
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "method" });
-  const secret = process.env.MUSE_DIAGNOSTIC_SECRET;
+  const secret = process.env.MUSE_DIAGNOSTIC_SECRET?.trim();
   const supplied = req.headers.authorization;
+  if (!secret || secret.length < 32) {
+    return res.status(503).json({ error: "diagnostic_not_configured" });
+  }
+  if (typeof supplied !== "string" || !/^Bearer\s+\S+\s*$/i.test(supplied)) {
+    return res.status(401).json({ error: "authorization_required" });
+  }
+  const token = supplied.replace(/^Bearer\s+/i, "").trim();
   const hash = value => createHash("sha256").update(value).digest();
-  if (!secret || secret.length < 32 || typeof supplied !== "string" ||
-      !timingSafeEqual(hash(supplied), hash("Bearer " + secret))) {
+  if (!timingSafeEqual(hash(token), hash(secret))) {
     return res.status(401).json({ error: "unauthorized" });
   }
   const key = process.env.META_MODEL_API_KEY?.trim();
