@@ -59,7 +59,8 @@ class PilotTests(unittest.IsolatedAsyncioTestCase):
               patch.object(p, "sb_select", self.read),
               patch.object(p, "resolve_tenant_modules", commercial),
               patch.object(projection, "sb_select", self.read),
-              patch.object(capabilities, "sb_select", self.read)):
+              patch.object(capabilities, "sb_select", self.read),
+              patch.object(p, "media_observations", AsyncMock(return_value=[]))):
             result = await p.internal_preview(client, "Bearer test")
         return result, auth
 
@@ -141,3 +142,20 @@ class PilotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"enabled": False})
         self.assertIn("no-store", response.headers["cache-control"])
         self.assertEqual(response.headers["vary"], "Authorization")
+
+
+    async def test_specialist_context_is_pilot_scoped_minimized_and_rechecked(self):
+        from services import business_context
+        with (patch.object(p, "get_user_from_bearer", AsyncMock(return_value={"id":USER})),
+              patch.object(p, "_fresh_scopes", AsyncMock(return_value=frozenset({"brand_context","paid_media"}))),
+              patch.object(business_context,"load_business_context",AsyncMock(return_value={"context":{
+                  "commercial_context":"WhatsApp principal","goals":"Crescer","audience":"email@example.test",
+                  "product_description":"senha secreta","brand_memory":"private"}})) as load):
+            result=await p.specialist_editorial_context("a","Bearer test")
+            self.assertEqual(result,{"commercial_context":"WhatsApp principal","goals":"Crescer"})
+            self.assertIsNone(await p.specialist_editorial_context("b","Bearer test"))
+            self.assertEqual(load.await_count,1)
+        with (patch.object(p,"get_user_from_bearer",AsyncMock(return_value={"id":USER})),
+              patch.object(p,"_fresh_scopes",AsyncMock(side_effect=[frozenset({"brand_context","paid_media"}),frozenset()])),
+              patch.object(business_context,"load_business_context",AsyncMock(return_value={"context":{"goals":"Crescer"}}))):
+            self.assertIsNone(await p.specialist_editorial_context("a","Bearer test"))

@@ -260,11 +260,12 @@ async def _read(uid, name, cid, window, provider, pilots):
         text = {field: business_text(fields.get(field), 1200) for field in FIELDS}
         out = {"available": context.get("available") is True, "updated_at": timestamp(context.get("updated_at")),
                "context": {key: value for key, value in text.items() if value}, "observacoes": [OMITTED,
-               "Contexto escrito pela própria empresa/agência; use como premissa, não como dado medido."]}
+               "Contexto escrito pela própria empresa/agência; use como premissa, não como dado medido.",
+               "Vendas realizadas, registradas e atribuídas são distintas. Ausência de conversões não comprova falha técnica. Considere objetivos e maturidade do canal."]}
         # Memória da marca (material enviado + fatos confirmados), linha a linha: uma linha com cara de
         # dado pessoal sai inteira, o resto continua. Só entra quando existe.
-        from services.brand_knowledge import knowledge_for_prompt
-        memory = [line for line in (business_text(raw.strip(" -•\t"), 200) for raw in (await knowledge_for_prompt(cid, 3500)).splitlines()) if line][:40]
+        from services.brand_knowledge import validated_memory_for_analysis
+        memory = [line for line in (business_text(raw.strip(" -•\t"), 200) for raw in (await validated_memory_for_analysis(cid, 3500)).splitlines()) if line][:40]
         if memory:
             out["brand_memory"] = memory
             out["available"] = True

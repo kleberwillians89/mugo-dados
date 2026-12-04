@@ -234,6 +234,24 @@ async def knowledge_for_prompt(client_id: str, limit: int = PROMPT_CHARS) -> str
         return ""
 
 
+async def validated_memory_for_analysis(client_id: str, limit: int = PROMPT_CHARS) -> str:
+    """Only explicitly validated memory, no legacy fallback or automatic promotion.
+    Consumer must already authorize the company and purpose.
+    """
+    if not client_id:
+        return ""
+    try:
+        rows = await sb_select(KNOWLEDGE, select="client_id,knowledge,manual_validated",
+            filters={"client_id": f"eq.{client_id}"}, limit=2)
+        if (len(rows) != 1 or rows[0].get("client_id") != client_id
+                or rows[0].get("manual_validated") is not True):
+            return ""
+        value = rows[0].get("knowledge")
+        return value[:max(0,min(limit,PROMPT_CHARS))] if isinstance(value,str) else ""
+    except Exception:
+        return ""
+
+
 INSTRUCTIONS = (
     "Você mantém o CONHECIMENTO DA MARCA usado por uma agência para criar conteúdo e responder clientes. "
     "Receberá o conhecimento atual e um documento novo. Devolva o conhecimento ATUALIZADO, em português, "

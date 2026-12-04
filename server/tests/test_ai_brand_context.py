@@ -26,7 +26,7 @@ class BrandContextTests(unittest.TestCase):
 
     def test_memory_goes_without_numbers(self):
         # Número no contexto faria a validação da Inteligência recusar a resposta.
-        with patch("services.brand_knowledge.knowledge_for_prompt", AsyncMock(return_value="Kit 50 ml: R$ 1.389,90 em 2026")):
+        with patch("services.brand_knowledge.validated_memory_for_analysis", AsyncMock(return_value="Kit 50 ml: R$ 1.389,90 em 2026")):
             text = asyncio.run(intel._brand_memory("ruah"))
         self.assertEqual(text, "Kit # ml: R$ # em #")
         self.assertIsNone(intel._NUMBER_IN_TEXT.search(text) if hasattr(intel, "_NUMBER_IN_TEXT") else None)
@@ -114,7 +114,7 @@ class McpMemoryTests(unittest.IsolatedAsyncioTestCase):
         memory = "Produtos e preços:\n- Kit 50 ml: R$ 389\n- Atendimento: (11) 99316-1161\n- Tom: elegante, sem gírias"
         with patch.object(tools, "require_user_client_access", AsyncMock()), \
              patch("services.business_context.load_business_context", AsyncMock(return_value={"available": False, "context": {}})), \
-             patch("services.brand_knowledge.knowledge_for_prompt", AsyncMock(return_value=memory)):
+             patch("services.brand_knowledge.validated_memory_for_analysis", AsyncMock(return_value=memory)):
             ctx = await tools.dispatch("u", "get_business_context", "a", start="2026-10-01", end="2026-10-31")
         self.assertTrue(ctx["available"])
         self.assertIn("Kit 50 ml: R$ 389", ctx["brand_memory"])

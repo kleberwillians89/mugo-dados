@@ -52,8 +52,8 @@ async def me_dismiss_notice(body: dict, authorization: Optional[str] = Header(No
     return {"ok": True}
 
 @router.post("/mci-preview")
-async def me_mci_preview(response: Response, client_id: str = "", authorization: Optional[str] = Header(None)):
+async def me_mci_preview(response: Response, client_id: str = "", authorization: Optional[str] = Header(None), prioritize: bool = False):
     """Internal pilot, read-only, no legacy role or dev authentication bypass."""
     response.headers["Cache-Control"] = "private, no-store, max-age=0"
     response.headers["Vary"] = "Authorization"
-    return await mci_pilot.internal_preview(client_id, authorization)
+    return await mci_pilot.internal_preview(client_id, authorization, prioritize=prioritize)
