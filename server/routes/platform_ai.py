@@ -53,3 +53,36 @@ async def put_client_switch(client_id: str, body: SwitchInput, authorization: st
         raise HTTPException(status_code=404, detail="Empresa não encontrada.")
     current = await platform_ai.set_client_enabled(cid, body.enabled, user_id=user_id)
     return {**_public(current), "client_id": cid, "client_enabled": cid not in current["disabled_clients"]}
+
+
+@router.post("/muse/diagnostic")
+async def muse_diagnostic(authorization: str | None = Header(default=None)):
+    """Admin-only diagnostic; never return provider bodies or credentials."""
+    await require_platform_admin(authorization)
+    import os
+    import httpx
+    from services.platform_ai import reason
+    if await reason():
+        raise HTTPException(409, "IA da plataforma desligada.")
+    key = os.getenv("META_MODEL_API_KEY", "").strip()
+    model = os.getenv("META_MUSE_MODEL", "").strip()
+    result = {"configured": bool(key and model), "expected_model": model == "muse-spark-1.3"}
+    if not result["configured"]:
+        return result
+    try:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
+            headers = {"Authorization": f"Bearer {key}"}
+            response = await client.get("https://api.meta.ai/v1/models", headers=headers)
+            result["models_status"] = response.status_code
+            if response.status_code != 200:
+                return result
+            result["model_available"] = any(m.get("id") == model for m in response.json().get("data", []))
+            if not result["model_available"]:
+                return result
+            response = await client.post("https://api.meta.ai/v1/chat/completions", headers=headers, json={"model": model, "messages": [{"role": "user", "content": "Responda apenas OK"}], "max_tokens": 4096})
+            result["generation_status"] = response.status_code
+            if response.status_code == 200:
+                result["has_content"] = bool(response.json()["choices"][0]["message"].get("content"))
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        result["diagnostic_failed"] = True
+    return result
