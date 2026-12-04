@@ -21,6 +21,25 @@ export default async function handler(req, res) {
   const model = process.env.META_MUSE_MODEL?.trim();
   if (!key || !model) return res.status(503).json({ configured: false });
   try {
+    if (req.headers["x-muse-diagnostic-mode"] === "generation") {
+      if (!model.startsWith("muse-spark-")) return res.status(400).json({ error: "unsupported_test_model" });
+      const response = await fetch("https://api.meta.ai/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, messages: [{ role: "user", content: "Reply with exactly OK." }], max_tokens: 4096, stream: false }),
+        redirect: "error",
+        signal: AbortSignal.timeout(55000),
+      });
+      const data = response.ok ? await response.json() : null;
+      const choice = data?.choices?.[0];
+      const ok = choice?.finish_reason === "stop" && choice?.message?.content?.trim() === "OK";
+      return res.status(ok ? 200 : 502).json({
+        generation_ok: ok, upstream_status: response.status,
+        finish_reason: ["stop", "length"].includes(choice?.finish_reason) ? choice.finish_reason : null,
+        total_tokens: Number.isFinite(data?.usage?.total_tokens) ? data.usage.total_tokens : null,
+        region: process.env.VERCEL_REGION || "unknown",
+      });
+    }
     const response = await fetch("https://api.meta.ai/v1/models", {
       headers: { Authorization: "Bearer " + key },
       redirect: "error",
