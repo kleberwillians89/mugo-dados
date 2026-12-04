@@ -1086,7 +1086,7 @@ function PrivateApp() {
       ) : (
       <>
       {route === "home" ? (
-        <Home key={`home:${activeClientId}`} canView={canView} onOpen={openRoute} onOpenIn={openRouteIn} />
+        <Home key={"home:" + activeClientId + ":" + (session?.user.id || "")} canView={canView} onOpen={openRoute} onOpenIn={openRouteIn} pilotClientId={activeClientId} pilotUserId={session?.user.id} />
       ) : route === "process_planning" ? (
         <ProcessEntry key={`process-planning:${activeClientId}`} kind="planning" canView={canView} canUse={can} onOpen={openRoute} />
       ) : route === "process_content" ? (

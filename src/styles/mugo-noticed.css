@@ -27,3 +27,7 @@
 .mugoNoticeState{margin:0;color:var(--text-secondary);font-size:13px}
 .mugoNoticeState button{margin-inline-start:8px}
 .mugoNoticeMore{justify-self:start}
+
+.mciPilotPreview{display:grid;gap:8px;padding:10px 0;border-bottom:1px solid #e3d6a8;min-width:0}
+.mciPilotPreview>.mugoNoticeCompany{margin:0}
+.mciPilotPreview>.ds-link{justify-self:start}

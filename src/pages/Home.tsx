@@ -13,6 +13,8 @@ type Props = {
   canView: (route: AppRoute) => boolean; onOpen: (route: AppRoute) => void;
   /** Abre um alerta da Mugô IA na empresa dele (a equipe vê alertas de todas as empresas). */
   onOpenIn?: (clientId: string, route: AppRoute) => void;
+  pilotClientId?: string;
+  pilotUserId?: string;
 };
 
 const ACTIONS: { title: string; description: string; route: AppRoute; icon: typeof Target }[] = [
@@ -28,7 +30,7 @@ const INFORMATION: Pick<(typeof ACTIONS)[number], "title" | "route" | "icon">[] 
   { title: "Redes sociais", route: "process_social", icon: Share2 },
 ];
 
-export default function Home({ canView, onOpen, onOpenIn }: Props) {
+export default function Home({ canView, onOpen, onOpenIn, pilotClientId, pilotUserId }: Props) {
   const actions = ACTIONS.filter((action) => canView(action.route));
   const information = INFORMATION.filter((item) => canView(item.route));
   // Atalhos de aprovação ao lado do Kanban, conforme a permissão de cada pessoa.
@@ -45,7 +47,7 @@ export default function Home({ canView, onOpen, onOpenIn }: Props) {
 
   return <Shell title="Início" variant="editorial"><div className="ds-page processHomePage">
     <PageHeader company={getActiveClientName() || "empresa"} title="O que vamos fazer hoje?" back={false} />
-    <MugoNoticed home onOpen={(clientId, route) => (onOpenIn ? onOpenIn(clientId, route) : onOpen(route))} />
+    <MugoNoticed home pilotClientId={pilotClientId} pilotUserId={pilotUserId} onOpen={(clientId, route) => (onOpenIn ? onOpenIn(clientId, route) : onOpen(route))} />
     <section className="processHomeWork" aria-labelledby="home-work-title">
       <h2 id="home-work-title">Trabalho e aprovações</h2>
       {canView("my_tasks") ? <MyTasksButton showCount={false} onOpen={() => onOpen("my_tasks")} /> : null}
