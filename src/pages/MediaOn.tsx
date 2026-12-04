@@ -32,6 +32,7 @@ import MediaClientCampaigns from "../components/studio/MediaClientCampaigns";
 import { listBriefs, type Brief } from "../app/briefs";
 import "../styles/studio.css";
 import "../styles/mediaCampaignHub.css";
+import "../styles/mediaOnWorkspace.css";
 
 const MONTH_NAMES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const PHASE = { base: "Base", aquecimento: "Aquecimento", pico: "Pico" } as const;
@@ -279,11 +280,11 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
       <button type="button" className="ds-button" aria-label="Próximo mês" onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
     </div> : undefined} dateline={planning ? (plan ? <span>Plano {plan.status === "aprovado" ? "aprovado" : "em rascunho"}{plan.updated_at ? ` · atualizado em ${new Date(plan.updated_at).toLocaleDateString("pt-BR")}` : ""}</span>
       : <span>Estratégia calculada com Meta Ads, Google Ads, loja, metas e calendário editorial.</span>) : <span>Campanhas no ar agora e o que fazer com elas.</span>} />
-    {canManage ? <div className="mediaTabs" role="tablist" aria-label="Mídia On">
-      <button type="button" role="tab" aria-selected={tab === "agora"} className={tab === "agora" ? "is-active" : ""} onClick={() => setTab("agora")}>Campanhas</button>
-      <button type="button" role="tab" aria-selected={tab === "inteligencia"} className={tab === "inteligencia" ? "is-active" : ""} onClick={() => setTab("inteligencia")}>Inteligência</button>
-      <button type="button" role="tab" aria-selected={tab === "planejamento"} className={tab === "planejamento" ? "is-active" : ""} onClick={() => setTab("planejamento")}>Planejamento</button>
-    </div> : null}
+    {canManage ? <nav className="mediaWorkspaceNav" aria-label="Áreas de mídia paga">
+      {([{id:"agora",number:"01",title:"Campanhas",description:"Operação e desempenho"}, {id:"inteligencia",number:"02",title:"Inteligência",description:"Diagnóstico e oportunidades"}, {id:"planejamento",number:"03",title:"Planejamento",description:"Metas, verba e estratégia"}] as const).map(item => <button key={item.id} type="button" aria-pressed={tab === item.id} className={tab === item.id ? "is-active" : ""} onClick={() => setTab(item.id)}>
+        <span className="mediaWorkspaceNumber">{item.number}</span><span><strong>{item.title}</strong><small>{item.description}</small></span>
+      </button>)}
+    </nav> : null}
     {intelligence ? <section aria-label="Central de inteligência de mídia" className="mediaIntelligence">
       <div className="mediaAnalysisHead"><h2>Inteligência de mídia</h2><p>Diagnóstico das campanhas e oportunidades de mercado, em um único lugar.</p></div>
       {canManage && clientId ? <MuseCampaignAnalysis key={clientId} clientId={clientId} /> : null}
@@ -295,6 +296,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     {!canManage ? <IntelInsightsPanel module="midia_on" title="Inteligência de mercado para as campanhas" canGenerate={canManage}
         description="Desempenho das campanhas cruzado com o que o mercado e os concorrentes estão fazendo: criativos, palavras-chave, posicionamento, testes e landing pages. Tudo vira rascunho; orçamento e campanhas nunca mudam sozinhos." /> : null}
     {!planning && !intelligence ? <>
+      {canManage ? <div className="mediaWorkspaceIntro"><div><h2>Operação de campanhas</h2><p>Acompanhe os anúncios e gerencie suas plataformas de mídia paga.</p></div><button type="button" className="ds-button" onClick={() => setTab("inteligencia")}>Ver inteligência</button></div> : null}
       {canManageCampaigns ? <section className="mediaCreate">
         <div className="mediaCreateBar">
           <div><strong>Criar campanha</strong><p>Escolha a plataforma para começar.</p></div>
@@ -349,6 +351,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     </> : null}
     {planning ? <MediaLiveRead onData={setLiveRead} /> : null}
     {planning ? <>
+    <div className="mediaWorkspaceIntro"><div><h2>Estratégia e investimento</h2><p>Defina o orçamento, os objetivos e a distribuição de mídia do mês.</p></div><button type="button" className="ds-button" onClick={() => setTab("inteligencia")}>Consultar inteligência</button></div>
     {canManage ? <MediaKpiStrip onOpen={(target) => { navigateToAppRoute(target); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} /> : null}
     {canManage ? <MediaGoals onOpenPlanning={() => { requestGoalsSection(); navigateToAppRoute("planning"); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} /> : null}
     <div className="mediaAnalysisHead"><h2>Planejamento e análise de mídia</h2>
