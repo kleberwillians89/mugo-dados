@@ -2329,5 +2329,5 @@ export async function getCustomerValue(margin?: number | null, options?: Request
 }
 
 export function analyzeMetaMuse(clientId: string, days: number, signal?: AbortSignal): Promise<{ analysis: string; date_range: { since: string; until: string }; campaigns: unknown[]; read_only: boolean }> {
-  return http("/api/campaigns/muse-analysis?" + new URLSearchParams({ client_id: clientId, days: String(days) }), { method: "POST", signal, timeoutMs: 45000 });
+  return http("/api/campaigns/muse-analysis?" + new URLSearchParams({ client_id: clientId, days: String(days) }), { method: "POST", signal, timeoutMs: 75_000 });
 }
