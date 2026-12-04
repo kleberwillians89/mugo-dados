@@ -141,3 +141,29 @@ class PublishTests(IsolatedAsyncioTestCase):
             team_access.route_module("POST", "/api/clients/tenant-a/studio/google-ads/draft/publish"),
             ("media", "media.edit"),
         )
+
+    async def test_versioned_publish_never_reports_success_after_empty_final_write(self):
+        from services import media_proposals as proposals
+        base = {**ROW, "updated_at": "2026-12-01T10:00:00+00:00", "proposal_reviews": []}
+        account = {"customer_id": CONTEXT.customer_id, "connection_id": CONTEXT.connection_id,
+                   "login_customer_id": None, "currency": "BRL"}
+        scope = {"sources": [{"source": "paid_media", "commercial": {"state": "available"}}]}
+        candidate = proposals.review(base, publisher.drafts.clean_payload(PAYLOAD), account, "google_ads",
+                                     proposals.ProposalContext(), scope)
+        with patch.object(proposals, "sb_update", AsyncMock(return_value=[base])) as approval:
+            await proposals.approve(base, candidate, candidate["version"], "approver")
+        row = {**base, **approval.await_args.kwargs["patch"]}
+        updates = AsyncMock(side_effect=[[row], []])
+        with patch.object(publisher.drafts, "owned", AsyncMock(return_value=row)), \
+             patch.object(publisher, "resolve_google_ads_context", AsyncMock(return_value=CONTEXT)), \
+             patch.object(publisher, "proposal_account_currency", AsyncMock(return_value="BRL")), \
+             patch.object(publisher, "get_google_access_token", AsyncMock(return_value="access-token")), \
+             patch.object(publisher, "sb_update", updates), \
+             patch.object(publisher.httpx, "AsyncClient", return_value=FakeHttp()):
+            with self.assertRaisesRegex(StudioError, "AD_PUBLICATION_UNCERTAIN"):
+                await publisher.publish("tenant-a", ROW["id"], proposal_version=candidate["version"])
+        self.assertEqual(updates.await_args_list[-1].kwargs["filters"]["status"], "eq.publicando")
+        mutate = [call for call in FakeHttp.calls if call[0].endswith("googleAds:mutate")]
+        self.assertEqual(sum(not call[2]["validateOnly"] for call in mutate), 1)
+        budget = mutate[-1][2]["mutateOperations"][0]["campaignBudgetOperation"]["create"]
+        self.assertEqual(budget["amountMicros"], "50000000")

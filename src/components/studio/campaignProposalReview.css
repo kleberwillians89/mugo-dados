@@ -1,0 +1,11 @@
+/* Revisão de propostas: usa os tokens da interface existente. */
+.campaignProposalSections { display: grid; gap: 12px; min-width: 0; }
+.campaignProposalSections section, .campaignProposalSections details { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 12px; min-width: 0; }
+.campaignProposalSections summary { cursor: pointer; font-weight: 600; }
+.campaignProposalFields { display: grid; gap: 6px; margin: 8px 0; min-width: 0; }
+.campaignProposalFields > div { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr); gap: 10px; border-bottom: 1px solid var(--border-subtle); padding: 5px 0; }
+.campaignProposalFields dt { color: var(--text-secondary); font-size: 12px; }
+.campaignProposalFields dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 13px; }
+.campaignProposalFields ul { margin: 0; padding-inline-start: 16px; }
+.campaignProposalFields dd .campaignProposalFields > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+@media(max-width: 600px) { .campaignProposalFields > div { grid-template-columns: minmax(0, 1fr); gap: 2px; } }

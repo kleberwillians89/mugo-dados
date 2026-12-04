@@ -19,7 +19,7 @@ describe("revisão de proposta", () => {
     const onEnrolled = vi.fn();
     api.http.mockResolvedValueOnce({
       version, can_approve: true, missing: [],
-      snapshot: { account: { act: "act_42" }, campaign: { name: "Campanha teste" },
+      snapshot: { account: { act: "act_42", currency: "BRL" }, campaign: { name: "Campanha teste", audience: { regions: ["São Paulo"] }, ad: { primary_text: "Conheça a coleção" } },
                   budget: { amount: 50, type: "daily", planned_total: 350, days: 7 }, context: {} },
     }).mockResolvedValueOnce({ version }).mockResolvedValueOnce({ draft: { id: "draft-1" } });
     const button = (label: string) => [...host.querySelectorAll("button")].find(item => item.textContent === label);
@@ -28,6 +28,10 @@ describe("revisão de proposta", () => {
         onPublished={onPublished} onEnrolled={onEnrolled} />));
       await act(async () => button("Revisar proposta")?.click());
       expect(host.textContent).toContain("act_42");
+      expect(host.textContent).toContain("São Paulo");
+      expect(host.textContent).toContain("Conheça a coleção");
+      expect(host.textContent).toContain("não ativa a campanha nem inicia gastos");
+      expect(host.querySelector("pre")).toBeNull();
       expect(button("Criar campanha pausada")).toBeUndefined();
       expect(onEnrolled).toHaveBeenCalledOnce();
       await act(async () => button("Aprovar esta versão")?.click());

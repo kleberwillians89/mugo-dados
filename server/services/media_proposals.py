@@ -82,7 +82,7 @@ def review(row: dict, payload: dict, account: dict | None, platform: str,
                             ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     media = sources.get("paid_media")
     return {"version": hashlib.sha256(serialized.encode()).hexdigest(), "snapshot": snapshot,
-            "can_approve": bool(account and media and media["commercial"]["state"] != "not_in_plan"
+            "can_approve": bool(account and account.get("currency") == "BRL" and media and media["commercial"]["state"] != "not_in_plan"
                                 and row.get("status") in EDITABLE)}
 
 
@@ -108,6 +108,8 @@ def verify(row: dict, payload: dict, account: dict, platform: str, version: str 
         return  # Existing manual drafts keep their own route and safeguards.
     if not history or not version:
         raise StudioError("PROPOSAL_APPROVAL_REQUIRED")
+    if account.get("currency") != "BRL":
+        raise StudioError("PROPOSAL_CURRENCY_UNSUPPORTED")
     current = history[-1]
     content = _content(row, payload, account, platform)
     if (current["version"] != version or _revision(row.get("updated_at")) != _revision(current["revision"])
@@ -117,7 +119,23 @@ def verify(row: dict, payload: dict, account: dict, platform: str, version: str 
 
 def completed(row: dict, version: str | None) -> bool:
     history = row.get("proposal_reviews") or []
-    return bool(version and history and history[-1]["version"] == version and row.get("status") == "publicada")
+    if not (version and history and history[-1]["version"] == version and row.get("status") == "publicada"):
+        return False
+    if not (row.get("meta_ids") or {}).get("campaign_id"):
+        raise StudioError("AD_PUBLICATION_UNCERTAIN")
+    return True
+
+
+def confirm_publication(rows: list[dict], draft: dict, expected_ids: dict) -> dict:
+    """Only a persisted matching row can confirm a versioned publication."""
+    if len(rows) != 1:
+        raise StudioError("AD_PUBLICATION_UNCERTAIN")
+    row = rows[0]
+    if (str(row.get("id")) != str(draft["id"]) or row.get("client_id") != draft["client_id"]
+            or row.get("status") != "publicada" or not expected_ids.get("campaign_id")
+            or row.get("meta_ids") != expected_ids):
+        raise StudioError("AD_PUBLICATION_UNCERTAIN")
+    return row
 
 
 class PublicationInput(BaseModel):
@@ -167,13 +185,17 @@ async def current_review(client_id: str, draft_id: str, platform: str, authoriza
         if platform == "meta":
             connection = await meta_ad_publisher._context(client_id)
             account = {key: connection.get(key) for key in ("act", "page_id", "ig_id", "connection_id")}
+            account["currency"] = await meta_ad_publisher.proposal_account_currency(connection)
         else:
             connection = await google_ad_publisher.resolve_google_ads_context(client_id)
             account = {"customer_id": connection.customer_id, "connection_id": connection.connection_id,
-                       "login_customer_id": connection.login_customer_id}
+                       "login_customer_id": connection.login_customer_id,
+                       "currency": await google_ad_publisher.proposal_account_currency(client_id, connection)}
     except (StudioError, IntegrationError):
         pass
     candidate = review(row, payload, account, platform, context, await evidence(client_id, authorization))
+    if account and account.get("currency") != "BRL":
+        missing = [*missing, "Moeda da conta diferente de BRL ou não confirmada"]
     candidate["missing"] = missing
     candidate["can_approve"] = candidate["can_approve"] and not missing
     return row, candidate
@@ -191,6 +213,7 @@ async def require_execution_scope(row: dict, version: str, authorization: str | 
 
 
 ERRORS = {
+    "PROPOSAL_CURRENCY_UNSUPPORTED": (409, "A moeda da conta precisa ser confirmada como BRL antes de criar esta campanha."),
     "PROPOSAL_CHANGED": (409, "A proposta mudou. Revise e aprove a versão atual."),
     "PROPOSAL_NOT_READY": (409, "A proposta ainda não está pronta. Confira a conta, os campos e os acessos."),
     "PROPOSAL_APPROVAL_REQUIRED": (409, "Revise e aprove esta proposta antes de criar a campanha."),
