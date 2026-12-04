@@ -47,3 +47,14 @@ it("does not mistake unavailable for no opportunities", async () => {
   expect(host.textContent).toContain("Leitura incompleta");
   expect(host.textContent).not.toContain("Nenhum sinal");
 });
+
+it("uses a benefit-led neutral CTA and requests prioritization only on click", async () => {
+  m.http.mockResolvedValue({...valid, can_prioritize:true});
+  await act(async () => root.render(<MciPilotPreview clientId="a" userId="u" onOpen={vi.fn()} />));
+  expect(m.http).toHaveBeenCalledTimes(1);
+  const cta = Array.from(host.querySelectorAll("button")).find(b => b.textContent === "O que priorizar agora?");
+  expect(cta).toBeDefined();
+  expect(host.textContent).not.toContain("Priorizar com Mugô IA");
+  await act(async () => cta!.click());
+  expect(m.http).toHaveBeenCalledWith("/api/me/mci-preview?client_id=a&prioritize=true", expect.objectContaining({method:"POST",cache:"no-store"}));
+});

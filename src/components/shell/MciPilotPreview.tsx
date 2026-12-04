@@ -51,6 +51,6 @@ export default function MciPilotPreview({ clientId, userId, onOpen }: {
       </div>
     </li>)}</ul> : null}
     <button type="button" className="ds-link" onClick={() => setRequest(r => ({count: r.count + 1, prioritize: false, scope}))}>Atualizar prévia</button>
-    {data.can_prioritize ? <button type="button" className="ds-button" onClick={() => setRequest(r => ({count: r.count + 1, prioritize: true, scope}))}>Priorizar com Mugô IA</button> : null}
+    {data.can_prioritize ? <button type="button" className="ds-button" onClick={() => setRequest(r => ({count: r.count + 1, prioritize: true, scope}))}>O que priorizar agora?</button> : null}
   </div>;
 }
