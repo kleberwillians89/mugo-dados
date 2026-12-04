@@ -17,6 +17,8 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set
 
+import httpx
+
 from .crypto import decrypt_secret
 from .ig_supabase import sb_insert, sb_rpc, sb_select, sb_update
 from .whatsapp_insights import phone_key
@@ -188,9 +190,20 @@ async def send_test(client_id: str, *, phone: str, template_name: str, language:
     if not digits:
         raise BulkSendError("Informe um número válido com DDD ou com DDI e +.")
     key = phone_key(digits, international=True)
-    if any(phone_key(p, international=True) == key for p in await opted_out(client_id)):
+    try:
+        blocked = await opted_out(client_id)
+    except httpx.HTTPError as exc:
+        print(f"[whatsapp_campaign_test] opt_out_lookup_failed error_type={type(exc).__name__}")
+        raise BulkSendError("Não foi possível consultar os descadastros. Nenhum teste foi enviado.", 503) from None
+    if any(phone_key(p, international=True) == key for p in blocked):
         raise BulkSendError("Este número pediu para sair dos envios.")
-    template = await _template(client_id, template_name, language)
+    try:
+        template = await _template(client_id, template_name, language)
+    except WhatsAppNativeError as exc:
+        raise BulkSendError(exc.message, 422 if exc.code == "NOT_FOUND" else 502) from None
+    except httpx.HTTPError as exc:
+        print(f"[whatsapp_campaign_test] template_lookup_failed error_type={type(exc).__name__}")
+        raise BulkSendError("Não foi possível consultar o número conectado. Nenhum teste foi enviado.", 503) from None
     _check_template(template, header_media_url)
     header = ({"type": HEADER_KINDS[template["header"]], "link": header_media_url}
               if template.get("header") in HEADER_KINDS else None)
@@ -207,6 +220,9 @@ async def send_test(client_id: str, *, phone: str, template_name: str, language:
         )
     except WhatsAppNativeError as exc:
         raise BulkSendError(exc.message, 502) from None
+    except httpx.HTTPError as exc:
+        print(f"[whatsapp_campaign_test] sender_lookup_failed error_type={type(exc).__name__}")
+        raise BulkSendError("Não foi possível consultar o número conectado. Nenhum teste foi enviado.", 503) from None
     if not message_id:
         raise BulkSendError("A Meta não confirmou que aceitou o teste.", 502)
     body = str(template.get("body") or f"Modelo: {template_name}")
