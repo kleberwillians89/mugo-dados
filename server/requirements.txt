@@ -1,4 +1,7 @@
 fastapi
+# FastAPI native telemetry calls get_logger with positional arguments.
+# Keep the compatible OpenTelemetry API signature until upstream resolves it.
+opentelemetry-api==1.42.1
 uvicorn[standard]
 httpx
 python-dotenv
