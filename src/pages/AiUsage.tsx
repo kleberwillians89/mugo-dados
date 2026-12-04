@@ -75,6 +75,13 @@ export default function AiUsage() {
         <p>Geração: {museResult.generation_status ?? "Não executada"}</p>
         <p>Conteúdo gerado: {museResult.has_content === undefined ? "Não verificado" : museResult.has_content ? "Sim" : "Não"}</p>
         {museResult.diagnostic_failed ? <p>Falha de comunicação ou resposta inesperada.</p> : null}
+        <h4>Comparação curl no Render</h4>
+        <p>curl instalado: {museResult.curl_available === undefined ? "Não verificado" : museResult.curl_available ? "Sim" : "Não"}</p>
+        <p>curl listagem: {String(museResult.curl_models_status ?? "—")}</p>
+        <p>curl quantidade de modelos: {String(museResult.curl_catalog_count ?? "—")}</p>
+        <p>curl geração: {String(museResult.curl_generation_status ?? "—")}</p>
+        <p>curl conteúdo: {museResult.curl_has_content === undefined ? "Não verificado" : museResult.curl_has_content ? "Sim" : "Não"}</p>
+        {museResult.curl_failed ? <p>Falha no teste curl.</p> : null}
       </div> : null}
     </section>
     <p className="libHint">Tokens que cada cliente gastou com a IA (OpenAI) no Mugoverso: Matriz, Redação, Calendário, Campanhas, Inteligência e demais. O custo é <b>estimado</b> pela tabela de preços da OpenAI; a fatura oficial fica em platform.openai.com → Usage.</p>

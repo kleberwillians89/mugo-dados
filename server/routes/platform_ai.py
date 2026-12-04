@@ -74,7 +74,7 @@ async def muse_diagnostic(authorization: str | None = Header(default=None)):
     if not result["configured"]:
         return result
     try:
-        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=25, follow_redirects=False, trust_env=False) as client:
             headers = {"Authorization": f"Bearer {key}"}
             response = await client.get("https://api.meta.ai/v1/models", headers=headers)
             result["models_status"] = response.status_code
@@ -100,4 +100,43 @@ async def muse_diagnostic(authorization: str | None = Header(default=None)):
                 result["has_content"] = bool(response_text(response.json()))
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         result["diagnostic_failed"] = True
+    # Compare the same fixed requests with curl; never put the key in argv.
+    import asyncio
+    import json
+    import shutil
+    curl = shutil.which("curl")
+    result["curl_available"] = bool(curl)
+    if curl:
+        async def probe(url, payload=None):
+            args = [curl, "-q", "--silent", "--show-error", "--noproxy", "*",
+                    "--connect-timeout", "8", "--max-time", "25",
+                    "--proto", "=https", "--header", "@-",
+                    "--write-out", "\\n%{http_code}", url]
+            if payload is not None:
+                args += ["--data-binary", json.dumps(payload)]
+            proc = await asyncio.create_subprocess_exec(
+                *args, stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            try:
+                raw, _ = await asyncio.wait_for(proc.communicate(
+                    f"Authorization: Bearer {key}\\nContent-Type: application/json\\n".encode()), 28)
+            except asyncio.TimeoutError:
+                proc.kill()
+                await proc.communicate()
+                raise
+            body, _, status = raw.rpartition(b"\\n")
+            return int(status), json.loads(body)
+        async def compare():
+            try:
+                status, data = await probe("https://api.meta.ai/v1/models")
+                result["curl_models_status"] = status
+                models = data.get("data", [])
+                result["curl_catalog_count"] = len(models) if isinstance(models, list) else -1
+                url, payload = generation_request(model, "Responda apenas OK")
+                status, data = await probe(url, payload)
+                result["curl_generation_status"] = status
+                result["curl_has_content"] = status == 200 and bool(response_text(data))
+            except (OSError, asyncio.TimeoutError, ValueError, TypeError, AttributeError, KeyError, IndexError):
+                result["curl_failed"] = True
+        await compare()
     return result
