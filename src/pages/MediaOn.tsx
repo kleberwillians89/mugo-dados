@@ -344,7 +344,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
           </> : null}
         </> : null}
       </section> : null}
-      {canManage ? <MediaClientCampaigns /> : null}
+      {canManage ? <MediaClientCampaigns onManage={() => { setPrepare(null); setBuilding(true); setCreationChannel("meta"); }} onIntelligence={() => setTab("inteligencia")} /> : null}
       <MediaNow showRecommendations={false} googleOnly={canManage}
         reportLink={canView("google") ? <a className="ds-button" href={getPathForRoute("google")}>Relatório do Google</a> : null}
         history={canManage ? undefined : <MediaLiveCampaigns defaultFilter="encerrada" fixedFilter title="Campanhas encerradas na Meta" />} />
@@ -536,7 +536,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
             <td>{r.suggested || r.boost ? "—" : money(r.spend)}</td><td>{ratio(r.roas)}</td><td>{money(r.cpa)}</td><td className="mediaWhy">{r.why}
               {canManage && r.channel === "meta" && !r.boost && r.action !== "pausar" ? <button type="button" className="ds-link mediaPrepareMeta"
                 onClick={() => { setPrepare({ nonce: Date.now(), campaign: { campaign: r.campaign, action: r.action, why: r.why, planned_budget: r.planned_budget } });
-                  window.setTimeout(() => document.getElementById("media-meta-ads")?.scrollIntoView?.({ behavior: "smooth" }), 50); }}>Preparar no Meta Ads →</button> : null}</td></tr>)}</tbody></table></div>
+                  setBuilding(true); setCreationChannel("meta"); setTab("agora"); }}>Preparar rascunho no Meta Ads →</button> : null}</td></tr>)}</tbody></table></div>
           : <p className="ds-emptyLine">Sem campanhas com investimento relevante nos últimos 30 dias.</p>}
         {campaigns.length ? <p className="ds-footnote">{(Object.keys(allocation) as Channel[]).map((c) => `${CHANNELS[c]}: campanhas ${money(planned[c] || 0)} de ${money(allocation[c])}`).join(" · ")}.
           {" "}O que você ajustar aqui vira aprendizado: no próximo plano, cada campanha é comparada com a decisão e a verba definidas agora.</p> : null}
