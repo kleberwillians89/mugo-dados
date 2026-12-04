@@ -18,6 +18,11 @@ ensure_env_loaded()
 # quando o processo é iniciado com `uvicorn app:app`.
 logging.getLogger("uvicorn.access").disabled = True
 logging.getLogger("uvicorn.access").propagate = False
+# HTTP client request logs include full URLs, potentially OAuth credentials.
+# Suppress these loggers; retain sanitized application-level diagnostics.
+for _logger_name in ("httpx", "httpcore"):
+    logging.getLogger(_logger_name).disabled = True
+    logging.getLogger(_logger_name).setLevel(logging.CRITICAL + 1)
 
 # Os logs operacionais usam print(). Em produção o stdout é um pipe, e o Python
 # acumula a saída em blocos de ~8 KB: as linhas só apareciam no Render muito
