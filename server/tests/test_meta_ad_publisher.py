@@ -461,11 +461,22 @@ class ImportCampaignTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((view["payload"]["objective"], view["payload"]["daily_budget"], view["payload"]["audience"]["gender"]), ("leads", 20.0, "mulheres"))
         self.assertEqual(view["payload"]["ad"]["cta"], "SIGN_UP")
 
-    async def test_refuses_campaign_already_in_midia_on(self):
-        with patch.object(pub, "sb_select", AsyncMock(return_value=[{"meta_ids": {"campaign_id": "120234"}}])):
-            with self.assertRaises(StudioError) as caught:
-                await pub.import_meta_campaign("roove", "120234", user_id="u")
-        self.assertEqual(caught.exception.code, "AD_ALREADY_IMPORTED")
+    async def test_reuses_campaign_already_in_midia_on(self):
+        row = {**DeliveryTests.ROW, "id": "d10", "status": "publicada",
+               "meta_ids": {"campaign_id": "120234", "ad_account_id": "act_123"}}
+        update = AsyncMock(return_value=[])
+        insert = AsyncMock()
+        graph = AsyncMock(return_value={"id": "120234", "name": "Nome original Meta", "account_id": "123"})
+        with patch.object(pub, "_ad_account", AsyncMock(return_value={"token": "t", "act": "act_123"})), \
+             patch.object(pub, "_graph", graph), patch.object(pub, "sb_select", AsyncMock(return_value=[row])), \
+             patch.object(pub, "sb_update", update), patch.object(pub, "sb_insert", insert):
+            view = await pub.import_meta_campaign("roove", "120234", user_id="u")
+        self.assertEqual(view["id"], "d10")
+        self.assertEqual(view["payload"]["name"], "Nome original Meta")
+        self.assertEqual(view["meta_ids"]["campaign_id"], "120234")
+        insert.assert_not_awaited()
+        update.assert_awaited_once()
+        self.assertEqual(graph.await_count, 1)
 
     async def test_activate_imported_turns_on_every_adset(self):
         row = {**DeliveryTests.ROW, "meta_ids": {**DeliveryTests.ROW["meta_ids"], "adset_ids": ["s9", "s10"], "imported": True}}
