@@ -6,11 +6,22 @@ from .ai_runtime import AiRuntimeError
 from .platform_ai import reason, disabled_error
 
 RESPONSES_URL = "https://api.meta.ai/v1/responses"
+CHAT_URL = "https://api.meta.ai/v1/chat/completions"
+
+def generation_request(model: str, prompt: str):
+    if model.startswith("muse-spark-"):
+        return CHAT_URL, {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 4096}
+    return RESPONSES_URL, responses_payload(model, prompt)
+
 
 def responses_payload(model: str, prompt: str) -> dict:
     return {"model": model, "input": [{"role": "user", "content": [{"type": "input_text", "text": prompt}]}], "stream": False}
 
 def response_text(data: dict) -> str:
+    if "choices" in data:
+        choice = data["choices"][0]
+        content = choice.get("message", {}).get("content")
+        return content.strip() if choice.get("finish_reason") == "stop" and isinstance(content, str) else ""
     if data.get("status") in ("incomplete", "failed", "cancelled"):
         return ""
     return "\n".join(part["text"] for item in data.get("output", []) if item.get("type") == "message" for part in item.get("content", []) if part.get("type") == "output_text" and isinstance(part.get("text"), str)).strip()
@@ -31,7 +42,8 @@ async def analyze_campaigns(client_id: str, metrics: list[dict]) -> str:
     try:
         async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
             prompt = "Analise métricas agregadas de anúncios Meta em português. Não invente métricas nem execute mudanças. ROAS é multiplicador. Não presuma margem, objetivo ou benchmarks. Numere campanhas pela ordem de entrada. Indique dados ausentes.\n" + json.dumps(data, allow_nan=False)
-            response = await client.post(RESPONSES_URL, headers={"Authorization": f"Bearer {key}"}, json=responses_payload(model, prompt))
+            url, payload = generation_request(model, prompt)
+            response = await client.post(url, headers={"Authorization": f"Bearer {key}"}, json=payload)
             errors = {401: ("AI_MUSE_AUTH", "Credencial Muse rejeitada."), 403: ("AI_MUSE_PERMISSION", "Permissão Muse insuficiente."), 404: ("AI_MUSE_MODEL", "Modelo ou endpoint Muse indisponível."), 429: ("AI_MUSE_LIMIT", "Limite Muse atingido.")}
             if response.status_code in errors:
                 code, message = errors[response.status_code]
