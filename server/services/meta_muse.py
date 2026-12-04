@@ -29,7 +29,7 @@ async def analyze_campaigns(client_id: str, metrics: list[dict]) -> str:
     fields = ("spend", "impressions", "clicks", "ctr", "cpm", "cpa", "roas", "frequency", "purchases")
     data = [{k: row[k] for k in fields if type(row.get(k)) in (int, float)} for row in metrics[:100]]
     try:
-        async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
             prompt = "Analise métricas agregadas de anúncios Meta em português. Não invente métricas nem execute mudanças. ROAS é multiplicador. Não presuma margem, objetivo ou benchmarks. Numere campanhas pela ordem de entrada. Indique dados ausentes.\n" + json.dumps(data, allow_nan=False)
             response = await client.post(RESPONSES_URL, headers={"Authorization": f"Bearer {key}"}, json=responses_payload(model, prompt))
             errors = {401: ("AI_MUSE_AUTH", "Credencial Muse rejeitada."), 403: ("AI_MUSE_PERMISSION", "Permissão Muse insuficiente."), 404: ("AI_MUSE_MODEL", "Modelo ou endpoint Muse indisponível."), 429: ("AI_MUSE_LIMIT", "Limite Muse atingido.")}
