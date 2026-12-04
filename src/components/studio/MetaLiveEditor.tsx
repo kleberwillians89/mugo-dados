@@ -9,7 +9,7 @@ import type { CalendarItem } from "../../app/studio";
 import Drawer from "../Drawer";
 import MetaCreativeStudio from "./MetaCreativeStudio";
 
-type Props = { draft: AdDraft; month: string; calendar: CalendarItem[]; onUpdated: (draft: AdDraft) => void; onAddCreatives: (adsetId?: string) => Promise<void>; addingCreatives: boolean };
+type Props = { autoOpen?: boolean; draft: AdDraft; month: string; calendar: CalendarItem[]; onUpdated: (draft: AdDraft) => void; onAddCreatives: (adsetId?: string) => Promise<void>; addingCreatives: boolean };
 
 const currency = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const message = (cause: unknown) => cause instanceof Error ? cause.message : "Não foi possível salvar na Meta.";
@@ -20,9 +20,10 @@ const customerGoalLabels: Record<number, string> = {
   2: "Conquistar novos clientes (exclui clientes atuais)",
 };
 
-export default function MetaLiveEditor({ draft, month, calendar, onUpdated, onAddCreatives, addingCreatives }: Props) {
+export default function MetaLiveEditor({ draft, month, calendar, onUpdated, onAddCreatives, addingCreatives, autoOpen }: Props) {
   const clientId = getActiveClientId();
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (autoOpen) setOpen(true); }, [autoOpen]);
   const [budget, setBudget] = useState(draft.payload.daily_budget);
   const [ad, setAd] = useState<AdPayload["ad"]>({ ...draft.payload.ad });
   const [structure, setStructure] = useState<LiveMetaStructure | null>(null);
