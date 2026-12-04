@@ -143,6 +143,17 @@ async def approve_proposal(client_id: str, draft_id: UUID, body: proposals.Appro
         raise _http(error) from None
 
 
+@router.post("/{draft_id}/proposal/reconcile")
+async def reconcile_proposal(client_id: str, draft_id: UUID, authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
+    uid = await require_user_id(authorization)
+    try:
+        row = await drafts.owned(cid, str(draft_id))
+        return {"draft": drafts.view(await proposals.reconcile(row, authorization, uid))}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
 @router.post("/{draft_id}/publish")
 async def publish_campaign(client_id: str, draft_id: UUID, authorization: Optional[str] = Header(default=None),
                           body: proposals.PublicationInput | None = None):
@@ -150,7 +161,10 @@ async def publish_campaign(client_id: str, draft_id: UUID, authorization: Option
     try:
         if body:
             await proposals.require_execution_scope(await drafts.owned(cid, str(draft_id)), body.version, authorization)
-            return {"draft": await publisher.publish(cid, str(draft_id), proposal_version=body.version)}
+            async def authorize(row, version):
+                await require_client_role(cid, authorization, allowed_roles=WRITERS)
+                await proposals.require_execution_scope(row, version, authorization)
+            return {"draft": await publisher.publish(cid, str(draft_id), proposal_version=body.version, authorize=authorize)}
         return {"draft": await publisher.publish(cid, str(draft_id))}
     except StudioError as error:
         raise _http(error) from None

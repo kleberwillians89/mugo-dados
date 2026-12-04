@@ -121,6 +121,22 @@ async def _suggest_geo_targets(
     return resources
 
 
+async def proposal_reference_snapshot(client_id: str, context: Any, payload: dict) -> dict:
+    """Resolve each approved place individually; reject ambiguous or missing matches."""
+    token = await get_google_access_token(client_id, context.connection_id)
+    async with httpx.AsyncClient(timeout=30) as http:
+        resources = []
+        for name in payload["locations"]:
+            matches = await _suggest_geo_targets(http=http, version=_version(),
+                headers=_headers(token, context.login_customer_id), names=[name])
+            if len(matches) != 1:
+                raise StudioError("PROPOSAL_CHANGED")
+            resources.append(matches[0])
+    if not resources:
+        raise StudioError("PROPOSAL_CHANGED")
+    return {"geo_resources": list(dict.fromkeys(resources))}
+
+
 def _operations(customer_id: str, draft_id: str, payload: Dict[str, Any], geo_resources: List[str]) -> List[Dict[str, Any]]:
     budget = f"customers/{customer_id}/campaignBudgets/-1"
     campaign = f"customers/{customer_id}/campaigns/-2"
@@ -201,8 +217,8 @@ async def publication_context(client_id: str) -> Dict[str, Any]:
     }
 
 
-async def publish(client_id: str, draft_id: str, *, proposal_version: str | None = None) -> Dict[str, Any]:
-    from .media_proposals import completed, draft_filters, verify
+async def publish(client_id: str, draft_id: str, *, proposal_version: str | None = None, authorize=None) -> Dict[str, Any]:
+    from .media_proposals import completed, draft_filters, execution_claim, persist_receipt, verify
     row = await drafts.owned(client_id, draft_id)
     if proposal_version and completed(row, proposal_version):
         return drafts.view(row)
@@ -220,13 +236,19 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
     context = await resolve_google_ads_context(client_id)
     proposal_account = {"customer_id": context.customer_id, "connection_id": context.connection_id,
                         "login_customer_id": context.login_customer_id}
+    references = None
     if proposal_version:
         proposal_account["currency"] = await proposal_account_currency(client_id, context)
-    verify(row, payload, proposal_account, "google_ads", proposal_version)
+        references = await proposal_reference_snapshot(client_id, context, payload)
+    verify(row, payload, proposal_account, "google_ads", proposal_version, references)
+    if proposal_version and authorize is not None:
+        await authorize(row, proposal_version)
+    execution = execution_claim(proposal_version)
     claim = await sb_update(
         drafts.TABLE,
         filters=draft_filters(client_id, draft_id, row),
-        patch={"status": "publicando", "error": None, "updated_at": _now()},
+        patch={"status": "publicando", "error": None, "updated_at": _now(),
+                                     **({"proposal_execution": execution} if proposal_version else {})},
     )
     if not claim:
         raise StudioError("AD_PUBLICATION_IN_PROGRESS")
@@ -238,7 +260,7 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
         version = _version()
         headers = _headers(token, context.login_customer_id)
         async with httpx.AsyncClient(timeout=60) as http:
-            geos = await _suggest_geo_targets(
+            geos = references["geo_resources"] if references is not None else await _suggest_geo_targets(
                 http=http, version=version, headers=headers, names=payload["locations"],
             )
             operations = _operations(context.customer_id, draft_id, payload, geos)
@@ -274,6 +296,8 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
             # Resultado incerto nunca volta automaticamente a um estado que
             # aceite retry: isso evita duplicidade após timeout do mutate.
             "status": "publicando" if uncertain else "erro",
+            **({"proposal_execution": {**execution, "state": "preflight_failed"}}
+               if proposal_version and not uncertain else {}),
             "error": f"{code}: {message}"[:600], "updated_at": _now(),
         })
         if isinstance(exc, httpx.RequestError):
@@ -290,7 +314,10 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
     if proposal_version:
         from .media_proposals import confirm_publication
         try:
-            rows = await sb_update(drafts.TABLE, filters={**filters, "status": "eq.publicando"}, patch=final_patch)
+            receipt_row = await persist_receipt(sb_update, row, execution, ids)
+            rows = await sb_update(drafts.TABLE, filters={**draft_filters(client_id, draft_id, receipt_row),
+                "proposal_execution->>token": f"eq.{execution['token']}",
+                "proposal_execution->>state": "eq.confirmed"}, patch=final_patch)
             confirmed = confirm_publication(rows, row, ids)
         except Exception as exc:
             # The provider may have created resources. Never report success or retry automatically.

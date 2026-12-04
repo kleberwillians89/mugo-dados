@@ -13,8 +13,8 @@ Para cada prefixo existente (`/api/clients/{client_id}/studio/ads` e
 
 1. Editar e salvar pelos endpoints de rascunho já existentes.
 2. `POST /{draft_id}/proposal/preview` com o contexto opcional da proposta.
-   O endpoint inscreve o rascunho no fluxo versionado e devolve conteúdo, versão e
-   prontidão. Uma proposta pode ser revisada sem uma conta pronta para aprovação.
+   O endpoint devolve conteúdo, versão e prontidão. Só inscreve um rascunho legado
+   quando a revisão estiver pronta para aprovação. Uma revisão indisponível não converte o fluxo manual.
 3. `POST /{draft_id}/proposal/approve` com `{version, context}`. O contexto tem os
    mesmos campos da prévia: `rationale`, `sources`, `measurement`,
    `success_metrics`, `assumptions` e `brand_context_version`.
@@ -92,10 +92,13 @@ até restabelecer a proteção da versão. A etapa não aplica a migration em pr
    evidências e solicitar reconciliação local autorizada e auditada, usando
    os IDs confirmados, sem operação externa de criação ou ativação. A ausência
    de resultado na consulta não é prova de que nada foi criado.
-5. Esta etapa não inclui endpoint de desbloqueio/reconciliação automática:
-   nenhum operador deve editar diretamente o banco para liberar retry.
-   Uma ação de reconciliação verificada e auditada continua sendo requisito
-   de homologação operacional. Não habilitar o fluxo em produção sem ela.
+5. O endpoint POST /{draft_id}/proposal/reconcile e a ação Recuperar registro local
+   só atuam quando a resposta completa da criação foi persistida como comprovante
+   pelo backend, com IDs de campanha e componentes e conta correspondentes.
+   A operação compara versão, tenant, revisão, token e estado, grava o operador e
+   horário e não chama os provedores. Se o comprovante não existir ou estiver
+   incompleto, mantém o bloqueio. Nenhum operador deve editar diretamente o banco
+   para liberar retry. Não há resolução automática de timeouts sem comprovante.
 
 ### Sequência e rollback
 
@@ -113,3 +116,33 @@ backend que desconheça proposal_reviews, bloquear as rotas de publicação
 antes do rollback e mantê-las bloqueadas até restaurar uma versão protegida.
 Não remover a coluna nem descartar histórico de aprovação. O procedimento de
 bloqueio operacional não foi executado nem comprovado neste ambiente.
+
+
+## Proteções complementares
+
+- Antes de aprovar e publicar, resolver público e pixel Meta e localizações Google.
+  Mudanças invalidam a versão. A criação usa a segmentação/geos resolvidos, sem
+  nova resolução implícita. A composição dinâmica das listas e o comportamento
+  futuro do provedor não são congelados.
+- Meta: no fluxo versionado, verificar os arquivos da própria empresa no Storage
+  público configurado (studio-art/studio-library), sem redirecionamento ou URL
+  arbitrária, até 32 MiB agregados. Imagem e vídeo devem ter formato aceito;
+  vídeo exige capa explícita. Guardar SHA-256, tamanho e tipo no snapshot.
+  Revalidar antes de qualquer criação e enviar os mesmos bytes, sem reutilizar
+  prévias de vídeo. Posts existentes, perfil Instagram e públicos automáticos
+  de retenção/remarketing ainda não são suportados pela aprovação versionada.
+  Rascunhos manuais não inscritos continuam disponíveis. Páginas de destino
+  externas são vinculadas por URL, não congeladas.
+- A aprovação e a execução exigem mídia comercialmente disponível, edição
+  efetiva e visibilidade das fontes. A guarda de escrita é repetida antes da
+  reivindicação. Não resolve as limitações da autorização central em revisão.
+- O trigger da 000195 recusa reivindicações antigas sem token/versão, alteração
+  de proposta em publicação e finalização sem comprovante. Não substitui o
+  bloqueio das rotas em rollback: backends antigos podem criar novos rascunhos
+  legados ou operar campanhas já criadas. Não remover o trigger durante rollback.
+- As cópias de propostas versionadas exigem nova aprovação, exceto a operação
+  manual distinta de adicionar anúncios a campanha existente. Uma proposta
+  incerta não pode ser duplicada pela operação normal de cópia.
+- Limites: não há chamada a contas reais nestes testes; a semântica das respostas
+  dos provedores, a integração PostgREST e a autorização final precisam de
+  homologação. Não aplicar a migration em produção enquanto pendentes.

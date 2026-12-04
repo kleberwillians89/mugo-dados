@@ -96,6 +96,7 @@ def clean_payload(value: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def view(row: Dict[str, Any]) -> Dict[str, Any]:
+    from .media_proposals import recovery_available
     payload = row.get("payload") or {}
     ids = row.get("meta_ids") or {}
     campaign_id = str(ids.get("campaign_id") or "")
@@ -107,6 +108,7 @@ def view(row: Dict[str, Any]) -> Dict[str, Any]:
         "updated_at": row.get("updated_at"),
         "publication_available": True,
         "proposal_required": row.get("proposal_reviews") is not None,
+        "recovery_available": recovery_available(row),
         "external_ids": ids,
         "error": row.get("error"),
         "published_at": row.get("published_at"),
@@ -143,11 +145,14 @@ async def create(client_id: str, user_id: str, data: Dict[str, Any]) -> Dict[str
 async def duplicate(client_id: str, draft_id: str, user_id: str) -> Dict[str, Any]:
     """Copy planning without reusing published campaign IDs or delivery state."""
     previous = await owned(client_id, draft_id)
+    if previous.get("status") == "publicando" and previous.get("proposal_reviews") is not None:
+        raise StudioError("AD_PUBLICATION_IN_PROGRESS")
     payload = clean_payload(previous.get("payload") or {})
     payload["name"] = (payload["name"][:112] + " · cópia")[:120]
     created = await sb_insert(TABLE, {
         "client_id": client_id, "payload": payload,
         "status": "rascunho", "created_by": user_id,
+        **({"proposal_reviews": []} if previous.get("proposal_reviews") is not None else {}),
     })
     if not created:
         raise StudioError("AD_SAVE_FAILED")

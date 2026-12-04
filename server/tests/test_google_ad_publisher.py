@@ -147,22 +147,30 @@ class PublishTests(IsolatedAsyncioTestCase):
         base = {**ROW, "updated_at": "2026-12-01T10:00:00+00:00", "proposal_reviews": []}
         account = {"customer_id": CONTEXT.customer_id, "connection_id": CONTEXT.connection_id,
                    "login_customer_id": None, "currency": "BRL"}
-        scope = {"sources": [{"source": "paid_media", "commercial": {"state": "available"}}]}
+        scope = {"sources": [{"source": "paid_media", "commercial": {"state": "available"}, "permissions": {"module_edit": True}}]}
         candidate = proposals.review(base, publisher.drafts.clean_payload(PAYLOAD), account, "google_ads",
-                                     proposals.ProposalContext(), scope)
+                                     proposals.ProposalContext(), scope, {"geo_resources": ["geoTargetConstants/20123"]})
         with patch.object(proposals, "sb_update", AsyncMock(return_value=[base])) as approval:
             await proposals.approve(base, candidate, candidate["version"], "approver")
         row = {**base, **approval.await_args.kwargs["patch"]}
-        updates = AsyncMock(side_effect=[[row], []])
+        current = dict(row)
+        async def update(_table, *, filters, patch):
+            if patch.get("status") == "publicada":
+                return []
+            current.update(patch)
+            return [dict(current)]
+        updates = AsyncMock(side_effect=update)
         with patch.object(publisher.drafts, "owned", AsyncMock(return_value=row)), \
              patch.object(publisher, "resolve_google_ads_context", AsyncMock(return_value=CONTEXT)), \
              patch.object(publisher, "proposal_account_currency", AsyncMock(return_value="BRL")), \
+             patch.object(publisher, "proposal_reference_snapshot", AsyncMock(return_value={"geo_resources": ["geoTargetConstants/20123"]})), \
              patch.object(publisher, "get_google_access_token", AsyncMock(return_value="access-token")), \
              patch.object(publisher, "sb_update", updates), \
              patch.object(publisher.httpx, "AsyncClient", return_value=FakeHttp()):
             with self.assertRaisesRegex(StudioError, "AD_PUBLICATION_UNCERTAIN"):
                 await publisher.publish("tenant-a", ROW["id"], proposal_version=candidate["version"])
         self.assertEqual(updates.await_args_list[-1].kwargs["filters"]["status"], "eq.publicando")
+        self.assertTrue(proposals.recovery_available(current))
         mutate = [call for call in FakeHttp.calls if call[0].endswith("googleAds:mutate")]
         self.assertEqual(sum(not call[2]["validateOnly"] for call in mutate), 1)
         budget = mutate[-1][2]["mutateOperations"][0]["campaignBudgetOperation"]["create"]

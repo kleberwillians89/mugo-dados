@@ -18,6 +18,9 @@ function AnalysisText({ value }: { value: string }) {
   })}</div>)}</div>;
 }
 
+type Report = Awaited<ReturnType<typeof analyzeMetaMuse>>;
+const reports = new Map<string, { result: Report; at: string; days: number }[]>();
+
 export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId: string; onManage?: (campaignId?: string) => void }) {
   const [plan, setPlan] = useState<PlanVsActual | null>(null);
   const [planError, setPlanError] = useState(false);
@@ -30,20 +33,24 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
       .catch(() => { if (active) setPlanError(true); });
     return () => { active = false; };
   }, [clientId]);
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState(() => reports.get(clientId)?.[0]?.days ?? 30);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<Awaited<ReturnType<typeof analyzeMetaMuse>> | null>(null);
+  const [history, setHistory] = useState(() => reports.get(clientId) ?? []);
+  const [result, setResult] = useState<Report | null>(() => reports.get(clientId)?.[0]?.result ?? null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   async function run() {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    setBusy(true); setError(""); setResult(null);
+    setBusy(true); setError("");
     try {
       const response = await analyzeMetaMuse(clientId, days, controller.signal);
-      if (!controller.signal.aborted) setResult(response);
+      if (!controller.signal.aborted && getActiveClientId() === clientId) {
+        const next = [{ result: response, at: new Date().toISOString(), days }, ...(reports.get(clientId) ?? [])].slice(0, 5);
+        reports.set(clientId, next); setHistory(next); setResult(response);
+      }
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Não foi possível analisar.");
     } finally {
@@ -68,19 +75,21 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
       <small>Referência para revisão humana; ainda não é um limite automático de execução.</small>
     </div>
     <div className="muse-toolbar">
-      <label><Clock size={16}/> Período <select value={days} disabled={busy} onChange={e => { setDays(Number(e.target.value)); setResult(null); setError(""); }}>
+      <label><Clock size={16}/> Período <select value={days} disabled={busy} onChange={e => { setDays(Number(e.target.value)); setError(""); }}>
         <option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option>
       </select></label>
       <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {busy ? "Analisando…" : result ? "Atualizar análise" : "Analisar campanhas com IA"}</button>
     </div>
     {error ? <p role="alert" className="studioError">{error}</p> : null}
-    {busy ? <p role="status" className="muse-empty">Consultando métricas, diagnóstico Muse e consolidação Mugô IA…</p> : null}
+    {busy ? <p role="status" className="muse-empty">Atualizando inteligência… A última análise permanece disponível.</p> : null}
     {result ? <div aria-live="polite">
       <div className="muse-result-header"><FileText size={20}/><div><strong>Relatório de inteligência</strong><p className="ds-caption">{result.date_range?.since} a {result.date_range?.until} · {result.campaigns.length} {result.campaigns.length === 1 ? "campanha" : "campanhas"}</p></div></div>
       <p className="ds-caption">{result.providers?.join(" + ") || "Muse"}{result.partial ? " · Um dos provedores está indisponível; exibindo análise parcial." : ""}</p>
       <div className="muse-plan-context"><strong>{activeCount} campanhas ativas · {(result.campaigns.length - activeCount)} referências históricas</strong><p>As recomendações operacionais são direcionadas às campanhas ativas. O histórico orienta novos testes.</p></div>
-      <details className="muse-diagnostic"><summary>Diagnóstico completo e evidências</summary><AnalysisText value={result.analysis}/></details>
+      <div className="muse-summary"><h3>Diagnóstico da gestão</h3><AnalysisText value={result.analysis.split(/\n##\s+(?:Evidências|Próximas ações|Limitações)/i)[0]}/></div>
       {result.recommendations?.length ? <div className="muse-recommendations"><h3>Prioridades das campanhas ativas</h3>{result.recommendations.map((item,i) => <div className="muse-recommendation" key={`${item.campaign_id}-${i}`}><small>Prioridade {i+1} · Meta Ads</small><strong>{item.campaign_name || item.campaign_id}</strong><p>{item.action}</p><p><strong>Justificativa:</strong> {item.reason}</p><p><strong>Risco:</strong> {item.risk}</p><small>Revisão manual necessária. Nenhuma alteração executada.</small>{onManage ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Revisar verba e criativos desta campanha</button> : null}</div>)}</div> : null}
+      <details className="muse-diagnostic"><summary>Relatório completo e evidências</summary><AnalysisText value={result.analysis}/></details>
+      <details className="muse-diagnostic"><summary>Histórico desta sessão ({history.length})</summary>{history.map((entry, i) => <details key={entry.at + i}><summary>{new Date(entry.at).toLocaleString("pt-BR")} · {entry.days} dias</summary><AnalysisText value={entry.result.analysis}/></details>)}</details>
       {!result.recommendations?.length ? <p className="ds-caption">Nenhuma recomendação operacional validada para campanhas ativas neste relatório.</p> : null}
       {onManage ? <button type="button" className="ds-button is-primary" onClick={() => onManage()}>Revisar campanhas no Meta Ads</button> : null}
       <p className="ds-caption muse-note">Análise gerada por IA. Revise as recomendações antes de alterar campanhas.</p>

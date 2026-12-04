@@ -5,6 +5,7 @@ import hashlib
 import json
 from datetime import date, datetime, timezone
 from typing import Any
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -66,7 +67,7 @@ def _content(row: dict, payload: dict, account: dict | None, platform: str) -> d
 
 
 def review(row: dict, payload: dict, account: dict | None, platform: str,
-           context: ProposalContext, inventory: dict) -> dict:
+           context: ProposalContext, inventory: dict, references: dict | None = None) -> dict:
     sources = {item["source"]: item for item in inventory["sources"]}
     used = list(dict.fromkeys(context.sources))
     if any(key not in sources for key in used):
@@ -77,13 +78,14 @@ def review(row: dict, payload: dict, account: dict | None, platform: str,
     if any(len(entry) > 250 for key in ("success_metrics", "assumptions") for entry in info[key]):
         raise StudioError("PROPOSAL_CHANGED")
     content = _content(row, payload, account, platform)
-    snapshot = {**content, "context": info}
+    snapshot = {**content, "context": info, "references": references}
     serialized = json.dumps([_revision(row.get("updated_at")), snapshot], sort_keys=True,
                             ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     media = sources.get("paid_media")
     return {"version": hashlib.sha256(serialized.encode()).hexdigest(), "snapshot": snapshot,
-            "can_approve": bool(account and account.get("currency") == "BRL" and media and media["commercial"]["state"] != "not_in_plan"
-                                and row.get("status") in EDITABLE)}
+            "can_approve": bool(account and account.get("currency") == "BRL" and media and media.get("commercial", {}).get("state") == "available"
+                                and media.get("permissions", {}).get("module_edit") is True
+                                and references is not None and row.get("status") in EDITABLE)}
 
 
 async def approve(row: dict, candidate: dict, requested_version: str, user_id: str) -> dict:
@@ -102,7 +104,7 @@ async def approve(row: dict, candidate: dict, requested_version: str, user_id: s
     return record
 
 
-def verify(row: dict, payload: dict, account: dict, platform: str, version: str | None) -> None:
+def verify(row: dict, payload: dict, account: dict, platform: str, version: str | None, references: dict | None = None) -> None:
     history = row.get("proposal_reviews") or []
     if row.get("proposal_reviews") is None and not version:
         return  # Existing manual drafts keep their own route and safeguards.
@@ -112,7 +114,8 @@ def verify(row: dict, payload: dict, account: dict, platform: str, version: str 
         raise StudioError("PROPOSAL_CURRENCY_UNSUPPORTED")
     current = history[-1]
     content = _content(row, payload, account, platform)
-    if (current["version"] != version or _revision(row.get("updated_at")) != _revision(current["revision"])
+    if (references is None or current["snapshot"].get("references") != references
+            or current["version"] != version or _revision(row.get("updated_at")) != _revision(current["revision"])
             or any(current["snapshot"].get(key) != item for key, item in content.items())):
         raise StudioError("PROPOSAL_CHANGED")
 
@@ -138,6 +141,85 @@ def confirm_publication(rows: list[dict], draft: dict, expected_ids: dict) -> di
     return row
 
 
+def execution_claim(version: str | None) -> dict:
+    return {"version": version, "token": str(uuid4()), "state": "running",
+            "started_at": datetime.now(timezone.utc).isoformat()} if version else {}
+
+
+def complete_ids(row: dict, ids: dict) -> bool:
+    history = row.get("proposal_reviews") or []
+    if not history or not ids.get("campaign_id"):
+        return False
+    snapshot = history[-1].get("snapshot") or {}
+    account = snapshot.get("account") or {}
+    if snapshot.get("platform") == "google_ads":
+        resources = ids.get("resources") or {}
+        customer = account.get("customer_id")
+        return bool(customer and ids.get("customer_id") == customer
+                    and ids.get("connection_id") == account.get("connection_id")
+                    and all(str(resources.get(key, "")).startswith(f"customers/{customer}/")
+                            for key in ("campaignBudgetResult", "campaignResult", "adGroupResult", "adGroupAdResult"))
+                    and resources["campaignResult"].rsplit("/", 1)[-1] == ids["campaign_id"])
+    if snapshot.get("platform") == "meta":
+        from .meta_ad_publisher import ad_units
+        campaign = snapshot.get("campaign") or {}
+        units = ad_units(campaign.get("ad") or {})
+        # All units must have distinct IDs, including multiple creatives.
+        ads, creatives = ids.get("ad_ids") or [], ids.get("creative_ids") or []
+        return bool(ids.get("ad_account_id") == account.get("act") and ids.get("adset_id")
+                    and units and len(ads) == len(creatives) == len(units)
+                    and all(ads) and all(creatives) and len(set(ads)) == len(ads)
+                    and len(set(creatives)) == len(creatives))
+    return False
+
+
+def recovery_available(row: dict) -> bool:
+    execution = row.get("proposal_execution") or {}
+    history = row.get("proposal_reviews") or []
+    return bool(row.get("status") == "publicando" and history and execution.get("state") == "confirmed"
+                and execution.get("version") == history[-1].get("version")
+                and execution.get("token") and execution.get("confirmed_at")
+                and complete_ids(row, execution.get("ids") or {})
+                and row.get("meta_ids") == execution.get("ids"))
+
+
+async def persist_receipt(update, row: dict, claim: dict, ids: dict) -> dict:
+    """Store proof of a completed provider call BEFORE attempting final local state."""
+    if not complete_ids(row, ids):
+        raise StudioError("AD_PUBLICATION_UNCERTAIN")
+    receipt = {**claim, "state": "confirmed", "ids": ids,
+               "confirmed_at": datetime.now(timezone.utc).isoformat()}
+    filters = {"client_id": f"eq.{row['client_id']}", "id": f"eq.{row['id']}",
+               "status": "eq.publicando", "proposal_execution->>token": f"eq.{claim['token']}",
+               "proposal_execution->>state": "eq.running"}
+    try:
+        rows = await update(TABLE, filters=filters, patch={"proposal_execution": receipt, "meta_ids": ids,
+                            "updated_at": datetime.now(timezone.utc).isoformat()})
+        if (len(rows) != 1 or str(rows[0].get("id")) != str(row["id"])
+                or rows[0].get("client_id") != row["client_id"] or rows[0].get("proposal_execution") != receipt
+                or not recovery_available(rows[0])):
+            raise StudioError("AD_PUBLICATION_UNCERTAIN")
+    except Exception as exc:
+        raise StudioError("AD_PUBLICATION_UNCERTAIN") from exc
+    return rows[0]
+
+
+async def reconcile(row: dict, authorization: str | None, user_id: str) -> dict:
+    """Reconcile a previously confirmed provider result, never create or activate anything."""
+    if not recovery_available(row):
+        raise StudioError("PROPOSAL_RECOVERY_UNAVAILABLE")
+    execution = row["proposal_execution"]
+    await require_execution_scope(row, execution["version"], authorization)
+    now = datetime.now(timezone.utc).isoformat()
+    receipt = {**execution, "reconciled_by": user_id, "reconciled_at": now}
+    filters = {**draft_filters(row["client_id"], str(row["id"]), row),
+               "proposal_execution->>token": f"eq.{execution['token']}",
+               "proposal_execution->>state": "eq.confirmed"}
+    rows = await sb_update(TABLE, filters=filters, patch={"status": "publicada", "error": None,
+                           "proposal_execution": receipt, "published_at": execution["confirmed_at"], "updated_at": now})
+    return confirm_publication(rows, row, execution["ids"])
+
+
 class PublicationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -152,7 +234,7 @@ async def evidence(client_id: str, authorization: str | None) -> dict:
 
 async def prepare(row: dict) -> dict:
     """Enroll a draft in the versioned flow before presenting it to a reviewer."""
-    if "proposal_reviews" not in row:
+    if "proposal_reviews" not in row or "proposal_execution" not in row:
         raise StudioError("PROPOSAL_MIGRATION_PENDING")
     if row["proposal_reviews"] is not None:
         return row
@@ -178,26 +260,41 @@ async def current_review(client_id: str, draft_id: str, platform: str, authoriza
         row = await google_ad_drafts.owned(client_id, draft_id)
         payload = google_ad_drafts.clean_payload(row.get("payload") or {})
         missing = google_ad_publisher.readiness(payload)
-    if enroll:
-        row = await prepare(row)
+    scope = await evidence(client_id, authorization)
+    media = next((item for item in scope["sources"] if item["source"] == "paid_media"), {})
+    if media.get("permissions", {}).get("module_edit") is not True or media.get("commercial", {}).get("state") != "available":
+        raise StudioError("PROPOSAL_NOT_READY")
     account = None
+    references = None
     try:
         if platform == "meta":
             connection = await meta_ad_publisher._context(client_id)
             account = {key: connection.get(key) for key in ("act", "page_id", "ig_id", "connection_id")}
             account["currency"] = await meta_ad_publisher.proposal_account_currency(connection)
+            if not missing and account["currency"] == "BRL":
+                references = await meta_ad_publisher.proposal_reference_snapshot(payload, connection, client_id=client_id)
         else:
             connection = await google_ad_publisher.resolve_google_ads_context(client_id)
             account = {"customer_id": connection.customer_id, "connection_id": connection.connection_id,
                        "login_customer_id": connection.login_customer_id,
                        "currency": await google_ad_publisher.proposal_account_currency(client_id, connection)}
-    except (StudioError, IntegrationError):
-        pass
-    candidate = review(row, payload, account, platform, context, await evidence(client_id, authorization))
+            if not missing and account["currency"] == "BRL":
+                references = await google_ad_publisher.proposal_reference_snapshot(client_id, connection, payload)
+    except (StudioError, IntegrationError) as exc:
+        if getattr(exc, "code", None) == "PROPOSAL_ASSET_UNVERIFIED":
+            missing = [*missing, "Use criativos da própria empresa enviados ao Mugoverso, até 32 MB no total"]
+    candidate = review(row, payload, account, platform, context, scope, references)
     if account and account.get("currency") != "BRL":
         missing = [*missing, "Moeda da conta diferente de BRL ou não confirmada"]
+    if account and account.get("currency") == "BRL" and references is None and not missing:
+        missing = [*missing, "Referências externas não verificadas. Confira público, localização e criativos."]
     candidate["missing"] = missing
     candidate["can_approve"] = candidate["can_approve"] and not missing
+    if enroll and candidate["can_approve"]:
+        row = await prepare(row)
+        candidate = review(row, payload, account, platform, context, scope, references)
+        candidate["missing"] = missing
+    candidate["enrolled"] = row.get("proposal_reviews") is not None
     return row, candidate
 
 
@@ -208,11 +305,13 @@ async def require_execution_scope(row: dict, version: str, authorization: str | 
     sources = {item["source"]: item for item in (await evidence(row["client_id"], authorization))["sources"]}
     media = sources.get("paid_media")
     used = history[-1]["snapshot"]["context"]["sources"]
-    if not media or media["commercial"]["state"] == "not_in_plan" or any(key not in sources for key in used):
+    if not media or media.get("commercial", {}).get("state") != "available" or media.get("permissions", {}).get("module_edit") is not True or any(key not in sources for key in used):
         raise StudioError("PROPOSAL_NOT_READY")
 
 
 ERRORS = {
+    "PROPOSAL_ASSET_UNVERIFIED": (409, "Use criativos da própria empresa enviados ao Mugoverso, de até 32 MB no total. Não foi possível verificar os arquivos."),
+    "PROPOSAL_RECOVERY_UNAVAILABLE": (409, "Não há confirmação completa do provedor para recuperar esta publicação. Mantenha o bloqueio e solicite conferência."),
     "PROPOSAL_CURRENCY_UNSUPPORTED": (409, "A moeda da conta precisa ser confirmada como BRL antes de criar esta campanha."),
     "PROPOSAL_CHANGED": (409, "A proposta mudou. Revise e aprove a versão atual."),
     "PROPOSAL_NOT_READY": (409, "A proposta ainda não está pronta. Confira a conta, os campos e os acessos."),

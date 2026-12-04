@@ -7,12 +7,14 @@ type Platform = "meta" | "google_ads";
 type Review = {
   version: string;
   can_approve: boolean;
+  enrolled?: boolean;
   missing: string[];
   snapshot: {
     account: { act?: string; customer_id?: string; currency?: string } | null;
     campaign: Record<string, unknown>;
     budget: { amount: number | null; type: string; planned_total: number | null; days: number | null };
     context: Record<string, unknown>;
+    references?: Record<string, unknown> | null;
   };
 };
 
@@ -35,6 +37,8 @@ const labels: Record<string, string> = {
   conversion_location: "Local de conversão", performance_goal: "Meta de desempenho", bid_strategy: "Estratégia de lance",
   rationale: "Justificativa", sources: "Fontes", measurement: "Mensuração", success_metrics: "Indicadores de sucesso",
   assumptions: "Premissas e limitações", brand_context_version: "Versão do Contexto da Marca", source_campaign: "Campanha de origem",
+  assets: "Arquivos verificados", sha256: "Identificador do conteúdo", bytes: "Tamanho em bytes",
+  geo_resources: "Localizações verificadas", targeting: "Segmentação resolvida", audience_definitions: "Definições de públicos",
   contains_eu_political_advertising: "Publicidade política na União Europeia",
 };
 const values: Record<string, string> = { daily: "Diário", lifetime: "Total no período", campaign: "Campanha",
@@ -59,7 +63,7 @@ function subset(fields: Record<string, unknown>, keys: string[]) {
 }
 
 export default function CampaignProposalReview<T>({
-  platform, draftId, disabled, beforeReview, onEnrolled, onPublished,
+  platform, draftId, disabled, beforeReview, onEnrolled, onPublished, onPublicationError,
 }: {
   platform: Platform;
   draftId: string;
@@ -67,6 +71,7 @@ export default function CampaignProposalReview<T>({
   beforeReview?: () => Promise<unknown>;
   onEnrolled?: () => void;
   onPublished: (draft: T) => void;
+  onPublicationError?: () => void;
 }) {
   const [review, setReview] = useState<Review | null>(null);
   const [approved, setApproved] = useState(false);
@@ -92,7 +97,7 @@ export default function CampaignProposalReview<T>({
         const response = await http<Review>(url, init);
         if (getActiveClientId() === tenant) {
           setReview(response);
-          onEnrolled?.();
+          if (response.enrolled !== false) onEnrolled?.();
         }
       } else if (action === "approve") {
         await http(url, init);
@@ -104,6 +109,7 @@ export default function CampaignProposalReview<T>({
     } catch (cause) {
       if (getActiveClientId() === tenant) {
         setError(cause instanceof Error ? cause.message : "Não foi possível concluir esta etapa.");
+        if (action === "publish") onPublicationError?.();
       }
     } finally { setBusy(false); }
   }
@@ -141,7 +147,8 @@ export default function CampaignProposalReview<T>({
         <details><summary>Configurações detalhadas da versão</summary>
           <ReviewFields fields={Object.fromEntries(Object.entries(campaign).filter(([key]) =>
             !["objective", "name", "start_date", "end_date", "audience", "locations", "ad", "headlines", "descriptions", "keywords", "final_url"].includes(key)))} />
-          </details>
+          {review.snapshot.references ? <ReviewFields fields={review.snapshot.references} /> : null}
+        </details>
       </div>
       {review.missing.length ? <p role="status">Confira: {review.missing.join(", ")}.</p> : null}
       {!review.can_approve ? <p role="status">Aprovação indisponível. Confira os campos, a conta e os acessos.</p> : null}

@@ -97,6 +97,7 @@ export type AdPayload = {
 };
 export type AdDraft = {
   proposal_required?: boolean;
+  recovery_available?: boolean;
   id: string; month: string | null; source_campaign: string | null; status: "rascunho" | "publicando" | "publicada" | "erro";
   payload: AdPayload; missing: string[]; meta_ids: Record<string, string>; ads_manager_url: string | null; error: string | null; joined?: boolean;
   published_at: string | null; updated_at: string | null;
@@ -124,9 +125,17 @@ export const generateAdDraft = (input: { month?: string; objective: string; days
   http<{ draft: AdDraft }>(base(), { method: "POST", body: JSON.stringify(input), timeoutMs: 120_000 });
 export const saveAdDraft = (id: string, payload: AdPayload) =>
   http<{ draft: AdDraft }>(base(`/${encodeURIComponent(id)}`), { method: "PUT", body: JSON.stringify({ payload }) });
+export const reconcileAdDraft = (id: string) =>
+  http<{ draft: AdDraft }>(base(`/${encodeURIComponent(id)}/proposal/reconcile`), { method: "POST" });
 export const publishAdDraft = (id: string) =>
   http<{ draft: AdDraft }>(base(`/${encodeURIComponent(id)}/publish`), { method: "POST", timeoutMs: 180_000 });
 /** Atualiza verba na Meta e só confirma após read-back do provedor. */
+export const updateLiveMetaName = (id: string, name: string) =>
+  http<{ draft: AdDraft; meta_confirmed: true }>(
+    base(`/${encodeURIComponent(id)}/edit-name`),
+    { method: "POST", body: JSON.stringify({ name, confirm: true }), timeoutMs: 60_000 }
+  );
+
 export const updateLiveMetaBudget = (id: string, dailyBudget: number) =>
   http<{ draft: AdDraft; meta_confirmed: true; budget_level: string }>(
     base(`/${encodeURIComponent(id)}/edit-budget`),

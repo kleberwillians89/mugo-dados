@@ -427,6 +427,24 @@ async def read_live_overview(client_id: str, authorization: Optional[str] = Head
         raise _http(exc) from None
 
 
+class UpdateLiveNameInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=120)
+    confirm: bool
+
+
+@router.post("/{draft_id}/edit-name")
+async def edit_published_meta_name(client_id: str, draft_id: UUID, body: UpdateLiveNameInput,
+                                   authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY)
+    if not body.confirm:
+        raise HTTPException(status_code=422, detail="Confirme a alteração do nome na Meta.")
+    try:
+        return await pub.edit_live_name(cid, str(draft_id), body.name)
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
 class UpdateLiveBudgetInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     daily_budget: float = Field(gt=0, le=1_000_000)
@@ -611,6 +629,17 @@ async def approve_proposal(client_id: str, draft_id: UUID, body: proposals.Appro
         raise _http(exc) from None
 
 
+@router.post("/{draft_id}/proposal/reconcile")
+async def reconcile_proposal(client_id: str, draft_id: UUID, authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY)
+    uid = await require_user_id(authorization)
+    try:
+        row = await pub._draft(cid, str(draft_id))
+        return {"draft": pub._view(await proposals.reconcile(row, authorization, uid))}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
 @router.post("/{draft_id}/publish")
 async def publish_draft(client_id: str, draft_id: UUID, authorization: Optional[str] = Header(default=None),
                           body: proposals.PublicationInput | None = None):
@@ -618,7 +647,10 @@ async def publish_draft(client_id: str, draft_id: UUID, authorization: Optional[
     try:
         if body:
             await proposals.require_execution_scope(await pub._draft(cid, str(draft_id)), body.version, authorization)
-            return {"draft": await pub.publish(cid, str(draft_id), proposal_version=body.version)}
+            async def authorize(row, version):
+                await require_client_role(cid, authorization, allowed_roles=AGENCY)
+                await proposals.require_execution_scope(row, version, authorization)
+            return {"draft": await pub.publish(cid, str(draft_id), proposal_version=body.version, authorize=authorize)}
         return {"draft": await pub.publish(cid, str(draft_id))}
     except StudioError as exc:
         raise _http(exc) from None
