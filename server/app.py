@@ -1168,6 +1168,7 @@ async def api_campaigns_muse_analysis(
                 "Não invente metas, orçamento mensal, dados Google ou resultados. "
                 "Use o plano aprovado como referência, sem aumentar o orçamento total. "
                  "Priorize exclusivamente campanhas com status ACTIVE nas ações operacionais. Campanhas pausadas ou encerradas servem apenas como aprendizado histórico; não recomende reativação. "
+                "Use windows de 7, 30 e 90 dias por campanha para distinguir desempenho recente e histórico. Janelas se sobrepõem: nunca some seus totais. Null significa indisponível, não zero. Compare taxas e custos unitários, não totais de períodos desiguais. "
                 "Compare resultados apenas entre objetivos equivalentes; CTR de tráfego não é referência de sucesso para reconhecimento. Não infira vendas por cliques nem causalidade por correlação. "
                 "Se não houver plano aprovado ou mensuração confiável, não proponha aumento ou realocação de verba; priorize investigação. "
                 "Em português brasileiro, proponha até quatro ações fundamentadas, sem executar alterações. "
