@@ -239,7 +239,8 @@ def merge_ga4_origins(orders: List[Dict[str, Any]], transactions: Dict[str, Dict
     return matched
 
 
-async def build_sales_by_origin(client_id: str, *, start: Optional[str] = None, end: Optional[str] = None) -> Dict[str, Any]:
+async def build_sales_by_origin(client_id: str, *, start: Optional[str] = None, end: Optional[str] = None,
+                                compare_ai: bool = False) -> Dict[str, Any]:
     period = resolve_period(start=start, end=end)
     start_utc, end_utc = period.utc_bounds()
     if client_id == "pace-sneakers-demo":
@@ -269,6 +270,11 @@ async def build_sales_by_origin(client_id: str, *, start: Optional[str] = None, 
     window_start = (period.start - timedelta(days=2)).isoformat()
     window_end = (period.end + timedelta(days=2)).isoformat()
     matched = merge_ga4_origins(orders, await _ga4_transactions(client_id, window_start, window_end))
+    if compare_ai:
+        from .ai_sales_attribution import compare_ai_origins
+        id_field = "shopify_order_id" if provider == SHOPIFY else "order_id"
+        return {**base, "status": "partial" if truncated else "available", "truncated": truncated,
+                "ai_origin_comparison": compare_ai_origins(orders, id_field, commerce_provider=provider)}
     result = aggregate_sales_by_origin(orders)
     result["totals"]["orders_with_ga4_origin"] = matched
     notes = [

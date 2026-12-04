@@ -26,3 +26,25 @@ async def read_sales_by_origin(
     except Exception as exc:
         print(f"[sales_by_origin] client_id={cid} status=error error_type={exc.__class__.__name__}")
         raise HTTPException(503, "Não foi possível carregar as vendas por origem. Tente novamente.") from None
+
+
+@router.get("/ai-comparison")
+async def read_ai_origin_comparison(
+    client_id: str,
+    start: date,
+    end: date,
+    authorization: str | None = Header(default=None),
+):
+    """Compara origens em memória usando o mesmo recorte da receita consolidada."""
+    cid = await require_client_read(client_id, authorization)
+    if start < date(2026, 1, 1) or end < start or (end - start).days > 365:
+        raise HTTPException(422, "Informe um período válido, a partir de 01/01/2026, de até 366 dias.")
+    try:
+        result = await build_sales_by_origin(cid, start=start.isoformat(), end=end.isoformat(), compare_ai=True)
+    except Exception as exc:
+        print(f"[sales_by_origin] status=ai_comparison_error error_type={type(exc).__name__}")
+        raise HTTPException(503, "Não foi possível comparar as origens agora.") from None
+    return {
+        "period": result["period"], "provider": result["provider"], "status": result["status"],
+        "truncated": result.get("truncated"), "comparison": result.get("ai_origin_comparison"),
+    }
