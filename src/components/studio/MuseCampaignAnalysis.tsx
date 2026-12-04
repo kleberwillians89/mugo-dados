@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, Clock, FileText, RefreshCw } from "lucide-react";
 import "./MuseCampaignAnalysis.css";
+import { getPlan, type PlanVsActual } from "../../app/media";
+import { getActiveClientId } from "../../app/activeClient";
 import { analyzeMetaMuse } from "../../app/api";
 
 function inlineText(value: string) {
@@ -16,7 +18,18 @@ function AnalysisText({ value }: { value: string }) {
   })}</div>)}</div>;
 }
 
-export default function MuseCampaignAnalysis({ clientId }: { clientId: string }) {
+export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId: string; onManage?: () => void }) {
+  const [plan, setPlan] = useState<PlanVsActual | null>(null);
+  const [planError, setPlanError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const now = new Date();
+    const month = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
+    setPlan(null); setPlanError(false);
+    getPlan(month).then(value => { if (active && getActiveClientId() === clientId) setPlan(value); })
+      .catch(() => { if (active) setPlanError(true); });
+    return () => { active = false; };
+  }, [clientId]);
   const [days, setDays] = useState(30);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,11 +60,17 @@ export default function MuseCampaignAnalysis({ clientId }: { clientId: string })
       </div></div>
       <span className="muse-readonly">Somente leitura</span>
     </div>
+    <div className="muse-plan-context">
+      <strong>Orçamento do mês</strong>
+      {plan?.plan?.status === "aprovado" ? <><p>{plan.plan.budget.toLocaleString("pt-BR", {style:"currency",currency:"BRL"})} · Plano aprovado</p>
+        {plan.channels.map(channel => <p key={channel.channel}>{channel.label}: realizado {channel.spent.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} / planejado {channel.planned_spend == null ? "—" : channel.planned_spend.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</p>)}</> : <p>{planError ? "Não foi possível consultar o planejamento." : plan ? "Nenhum plano aprovado neste mês." : "Consultando planejamento…"}</p>}
+      <small>Referência para revisão humana; ainda não é um limite automático de execução.</small>
+    </div>
     <div className="muse-toolbar">
       <label><Clock size={16}/> Período <select value={days} disabled={busy} onChange={e => { setDays(Number(e.target.value)); setResult(null); setError(""); }}>
         <option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option>
       </select></label>
-      <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {busy ? "Analisando…" : result ? "Atualizar análise" : "Analisar com Muse"}</button>
+      <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {busy ? "Analisando…" : result ? "Atualizar análise" : "Analisar campanhas com IA"}</button>
     </div>
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     {busy ? <p role="status" className="muse-empty">Consultando métricas, diagnóstico Muse e consolidação Mugô IA…</p> : null}
@@ -59,6 +78,7 @@ export default function MuseCampaignAnalysis({ clientId }: { clientId: string })
       <div className="muse-result-header"><FileText size={20}/><div><strong>Relatório de inteligência</strong><p className="ds-caption">{result.date_range?.since} a {result.date_range?.until} · {result.campaigns.length} {result.campaigns.length === 1 ? "campanha" : "campanhas"}</p></div></div>
       <p className="ds-caption">{result.providers?.join(" + ") || "Muse"}{result.partial ? " · Consolidação indisponível; exibindo diagnóstico especialista." : ""}</p>
       <AnalysisText value={result.analysis}/>
+      {onManage ? <button type="button" className="ds-button is-primary" onClick={onManage}>Revisar campanhas no Meta Ads</button> : null}
       <p className="ds-caption muse-note">Análise gerada por IA. Revise as recomendações antes de alterar campanhas.</p>
     </div> : !busy && !error ? <div className="muse-empty">Selecione o período e gere uma análise das suas campanhas Meta.</div> : null}
   </section>;

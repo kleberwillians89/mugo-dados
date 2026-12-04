@@ -286,7 +286,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     </div> : null}
     {intelligence ? <section aria-label="Central de inteligência de mídia" className="mediaIntelligence">
       <div className="mediaAnalysisHead"><h2>Inteligência de mídia</h2><p>Diagnóstico das campanhas e oportunidades de mercado, em um único lugar.</p></div>
-      {canManage && clientId ? <MuseCampaignAnalysis key={clientId} clientId={clientId} /> : null}
+      {canManage && clientId ? <MuseCampaignAnalysis key={clientId} clientId={clientId} onManage={canManageCampaigns ? () => { setPrepare(null); setBuilding(true); setCreationChannel("meta"); setTab("agora"); } : undefined} /> : null}
       <details className="mediaCreateBrief"><summary>Inteligência de mercado e concorrência</summary>
       <IntelInsightsPanel module="midia_on" title="Inteligência de mercado para as campanhas" canGenerate={canManage}
         description="Desempenho das campanhas cruzado com o que o mercado e os concorrentes estão fazendo: criativos, palavras-chave, posicionamento, testes e landing pages. Tudo vira rascunho; orçamento e campanhas nunca mudam sozinhos." />
