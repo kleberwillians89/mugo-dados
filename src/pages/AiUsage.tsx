@@ -33,11 +33,11 @@ export default function AiUsage() {
   const [open, setOpen] = useState<string | null>(null);
 
   const [museBusy, setMuseBusy] = useState(false);
-  const [museResult, setMuseResult] = useState<Record<string, boolean | number> | null>(null);
+  const [museResult, setMuseResult] = useState<Record<string, boolean | number | string[]> | null>(null);
   const [museError, setMuseError] = useState(false);
   async function testMuse() {
     setMuseBusy(true); setMuseResult(null); setMuseError(false);
-    try { setMuseResult(await http<Record<string, boolean | number>>("/api/platform/ai/muse/diagnostic", { method: "POST", timeoutMs: 130000 })); }
+    try { setMuseResult(await http<Record<string, boolean | number | string[]>>("/api/platform/ai/muse/diagnostic", { method: "POST", timeoutMs: 130000 })); }
     catch { setMuseError(true); }
     finally { setMuseBusy(false); }
   }
@@ -67,6 +67,7 @@ export default function AiUsage() {
         <p>Modelo esperado: {museResult.expected_model ? "Sim" : "Não"}</p>
         <p>Listagem de modelos: {museResult.models_status ?? "Não executada"}</p>
         <p>Modelo disponível: {museResult.model_available === undefined ? "Não verificado" : museResult.model_available ? "Sim" : "Não"}</p>
+        <p>Modelos disponíveis no Render: {Array.isArray(museResult.available_models) ? museResult.available_models.join(", ") || "Nenhum" : "Não verificado"}</p>
         <p>Geração: {museResult.generation_status ?? "Não executada"}</p>
         <p>Conteúdo gerado: {museResult.has_content === undefined ? "Não verificado" : museResult.has_content ? "Sim" : "Não"}</p>
         {museResult.diagnostic_failed ? <p>Falha de comunicação ou resposta inesperada.</p> : null}
