@@ -1130,12 +1130,17 @@ async def api_campaigns_muse_analysis(
 ):
     from services.meta_muse import analyze_campaigns
     cid = await require_client_role(client_id, authorization, allowed_roles=("agency_admin", "client_admin"))
-    result = await list_campaigns(client_id=cid, days=days, limit=100)
-    campaigns = result.get("campaigns") or []
+    from services.meta_muse import campaign_context
+    from services.studio_calendar import StudioError
+    try:
+        result = await campaign_context(cid, days)
+    except StudioError:
+        raise HTTPException(502, "Não foi possível consultar o desempenho Meta.") from None
+    campaigns = result["campaigns"]
     if not campaigns:
         raise HTTPException(404, "Nenhuma campanha encontrada no período.")
     try:
-        analysis = await analyze_campaigns(cid, campaigns)
+        analysis = await analyze_campaigns(cid, campaigns, context=result["context"])
     except AiRuntimeError as exc:
         raise HTTPException(exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
     return {"analysis": analysis, "date_range": result.get("date_range"), "campaigns": campaigns, "read_only": True}
