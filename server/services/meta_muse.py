@@ -11,9 +11,6 @@ async def analyze_campaigns(client_id: str, metrics: list[dict]) -> str:
     off = await reason(client_id)
     if off:
         raise disabled_error(off)
-    allowed = {x.strip() for x in os.getenv("META_MUSE_CLIENT_IDS", "").split(",") if x.strip()}
-    if client_id not in allowed:
-        raise AiRuntimeError("AI_MUSE_DISABLED", "Muse não habilitado para esta empresa.", 403)
     if (await public_settings(client_id))["mode"] != "platform_managed":
         raise AiRuntimeError("AI_MUSE_DISABLED", "Muse indisponível no modo BYOK.", 403)
     key = os.getenv("META_MODEL_API_KEY", "").strip()
