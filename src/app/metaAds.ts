@@ -126,6 +126,12 @@ export const saveAdDraft = (id: string, payload: AdPayload) =>
 export const publishAdDraft = (id: string) =>
   http<{ draft: AdDraft }>(base(`/${encodeURIComponent(id)}/publish`), { method: "POST", timeoutMs: 180_000 });
 /** Atualiza verba na Meta e só confirma após read-back do provedor. */
+export const updateLiveMetaName = (id: string, name: string) =>
+  http<{ draft: AdDraft; meta_confirmed: true }>(
+    base(`/${encodeURIComponent(id)}/edit-name`),
+    { method: "POST", body: JSON.stringify({ name, confirm: true }), timeoutMs: 60_000 }
+  );
+
 export const updateLiveMetaBudget = (id: string, dailyBudget: number) =>
   http<{ draft: AdDraft; meta_confirmed: true; budget_level: string }>(
     base(`/${encodeURIComponent(id)}/edit-budget`),
