@@ -72,15 +72,15 @@ export default function AiUsage() {
         <p>Proxy de ambiente configurado: {museResult.proxy_configured ? "Sim" : "Não"} (teste direto)</p>
         <p>Quantidade bruta de modelos: {String(museResult.catalog_count ?? "—")}</p>
         <p>Código Meta: {String(museResult.provider_error ?? "—")}</p>
-        <p>Geração: {museResult.generation_status ?? "Não executada"}</p>
+        <p>Geração: {museResult.generation_skipped ? "Não executada: modelo ausente no catálogo" : museResult.generation_status ?? "Não executada"}</p>
         <p>Conteúdo gerado: {museResult.has_content === undefined ? "Não verificado" : museResult.has_content ? "Sim" : "Não"}</p>
         {museResult.diagnostic_failed ? <p>Falha de comunicação ou resposta inesperada.</p> : null}
         <h4>Comparação curl no Render</h4>
         <p>curl instalado: {museResult.curl_available === undefined ? "Não verificado" : museResult.curl_available ? "Sim" : "Não"}</p>
         <p>curl listagem: {String(museResult.curl_models_status ?? "—")}</p>
         <p>curl quantidade de modelos: {String(museResult.curl_catalog_count ?? "—")}</p>
-        <p>curl geração: {String(museResult.curl_generation_status ?? "—")}</p>
-        <p>curl conteúdo: {museResult.curl_has_content === undefined ? "Não verificado" : museResult.curl_has_content ? "Sim" : "Não"}</p>
+        <p>curl código de saída: {String(museResult.curl_exit_code ?? "—")}</p>
+        <p>curl tipo de erro: {String(museResult.curl_error_kind ?? "—")}</p>
         {museResult.curl_failed ? <p>Falha no teste curl.</p> : null}
       </div> : null}
     </section>
