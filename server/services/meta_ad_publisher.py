@@ -404,7 +404,7 @@ async def generate_draft(client_id: str, *, user_id: str, month: Optional[str], 
                      "budget": round(planned / days, 2) if planned else 30}
     payload = clean_payload({
         "meta": suggested,
-        "name": data.get("name") or campaign.get("campaign") or brief.get("title"), "objective": obj_key,
+        "name": campaign.get("campaign") or brief.get("title") or f"{OBJECTIVES[obj_key]['label']} | {month or datetime.now(timezone.utc).strftime('%Y-%m')}", "objective": obj_key,
         "daily_budget": round(planned / days, 2) if planned else 30,
         "start_date": (datetime.now(timezone.utc).date() + timedelta(days=1)).isoformat(),
         "end_date": (datetime.now(timezone.utc).date() + timedelta(days=days)).isoformat(),
@@ -1006,13 +1006,17 @@ async def import_meta_campaign(client_id: str, campaign_id: str, *, user_id: str
     Nada muda na Meta."""
     if not re.fullmatch(r"\d{5,30}", str(campaign_id or "")):
         raise StudioError("AD_DRAFT_NOT_FOUND")
-    if campaign_id in await _imported_ids(client_id):
-        raise StudioError("AD_ALREADY_IMPORTED", "Esta campanha já está na Mídia On.")
     account = await _ad_account(client_id)
     token, act = account["token"], account["act"]
     camp = await _graph("GET", f"/{campaign_id}", token=token, params={"fields": "id,name,objective,daily_budget,account_id"})
     if str(camp.get("account_id") or "").removeprefix("act_") != act.removeprefix("act_"):
         raise StudioError("AD_ACCOUNT_MISSING")
+    existing = await sb_select(TABLE, select="*", filters={"client_id": f"eq.{client_id}", "meta_ids->>campaign_id": f"eq.{campaign_id}", "status": "eq.publicada"}, limit=50)
+    for linked in existing:
+        if not (linked.get("meta_ids") or {}).get("joined") and (linked.get("payload") or {}).get("platform", "meta") == "meta":
+            payload = {**(linked.get("payload") or {}), "name": camp.get("name") or (linked.get("payload") or {}).get("name")}
+            updated = await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{linked['id']}"}, patch={"payload": payload, "updated_at": _now()})
+            return _view(updated[0] if updated else {**linked, "payload": payload})
     adsets = (await _graph("GET", f"/{campaign_id}/adsets", token=token, params={
         "fields": "id,daily_budget,start_time,end_time,promoted_object,destination_type,targeting", "limit": 25})).get("data") or []
     ads = (await _graph("GET", f"/{campaign_id}/ads", token=token, params={
