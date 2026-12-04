@@ -1199,7 +1199,8 @@ async def api_campaigns_muse_analysis(
                 [part for key, title in (("evidencias", "Evidências"), ("acoes", "Próximas ações"), ("limitacoes", "Limitações"))
                  for part in ("## " + title, "\n".join("- " + item for item in consolidated[key]))]
             )
-        except (StudioError, AiRuntimeError, KeyError, TypeError, ValueError):
+        except (StudioError, AiRuntimeError, KeyError, TypeError, ValueError) as exc:
+            logging.getLogger(__name__).warning("Media consolidation failed type=%s code=%s", type(exc).__name__, exc.code if isinstance(exc, AiRuntimeError) else "-")
             if not muse_available:
                 raise HTTPException(502, "Muse e Mugô IA indisponíveis para análise neste momento.") from None
             return {"analysis": analysis, "date_range": result.get("date_range"), "campaigns": campaigns,
