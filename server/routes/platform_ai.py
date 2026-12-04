@@ -63,12 +63,12 @@ async def muse_diagnostic(authorization: str | None = Header(default=None)):
     import httpx
     import hashlib
     from services.platform_ai import reason
-    from services.meta_muse import RESPONSES_URL, responses_payload, response_text
+    from services.meta_muse import generation_request, response_text
     if await reason():
         raise HTTPException(409, "IA da plataforma desligada.")
     key = os.getenv("META_MODEL_API_KEY", "").strip()
     model = os.getenv("META_MUSE_MODEL", "").strip()
-    result = {"configured": bool(key and model), "expected_model": model == "muse-wonder-1.0"}
+    result = {"configured": bool(key and model), "expected_model": model == "muse-spark-1.3"}
     result["key_fingerprint"] = hashlib.sha256(key.encode()).hexdigest()[:16] if key else ""
     result["proxy_configured"] = any(os.getenv(n) for n in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"))
     if not result["configured"]:
@@ -85,7 +85,8 @@ async def muse_diagnostic(authorization: str | None = Header(default=None)):
                 models = []
             result["available_models"] = [m["id"] for m in models if isinstance(m, dict) and isinstance(m.get("id"), str) and len(m["id"]) <= 100 and all(c.isalnum() or c in "-_." for c in m["id"])][:100]
             result["model_available"] = model in result["available_models"]
-            response = await client.post(RESPONSES_URL, headers=headers, json=responses_payload(model, "Responda apenas OK"))
+            url, payload = generation_request(model, "Responda apenas OK")
+            response = await client.post(url, headers=headers, json=payload)
             result["generation_status"] = response.status_code
             if response.status_code != 200:
                 try:
