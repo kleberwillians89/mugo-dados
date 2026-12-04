@@ -56,6 +56,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
   const [objective, setObjective] = useState<Objective>("vendas");
   // A leitura da IA das campanhas no ar também responde "o que explica" e "o que melhorar" no Resumo Executivo.
   const [liveRead, setLiveRead] = useState<LiveRead | null>(null);
+  const [reviewCampaignId, setReviewCampaignId] = useState<string | undefined>();
   const [prepare, setPrepare] = useState<PrepareRequest>(null);
   const [googlePrepare, setGooglePrepare] = useState<GooglePrepareRequest>(null);
   const [mediaBriefs, setMediaBriefs] = useState<Brief[]>([]);
@@ -102,7 +103,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     }
   }, [clientId, canManageCampaigns]);
   useEffect(() => {
-    setMediaBriefs([]); setSelectedBriefId(""); setGooglePrepare(null); setPrepare(null);
+    setMediaBriefs([]); setSelectedBriefId(""); setGooglePrepare(null); setPrepare(null); setReviewCampaignId(undefined);
     void loadCampaignBriefs();
   }, [loadCampaignBriefs]);
 
@@ -285,7 +286,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     </div> : null}
     {intelligence ? <section aria-label="Central de inteligência de mídia" className="mediaIntelligence">
       <div className="mediaAnalysisHead"><h2>Inteligência de mídia</h2><p>Diagnóstico das campanhas e oportunidades de mercado, em um único lugar.</p></div>
-      {canManage && clientId ? <MuseCampaignAnalysis key={clientId} clientId={clientId} onManage={canManageCampaigns ? () => { setPrepare(null); setBuilding(true); setCreationChannel("meta"); setTab("agora"); } : undefined} /> : null}
+      {canManage && clientId ? <MuseCampaignAnalysis key={clientId} clientId={clientId} onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setBuilding(true); setCreationChannel("meta"); setTab("agora"); } : undefined} /> : null}
       <details className="mediaCreateBrief"><summary>Inteligência de mercado e concorrência</summary>
       <IntelInsightsPanel module="midia_on" title="Inteligência de mercado para as campanhas" canGenerate={canManage}
         description="Desempenho das campanhas cruzado com o que o mercado e os concorrentes estão fazendo: criativos, palavras-chave, posicionamento, testes e landing pages. Tudo vira rascunho; orçamento e campanhas nunca mudam sozinhos." />
@@ -335,7 +336,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
             </details>
             <div className="mediaAdCreation" id="media-campaign-builder">
               {creationChannel === "meta" && canManage
-                ? <MetaAdsPanel month={month} objective={objective} daysLeft={strategy?.days || 14} request={prepare} />
+                ? <MetaAdsPanel month={month} objective={objective} daysLeft={strategy?.days || 14} request={prepare} reviewCampaignId={reviewCampaignId} />
                 : <GoogleAdsPanel request={googlePrepare} />}
             </div>
           </> : null}

@@ -1,7 +1,7 @@
 import CampaignProposalReview from "./CampaignProposalReview";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { getActiveClientId } from "../../app/activeClient";
-import { deleteAdDraft, duplicateAdDraft, generateAdDraft, getBuilderCatalog, getBuilderOptions, listAdDrafts, publishAdDraft, saveAdDraft, metaPublicationPreflight, readMetaCampaignOverview, type BuilderOptions, type MetaCatalog, type MetaStructure, type MetaOverviewCampaign, type MetaPublicationPreflight, type AdDraft, type AdPayload, type AdCreative, MAX_ADS, normalizeAdFormats } from "../../app/metaAds";
+import { importMetaCampaign, deleteAdDraft, duplicateAdDraft, generateAdDraft, getBuilderCatalog, getBuilderOptions, listAdDrafts, publishAdDraft, saveAdDraft, metaPublicationPreflight, readMetaCampaignOverview, type BuilderOptions, type MetaCatalog, type MetaStructure, type MetaOverviewCampaign, type MetaPublicationPreflight, type AdDraft, type AdPayload, type AdCreative, MAX_ADS, normalizeAdFormats } from "../../app/metaAds";
 import type { TaskContext } from "../../app/taskWork";
 import KanbanTaskStart from "../work/KanbanTaskStart";
 import MetaCampaignLevel from "./MetaCampaignLevel";
@@ -43,7 +43,7 @@ export type PrepareRequest = { nonce: number; campaign: Record<string, unknown> 
  * Campanhas do Mídia On prontas para o Meta Ads: a IA monta tudo (objetivo, verba, período, público, texto),
  * a equipe revisa, escolhe a arte do Calendário e cria no Meta — sempre PAUSADA, para conferir e ativar lá.
  */
-export default function MetaAdsPanel({ month, objective, daysLeft, request }: { month: string; objective: string; daysLeft: number; request: PrepareRequest }) {
+export default function MetaAdsPanel({ month, objective, daysLeft, request, reviewCampaignId }: { month: string; objective: string; daysLeft: number; request: PrepareRequest; reviewCampaignId?: string }) {
   const clientId = getActiveClientId();
   const handledRequest = useRef<number | null>(null);
   const [drafts, setDrafts] = useState<AdDraft[] | null>(null);
@@ -267,6 +267,21 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request }: { 
   }
 
 
+  const [reviewDraftId, setReviewDraftId] = useState<string>();
+  useEffect(() => {
+    if (!reviewCampaignId || !drafts) return;
+    const found = drafts.find(d => d.status === "publicada" && d.meta_ids?.campaign_id === reviewCampaignId);
+    if (found) { setCardFilter("all"); setReviewDraftId(found.id); return; }
+    let active = true;
+    setBusy("review-import");
+    importMetaCampaign(reviewCampaignId).then(({draft}) => {
+      if (!active || getActiveClientId() !== clientId) return;
+      setDrafts(old => [draft, ...(old || []).filter(d => d.id !== draft.id)]);
+      setCardFilter("all"); setReviewDraftId(draft.id);
+    }).catch(cause => { if (active) setError(message(cause, "Não foi possível importar a campanha para revisão.")); })
+      .finally(() => { if (active) setBusy(null); });
+    return () => { active = false; };
+  }, [reviewCampaignId, clientId, drafts === null]);
   const cardStatuses = new Map((liveList || []).map((c) => [c.id, campaignCategory(c)]));
   const visibleDrafts = (drafts || []).filter((d) => {
     if (cardFilter === "all") return true;
@@ -332,7 +347,7 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request }: { 
           {d.status === "publicada" && d.meta_ids?.campaign_id ? <MetaLiveCampaign draft={d}
             adsCount={d.payload.ad.format === "multi" ? (d.payload.ad.cards || []).length : 1 + (d.payload.ad.extra_ads || []).length} /> : null}
 
-          {d.status === "publicada" && d.meta_ids?.campaign_id ? <MetaLiveEditor key={clientId + ":" + d.id} draft={d} month={month} calendar={arts} onUpdated={upsert}
+          {d.status === "publicada" && d.meta_ids?.campaign_id ? <MetaLiveEditor key={clientId + ":" + d.id} draft={d} month={month} calendar={arts} onUpdated={upsert} autoOpen={reviewDraftId === d.id}
             onAddCreatives={(adsetId) => openCampaignCreatives(d, adsetId)} addingCreatives={Boolean(busy)} /> : null}
 
           <div className="metaAdsActions">
