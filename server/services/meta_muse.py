@@ -3,6 +3,7 @@ import os
 import json
 import asyncio
 import math
+import logging
 from datetime import date, timedelta
 import httpx
 from .ai_runtime import AiRuntimeError
@@ -110,6 +111,19 @@ async def analyze_campaigns(client_id: str, metrics: list[dict], context: dict |
                 response = await client.post("https://dados.mugoagencia.com.br/api/muse-catalog",
                     headers={"X-Muse-Diagnostic-Secret": bridge, "X-Muse-Diagnostic-Mode": "analysis"},
                     json={"metrics": data, "context": context})
+                if not response.is_success:
+                    try:
+                        info = response.json()
+                    except ValueError:
+                        info = {}
+                    if not isinstance(info, dict):
+                        info = {}
+                    allowed = {"invalid_metrics", "invalid_context", "analysis_failed", "upstream_unavailable", "unsupported_model", "unauthorized", "authorization_required", "diagnostic_not_configured"}
+                    error = info.get("error")
+                    error = error if isinstance(error, str) and error in allowed else "unknown"
+                    upstream = info.get("upstream_status")
+                    finish = info.get("finish_reason")
+                    logging.getLogger(__name__).warning("Muse gateway status=%s error=%s upstream=%s finish=%s", response.status_code, error, upstream if type(upstream) is int else None, finish if finish in ("stop", "length", "content_filter") else None)
                 response.raise_for_status()
                 result = response.json().get("analysis")
                 if not isinstance(result, str) or not result.strip():
