@@ -5,10 +5,17 @@
       "**": false
     }
   },
-  "rewrites": [
+  "routes": [
     {
-      "source": "/((?!api/muse-catalog$|assets/|favicon\\.svg|favicon\\.ico).*)",
-      "destination": "/index.html"
+      "handle": "filesystem"
+    },
+    {
+      "src": "/api/.*",
+      "status": 404
+    },
+    {
+      "src": "/((?!assets/|favicon\\.svg|favicon\\.ico).*)",
+      "dest": "/index.html"
     }
   ]
 }
