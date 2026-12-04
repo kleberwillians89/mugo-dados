@@ -14,6 +14,7 @@ from typing import Any, Literal, Mapping, Sequence
 
 from .source_capabilities import SOURCES
 from .mci_detectors import Observation, evaluate
+from .mci_operational_context import OperationalContext
 
 CONTRACT_VERSION = 1
 MAX_AGE = timedelta(hours=2)
@@ -117,6 +118,7 @@ class AuthorizedSnapshot:
     context_version: str | None = None
     dismissals: Sequence[Mapping[str, Any]] = ()
     observations: tuple[Observation, ...] = ()
+    operational_context: OperationalContext | None = None
 
 
 def preview(snapshot: AuthorizedSnapshot, *, now: datetime, limit: int = 3) -> dict[str, Any]:
@@ -196,9 +198,9 @@ def preview(snapshot: AuthorizedSnapshot, *, now: datetime, limit: int = 3) -> d
     descriptions = {
         "queda_pedidos": ("Revise a redução de pedidos", "A comparação de períodos completos indica redução de pedidos reconhecidos. Investigue as causas antes de agir.", 75),
         "alta_pedidos": ("Investigue o crescimento de pedidos", "A comparação de períodos completos indica crescimento de pedidos reconhecidos. Avalie fatores que podem ter contribuído.", 55),
-        "recompra_inativa": ("Avalie uma ação de recompra", "Há compradores recorrentes no histórico verificado sem nova compra há pelo menos 60 dias. Confira o segmento e as permissões de contato.", 65),
-        "sem_conversao": ("Confira a campanha sem conversões", "O período completo registra investimento e nenhuma conversão reportada. Verifique medição, oferta e entrega.", 85),
-        "custo_conversao_alto": ("Revise o custo por conversão", "O custo por conversão reportada aumentou em períodos completos comparáveis. Confira a medição e o contexto antes de ajustar a campanha.", 80),
+        "recompra_inativa": ("Avalie uma ação de recompra", "Há compradores recorrentes sem nova compra dentro do ciclo validado para este canal. Confira compras em outros canais e as permissões de contato.", 65),
+        "sem_conversao": ("Investigue resultados reportados da campanha", "O período completo registra investimento e nenhum resultado reportado para o objetivo validado. Isso não prova ausência de vendas nem falha técnica. Avalie a oferta, o público e a jornada.", 65),
+        "custo_conversao_alto": ("Revise o custo por conversão", "O custo por resultado reportado aumentou em períodos comparáveis. Avalie o objetivo, a oferta e o contexto antes de ajustar a campanha.", 80),
     }
     # One observation per detector/provider/resource. Conflicting snapshots must
     # never yield simultaneous contradictory recommendations. Do not fall back
@@ -216,7 +218,7 @@ def preview(snapshot: AuthorizedSnapshot, *, now: datetime, limit: int = 3) -> d
         latest = [o for o in group if o.checked_at == latest_at]
         observation = latest[0]
         status, candidate = evaluate(observation, client_id=snapshot.client_id,
-            user_id=snapshot.user_id, inventory=inventory, routes=snapshot.allowed_routes, now=now)
+            user_id=snapshot.user_id, inventory=inventory, routes=snapshot.allowed_routes, now=now, operational_context=snapshot.operational_context)
         # Denied observations never disclose source or resource metadata.
         if status == "scope_denied":
             continue
@@ -232,7 +234,11 @@ def preview(snapshot: AuthorizedSnapshot, *, now: datetime, limit: int = 3) -> d
             continue
         title, explanation, priority = descriptions[kind]
         facts = candidate["facts"]
-        revision = _digest(identity, candidate["definition"], candidate["start"], candidate["end"], facts, context_version)
+        if kind in {"sem_conversao", "custo_conversao_alto"}:
+            # No repair diagnosis, even when a technical test is absent or fails.
+            # The specialist may inspect the separate technical evidence.
+            explanation += " A análise especializada deve distinguir mensuração de desempenho comercial."
+        revision = _digest(identity, candidate["definition"], candidate["start"], candidate["end"], facts, context_version, candidate["operational_revision"])
         item = {"id": identity, "client_id": snapshot.client_id, "kind": "recommendation",
             "state": "suggested", "title": title, "explanation": explanation, "priority": priority,
             "critical": False, "severity": level, "observed_at": candidate["observed_at"],

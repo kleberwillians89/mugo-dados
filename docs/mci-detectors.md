@@ -7,10 +7,12 @@ nem recomendação real entregue ao cliente nesta etapa.
 
 ## Regras iniciais, ajustáveis após homologação
 
+Revisão de contexto operacional: ver [mci-operational-context.md](mci-operational-context.md). As janelas podem ser ajustadas por validação humana; recompra exige ciclo específico e mídia exige resultado compatível com o objetivo. Canais em aprendizagem não são comparados com histórico anterior.
+
 | Detector | Janela local (São Paulo), dias completos | Critério |
 |---|---|---|
 | Pedidos reconhecidos Shopify ou Wake (FBITS) | 14 dias vs 14 anteriores | Pelo menos 20 pedidos na base anterior, variação de 25% e 5 pedidos; crescimento/queda |
-| Recompra CRM + comércio | 180 dias | Pelo menos 5 compradores com 2 compras reconhecidas na janela e 60 dias sem nova compra; não é prova de churn ou consentimento |
+| Recompra CRM + comércio | Janela e ciclo validados (sem padrão automático) | Pelo menos 5 compradores com 2 compras reconhecidas na janela e sem nova compra no ciclo validado; não é prova de churn ou consentimento |
 | Conversões Meta ou Google | 7 dias vs 7 anteriores | Mesma campanha, evento, objetivo, BRL; >= R$100 em cada janela, >=10 conversões anteriores; zero observado ou custo >=30% maior com >=5 conversões recentes |
 
 São hipóteses conservadoras, não verdades universais nem metas do cliente. Não

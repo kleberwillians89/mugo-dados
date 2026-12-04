@@ -13,6 +13,7 @@ from typing import Any, Mapping
 from zoneinfo import ZoneInfo
 
 from .data_health import POLICIES
+from .mci_operational_context import channel_for, technical_state, _provider_source
 
 TZ = ZoneInfo("America/Sao_Paulo")
 COMMERCE = frozenset({"shopify", "fbits"})
@@ -66,7 +67,7 @@ def _days(start, end):
     return [start + timedelta(days=i) for i in range((end-start).days+1)]
 
 
-def _scope(o, inventory, routes, now):
+def _scope(o, inventory, routes, now, channel):
     spec = {
         "sales": (COMMERCE, ("ecommerce",), "ecommerce", 28, "recognized_orders_v1"),
         "recompra": (COMMERCE, ("crm", "ecommerce"), "customers", 180, "recognized_customer_orders_v1"),
@@ -86,8 +87,17 @@ def _scope(o, inventory, routes, now):
                 or source.get("commercial", {}).get("state") != "available"
                 or source.get("capabilities", {}).get("consult", {}).get("state") != "available"):
             return None, "scope_denied"
+    if channel and (channel.maturity in {"launch", "learning"} or
+                    (channel.launched_on and channel.launched_on > o.start)):
+        return None, "channel_in_learning"
     if not o.resource or len(o.resource) > 100 or o.complete is not True or len(o.rows) > MAX_ROWS:
         return None, "incomplete_input"
+    if o.detector == "recompra":
+        if not channel or not channel.repurchase_days or not channel.repurchase_lookback_days:
+            return None, "context_required"
+        length = channel.repurchase_lookback_days
+    elif channel and channel.comparison_days:
+        length = 2 * channel.comparison_days
     if (o.end != now.astimezone(TZ).date()-timedelta(days=1)
             or (o.end-o.start).days+1 != length):
         return None, "invalid_window"
@@ -113,6 +123,8 @@ def _scope(o, inventory, routes, now):
             or str(health.get("coverage_end") or "") < o.end.isoformat()
             or not stamp or stamp > now or not stale or now-stamp > timedelta(seconds=stale)):
         return None, "unverified_coverage"
+    if o.detector == "media" and (not channel or channel.target_outcome not in {"purchase", "lead", "conversation"}):
+        return None, "context_required"
     return (required, route), None
 
 
@@ -129,16 +141,17 @@ def _daily(o):
     return [seen[d] for d in sorted(expected)]
 
 
-def _sales(o):
+def _sales(o, channel):
     days = _daily(o)
-    a, b = [sum(_count(row["orders"]) for row in part) for part in (days[:14], days[14:])]
+    half = len(days)//2
+    a, b = [sum(_count(row["orders"]) for row in part) for part in (days[:half], days[half:])]
     if a < 20 or abs(b-a)*100 < 25*a or abs(b-a) < 5:
         return None
     return ("queda_pedidos" if b < a else "alta_pedidos",
             {"previous_orders": a, "current_orders": b}, 2 if abs(b-a)*2 >= a else 1)
 
 
-def _media(o):
+def _media(o, channel):
     days = _daily(o)
     if any(row.get("currency") != "BRL" or row.get("metric") != "conversions"
            or not isinstance(row.get("objective"), str) or not row["objective"] for row in days):
@@ -147,13 +160,17 @@ def _media(o):
         raise ValueError("Changed media objective or event")
     if not days[0].get("conversion_definition") or days[-1].get("status") != "ACTIVE":
         raise ValueError("Unconfirmed active campaign/event")
-    a, b = [sum(_decimal(row["spend"]) for row in part) for part in (days[:7], days[7:])]
-    x, y = [sum(_decimal(row["results"]) for row in part) for part in (days[:7], days[7:])]
+    if any(row.get("outcome") != channel.target_outcome for row in days):
+        raise ValueError("Reported outcome differs from validated campaign target")
+    half = len(days)//2
+    a, b = [sum(_decimal(row["spend"]) for row in part) for part in (days[:half], days[half:])]
+    x, y = [sum(_decimal(row["results"]) for row in part) for part in (days[:half], days[half:])]
     if a < 100 or b < 100 or x < 10:
         return None
     facts = {"previous_spend": str(a.normalize()), "current_spend": str(b.normalize()),
              "previous_results": str(x.normalize()), "current_results": str(y.normalize()),
-             "objective": days[0]["objective"], "conversion_definition": days[0]["conversion_definition"]}
+             "objective": days[0]["objective"], "conversion_definition": days[0]["conversion_definition"],
+             "outcome": channel.target_outcome}
     if y == 0:
         return "sem_conversao", facts, 2
     if y < 5:
@@ -163,8 +180,8 @@ def _media(o):
     return None
 
 
-def _recompra(o):
-    # Full 180-day history of recognized orders only. No contact details.
+def _recompra(o, channel):
+    # Full validated cycle history of recognized orders only. No contact details.
     # An unidentifiable order invalidates the cohort, rather than guessing.
     customers = {}
     orders = set()
@@ -177,11 +194,11 @@ def _recompra(o):
             raise ValueError("Order outside window")
         orders.add(order)
         customers.setdefault(customer, []).append(day)
-    cohort = [days for days in customers.values() if len(days) >= 2 and (o.end-max(days)).days >= 60]
+    cohort = [days for days in customers.values() if len(days) >= 2 and (o.end-max(days)).days >= channel.repurchase_days]
     if len(cohort) < 5:
         return None
-    return "recompra_inativa", {"customer_count": len(cohort), "days_without_purchase": 60,
-                               "lookback_days": 180}, 2 if len(cohort) >= 20 else 1
+    return "recompra_inativa", {"customer_count": len(cohort), "days_without_purchase": channel.repurchase_days,
+                               "lookback_days": channel.repurchase_lookback_days}, 2 if len(cohort) >= 20 else 1
 
 
 RULES = {
@@ -189,26 +206,42 @@ RULES = {
 }
 
 
-def evaluate(o: Observation, *, client_id: str, user_id: str, inventory, routes, now):
+def evaluate(o: Observation, *, client_id: str, user_id: str, inventory, routes, now, operational_context=None):
     """Return (status, candidate). No raw identifiers of buyers or orders."""
     if (not client_id or not user_id or o.client_id != client_id or o.user_id != user_id
             or inventory.get("client_id") != client_id or inventory.get("contract_version") != 1):
         return "scope_denied", None
-    spec, reason = _scope(o, inventory, routes, now)
-    if reason:
-        return reason, None
+    channel = channel_for(operational_context, client_id=client_id, user_id=user_id,
+        inventory=inventory, provider=o.provider, resource=o.resource, now=now)
+    if len(o.rows) > MAX_ROWS:
+        return "incomplete_input", None
     for row in o.rows:
         if row.get("client_id") != client_id or row.get("resource") != o.resource:
             return "scope_denied", None
+    spec, reason = _scope(o, inventory, routes, now, channel)
+    if reason:
+        return reason, None
     try:
-        found = RULES[o.detector](o)
+        found = RULES[o.detector](o, channel)
     except (ValueError, TypeError, KeyError, InvalidOperation, OverflowError):
         return "invalid_data", None
     if found is None:
         return "no_signal", None
     kind, facts, severity = found
     sources, route = spec
+    context_revision = channel.provenance.revision if channel else None
+    if channel:
+        sources = tuple(dict.fromkeys((*sources, channel.provenance.source,
+            *([_provider_source(channel.destination_channel)] if channel.destination_channel else []))))
+    if o.detector == "media":
+        # No conversion count can imply a technical failure. A check is scoped,
+        # time-bound evidence only; no recommendation to repair from metrics alone.
+        facts["measurement_checks"] = {check: technical_state(operational_context,
+            client_id=client_id, user_id=user_id, inventory=inventory, provider=o.provider,
+            resource=o.resource, check=check, now=now)
+            for check in ("pixel_installation", "purchase_event", "tagging", "connection")}
     return "candidate", {"kind": kind, "provider": o.provider, "resource": o.resource,
                          "facts": facts, "severity": severity, "sources": list(sources),
                          "route": route, "start": o.start.isoformat(), "end": o.end.isoformat(),
-                         "observed_at": o.checked_at.isoformat(), "definition": o.definition}
+                         "observed_at": o.checked_at.isoformat(), "definition": o.definition,
+                         "operational_revision": context_revision}

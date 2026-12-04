@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from services.mci_core import AuthorizedSnapshot, preview
 from services.mci_detectors import Observation, evaluate
+from services.mci_operational_context import ChannelContext, OperationalContext, Provenance, TechnicalCheck
 
 NOW = datetime(2026, 12, 4, 15, tzinfo=timezone.utc)
 END = date(2026, 12, 3)
@@ -21,7 +22,8 @@ def inventory():
     return {"client_id": "a", "contract_version": 1,
             "period": {"start": (END-timedelta(days=179)).isoformat(), "end": END.isoformat()},
             "sources": [source("ecommerce", ["shopify", "fbits"]), source("crm"),
-                        source("paid_media", ["meta_ads", "google_ads"])]}
+                        source("paid_media", ["meta_ads", "google_ads"]),
+                        {**source("brand_context"), "commercial": {"state": "not_catalogued"}}, source("whatsapp")]}
 
 
 def obs(detector="sales", provider="shopify", prior=4, current=2):
@@ -43,15 +45,22 @@ def obs(detector="sales", provider="shopify", prior=4, current=2):
                 row["orders"] = prior if i < 14 else current
             else:
                 row.update(spend=100, results=prior if i < 7 else current, currency="BRL",
-                           metric="conversions", objective="sales", conversion_definition="purchase-v1", status="ACTIVE")
+                           metric="conversions", objective="sales", conversion_definition="purchase-v1", status="ACTIVE", outcome="purchase")
             rows.append(row)
     return Observation("a", "u", detector, provider, "resource", definition, start, END, NOW, True,
                        tuple({**row, "client_id": "a", "resource": "resource"} for row in rows))
 
 
-def run(o, inv=None, routes=None, now=NOW):
+def operational(o, **changes):
+    channel = ChannelContext(o.provider, o.resource, Provenance("brand_context", "fixture", "v1",
+        NOW-timedelta(days=1), None, "human_validated"), launched_on=END-timedelta(days=200),
+        maturity="established", target_outcome="purchase", repurchase_days=60, repurchase_lookback_days=180)
+    return OperationalContext("a", "u", (replace(channel, **changes),))
+
+
+def run(o, inv=None, routes=None, now=NOW, context="fixture"):
     return evaluate(o, client_id="a", user_id="u", inventory=inventory() if inv is None else inv,
-                    routes={"ecommerce", "customers", "media"} if routes is None else routes, now=now)
+                    routes={"ecommerce", "customers", "media"} if routes is None else routes, now=now, operational_context=operational(o) if context == "fixture" else context)
 
 
 class DetectorTests(unittest.TestCase):
@@ -175,3 +184,50 @@ class DetectorTests(unittest.TestCase):
         inv = inventory()
         inv["client_id"] = "b"
         self.assertEqual(run(obs(), inv), ("scope_denied", None))
+
+    def test_ruah_style_new_channel_is_not_a_failure(self):
+        o = obs()
+        context = operational(o, launched_on=END-timedelta(days=3), maturity="launch", commercial_role="secondary")
+        self.assertEqual(run(o, context=context), ("channel_in_learning", None))
+
+    def test_roove_style_zero_reported_with_valid_tracking_is_not_diagnosis(self):
+        o = obs("media", "meta_ads", prior=4, current=0)
+        context = operational(o)
+        p = Provenance("paid_media", "test-event", "t1", NOW-timedelta(hours=1), NOW+timedelta(hours=1), "technical_test")
+        context = replace(context, checks=(TechnicalCheck("meta_ads", "resource", "pixel_installation", "verified_ok", p),))
+        status, candidate = run(o, context=context)
+        self.assertEqual(status, "candidate")
+        self.assertEqual(candidate["facts"]["measurement_checks"]["pixel_installation"], "verified_ok")
+        self.assertEqual(candidate["facts"]["measurement_checks"]["purchase_event"], "unknown")
+        ctx = AuthorizedSnapshot("a", "u", inventory(), (), frozenset({"media"}), NOW,
+            observations=(o,), operational_context=context)
+        item = preview(ctx, now=NOW)["items"][0]
+        self.assertIn("não prova ausência de vendas nem falha técnica", item["explanation"])
+        self.assertEqual(item["execution"], "not_authorized")
+
+    def test_whatsapp_outcome_never_evaluated_as_shopify_purchase(self):
+        o = obs("media", "meta_ads", prior=4, current=0)
+        context = operational(o, target_outcome="conversation", destination_channel="whatsapp")
+        self.assertEqual(run(o, context=context), ("invalid_data", None))
+        rows = tuple({**row, "outcome": "conversation", "conversion_definition": "conversation-v1"} for row in o.rows)
+        status, item = run(replace(o, rows=rows), context=context)
+        self.assertEqual(status, "candidate")
+        self.assertEqual(item["facts"]["outcome"], "conversation")
+        self.assertIn("whatsapp", item["sources"])
+
+    def test_no_validated_cycle_no_repurchase_and_traffic_no_purchase_judgment(self):
+        o = obs("recompra")
+        self.assertEqual(run(o, context=None), ("context_required", None))
+        o = obs("media", "google_ads")
+        self.assertEqual(run(o, context=operational(o, target_outcome="traffic")), ("context_required", None))
+
+    def test_validated_comparison_window_and_cycle_are_adaptable(self):
+        o = obs()
+        start = END-timedelta(days=13)
+        rows = tuple({**r, "date": (start+timedelta(days=i)).isoformat(), "orders": 4 if i<7 else 2}
+                     for i,r in enumerate(o.rows[:14]))
+        short = replace(o, start=start, rows=rows)
+        self.assertEqual(run(short, context=operational(short, comparison_days=7))[0], "candidate")
+        self.assertEqual(run(short)[0], "invalid_window")
+        o = obs("recompra")
+        self.assertEqual(run(o, context=operational(o, repurchase_days=179))[0], "no_signal")

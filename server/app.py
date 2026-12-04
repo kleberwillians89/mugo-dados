@@ -1181,8 +1181,8 @@ async def api_campaigns_muse_analysis(
                 "Se não houver plano aprovado ou mensuração confiável, não proponha aumento ou realocação de verba; priorize investigação. "
                 "Em português brasileiro, proponha até quatro ações fundamentadas, sem executar alterações. "
                 "Para cada recomendação estruturada, use campaign_id real, ação, justificativa e risco. Não invente IDs.",
-                prompt=json.dumps({"context": result["context"], "campaigns": campaigns,
-                                   "specialist_analysis": analysis[:18000], "planning": planning}, ensure_ascii=False, default=str),
+                prompt=json.dumps({"context": {**result["context"], "ad_evidence": (result["context"].get("ad_evidence") or [])[:12]}, "campaigns": campaigns[:30],
+                                   "specialist_analysis": analysis[:8000]}, ensure_ascii=False, default=str),
                 schema_name="media_unified_analysis",
                 schema=obj({"diagnostico": STR, "evidencias": arr(STR), "acoes": arr(STR), "limitacoes": arr(STR), "recommendations": arr(obj({"campaign_id": STR, "action": STR, "reason": STR, "risk": STR}))}),
             )
@@ -1199,9 +1199,10 @@ async def api_campaigns_muse_analysis(
                 [part for key, title in (("evidencias", "Evidências"), ("acoes", "Próximas ações"), ("limitacoes", "Limitações"))
                  for part in ("## " + title, "\n".join("- " + item for item in consolidated[key]))]
             )
-        except (StudioError, AiRuntimeError, KeyError, TypeError, ValueError):
+        except (StudioError, AiRuntimeError, KeyError, TypeError, ValueError) as exc:
+            logging.getLogger(__name__).warning("Media consolidation failed type=%s code=%s", type(exc).__name__, exc.code if isinstance(exc, AiRuntimeError) else "-")
             if not muse_available:
-                raise HTTPException(502, "Muse e Mugô IA indisponíveis para análise neste momento.") from None
+                return {"analysis": "## Diagnóstico\n\n" + "As métricas da Meta foram consultadas, mas os provedores de IA não responderam. Nenhuma recomendação automática foi gerada. Consulte as evidências e tente atualizar mais tarde.", "date_range": result.get("date_range"), "campaigns": campaigns, "read_only": True, "providers": [], "partial": True, "recommendations": []}
             return {"analysis": analysis, "date_range": result.get("date_range"), "campaigns": campaigns,
                     "read_only": True, "providers": ["Muse"], "partial": True}
     return {"analysis": analysis, "date_range": result.get("date_range"), "campaigns": campaigns,
