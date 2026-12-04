@@ -7,7 +7,7 @@
   },
   "rewrites": [
     {
-      "source": "/((?!assets/|favicon\\.svg|favicon\\.ico).*)",
+      "source": "/((?!api/muse-catalog$|assets/|favicon\\.svg|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]
