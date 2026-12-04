@@ -352,20 +352,26 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     {planning ? <MediaLiveRead onData={setLiveRead} /> : null}
     {planning ? <>
     <div className="mediaWorkspaceIntro"><div><h2>Estratégia e investimento</h2><p>Defina o orçamento, os objetivos e a distribuição de mídia do mês.</p></div><button type="button" className="ds-button" onClick={() => setTab("inteligencia")}>Consultar inteligência</button></div>
-    {canManage ? <MediaKpiStrip onOpen={(target) => { navigateToAppRoute(target); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} /> : null}
-    {canManage ? <MediaGoals onOpenPlanning={() => { requestGoalsSection(); navigateToAppRoute("planning"); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} /> : null}
-    <div className="mediaAnalysisHead"><h2>Planejamento e análise de mídia</h2>
-      <p>Estratégia do mês, verba por canal e relatórios aprofundados. A operação fica na aba Campanhas.</p></div>
+    <section className="mediaPlanSummary" aria-label="Resumo do planejamento">
+      <div><span>Investimento do plano</span><strong>{strategy ? money(budget) : "—"}</strong><small>{monthLabel} · {strategy ? "Verba da estratégia atual" : "Sem estratégia carregada"}</small></div>
+      <div><span>Objetivo selecionado</span><strong>{OBJECTIVES[objective]}</strong><small>Direcionamento da estratégia</small></div>
+      <div><span>Situação do plano</span><strong>{plan ? plan.status === "aprovado" ? "Aprovado" : "Rascunho" : "Não salvo"}</strong><small>{plan ? "Último plano registrado" : "Defina os parâmetros para começar"}</small></div>
+    </section>
+    <details className="mediaPlanContext"><summary>Metas da empresa e indicadores atuais</summary>
+      <MediaKpiStrip onOpen={(target) => { navigateToAppRoute(target); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} />
+      <MediaGoals onOpenPlanning={() => { requestGoalsSection(); navigateToAppRoute("planning"); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} />
+    </details>
     <div className="mediaExperienceSwitch" role="group" aria-label="Modo de visualização">
       <button type="button" className={`mediaExperienceButton is-simple ${experienceMode === "simple" ? "is-active" : ""}`}
-        aria-pressed={experienceMode === "simple"} onClick={() => setExperienceMode("simple")}>Resumo Executivo</button>
+        aria-pressed={experienceMode === "simple"} onClick={() => setExperienceMode("simple")}>Visão executiva</button>
       <button type="button" className={`mediaExperienceButton is-technical ${experienceMode === "technical" ? "is-active" : ""}`}
-        aria-pressed={experienceMode === "technical"} onClick={() => setExperienceMode("technical")}>Análise Técnica</button>
+        aria-pressed={experienceMode === "technical"} onClick={() => setExperienceMode("technical")}>Configurar estratégia</button>
     </div>
     {canManage && experienceMode === "technical" ? <BrandContextPanel clientId={getActiveClientId()} /> : null}
 
     {canManage && experienceMode === "technical" ? <p className="ds-footnote mediaModeNote">{distribution === "equilibrado" ? "Equilibrado: Meta e Google sempre recebem ao menos 20% da verba; canal sem histórico entra como teste estimado." : "Hiperfoco: a verba vai para onde os dados mostram mais retorno; canal sem histórico fica de fora."}</p> : null}
-    {canManage && experienceMode === "technical" ? <section className="mediaControls" aria-label="Parâmetros da estratégia">
+    {canManage && experienceMode === "technical" ? <section className="mediaControls mediaPlanControls" aria-label="Parâmetros da estratégia">
+      <div className="mediaPlanControlTitle"><h3>Parâmetros do mês</h3><p>Escolha o objetivo, informe a verba e defina as metas antes de gerar a estratégia.</p></div>
       <div><span className="mediaControlLabel">Objetivo</span>
         <SegmentedControl ariaLabel="Objetivo" value={objective} onSelect={(id) => pickObjective(id as Objective)}
           options={(Object.keys(OBJECTIVES) as Objective[]).map((o) => ({ id: o, label: readyByObjective.has(o) ? `${OBJECTIVES[o]} ✓` : OBJECTIVES[o] }))} />
@@ -407,7 +413,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     {!strategy && !busy ? <div className="ds-notice"><p className="ds-noticeTitle">{plan ? "Plano salvo sem estratégia detalhada." : `Nenhuma estratégia para ${monthLabel} ainda.`}</p>
       <p className="ds-noticeText">{canManage
         ? experienceMode === "simple"
-          ? "Abra a Análise Técnica para escolher o objetivo e os parâmetros. Nenhuma geração será iniciada até você solicitar."
+          ? "Abra Configurar estratégia para escolher o objetivo e os parâmetros. Nenhuma geração será iniciada até você solicitar."
           : "Escolha o objetivo e clique em Gerar estratégia. O cálculo usa os últimos 90 dias de Meta Ads e Google Ads, a meta do mês e o calendário editorial."
         : "A equipe ainda não publicou a estratégia deste mês."}</p>
       {canManage && experienceMode === "simple" ? <button type="button" className="ds-button is-primary" onClick={() => setExperienceMode("technical")}>Preparar minha primeira análise</button> : null}</div> : null}
