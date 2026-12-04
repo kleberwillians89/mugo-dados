@@ -61,6 +61,7 @@ async def muse_diagnostic(authorization: str | None = Header(default=None)):
     await require_platform_admin(authorization)
     import os
     import httpx
+    import hashlib
     from services.platform_ai import reason
     from services.meta_muse import RESPONSES_URL, responses_payload, response_text
     if await reason():
@@ -68,20 +69,34 @@ async def muse_diagnostic(authorization: str | None = Header(default=None)):
     key = os.getenv("META_MODEL_API_KEY", "").strip()
     model = os.getenv("META_MUSE_MODEL", "").strip()
     result = {"configured": bool(key and model), "expected_model": model == "muse-wonder-1.0"}
+    result["key_fingerprint"] = hashlib.sha256(key.encode()).hexdigest()[:16] if key else ""
+    result["proxy_configured"] = any(os.getenv(n) for n in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"))
     if not result["configured"]:
         return result
     try:
-        async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
             headers = {"Authorization": f"Bearer {key}"}
             response = await client.get("https://api.meta.ai/v1/models", headers=headers)
             result["models_status"] = response.status_code
-            models = response.json().get("data", []) if response.status_code == 200 else []
+            catalog = response.json() if response.status_code == 200 else {}
+            models = catalog.get("data", [])
+            result["catalog_count"] = len(models) if isinstance(models, list) else -1
+            if not isinstance(models, list):
+                models = []
             result["available_models"] = [m["id"] for m in models if isinstance(m, dict) and isinstance(m.get("id"), str) and len(m["id"]) <= 100 and all(c.isalnum() or c in "-_." for c in m["id"])][:100]
             result["model_available"] = model in result["available_models"]
             response = await client.post(RESPONSES_URL, headers=headers, json=responses_payload(model, "Responda apenas OK"))
             result["generation_status"] = response.status_code
+            if response.status_code != 200:
+                try:
+                    error = response.json().get("error", {})
+                    code = error.get("code") if isinstance(error, dict) else None
+                    allowed = {"invalid_api_key", "model_not_found", "not_found", "permission_denied", "unsupported_country_region_territory", "invalid_request_error", "rate_limit_exceeded", "insufficient_quota", "access_denied", "invalid_model", "model_not_available"}
+                    result["provider_error"] = code if isinstance(code, str) and code in allowed else "unrecognized_error"
+                except (ValueError, AttributeError):
+                    result["provider_error"] = "non_json_error"
             if response.status_code == 200:
                 result["has_content"] = bool(response_text(response.json()))
-    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         result["diagnostic_failed"] = True
     return result
