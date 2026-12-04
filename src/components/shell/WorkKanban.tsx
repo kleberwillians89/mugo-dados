@@ -12,14 +12,14 @@ const OPEN_KEY = (userId: string | null) => `mugo:kanban:open:${userId || "anon"
 const IN_PROGRESS: TaskStatus[] = ["pending", "in_progress", "changes"];
 const IN_APPROVAL: TaskStatus[] = ["internal_review", "client_review"];
 
-/** A escolha salva vale em todas as telas. No Início, a primeira visita começa recolhida. */
+/** A escolha salva vale em todas as telas. A primeira visita começa recolhida em qualquer tela. */
 function readOpen(userId: string | null, place: "shell" | "home"): boolean {
   if (place === "home" && new URLSearchParams(window.location.search).has("task")) return true;
   try {
     const saved = window.localStorage.getItem(OPEN_KEY(userId));
     if (saved !== null) return saved !== "0";
   } catch { /* sem storage: usa o padrão da tela */ }
-  return place !== "home";
+  return false;
 }
 
 /**
