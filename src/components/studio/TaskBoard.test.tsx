@@ -97,7 +97,7 @@ describe("Tarefas com aprovação", () => {
   it("equipe vê aprovação interna; o card só informa e as ações ficam dentro da tarefa", async () => {
     await show(<TaskBoard canManage isAgency />);
     const columns = [...host.querySelectorAll(".kanbanCol header b")].map((b) => b.textContent);
-    expect(columns).toEqual(["Pendente", "Em produção", "Ajustes", "Aprovação interna", "Aprovação do cliente", "Aprovada / concluída"]);
+    expect(columns).toEqual(["Pendente", "Em produção", "Ajustes", "Aprovação interna", "Aprovação Final", "Aprovada / concluída"]);
     expect(host.querySelector(".taskQuick")).toBeNull();
     expect(host.querySelector(".kanbanCol .taskCard button:not(.kanbanTitle)")).toBeNull();
     await open("Post in_progress");
@@ -151,7 +151,7 @@ describe("Tarefas com aprovação", () => {
     // Tarefas abre como quadro independente; posts do calendário são opt-in.
     expect(host.textContent).not.toContain("Reels Black Friday");
     await click("Tudo + Calendário");
-    const column = [...host.querySelectorAll(".kanbanCol")].find((c) => c.querySelector("header b")?.textContent === "Aprovação do cliente")!;
+    const column = [...host.querySelectorAll(".kanbanCol")].find((c) => c.querySelector("header b")?.textContent === "Aprovação Final")!;
     expect(column.textContent).toContain("Reels Black Friday");
     expect(column.textContent).toContain("Esperando aprovação do cliente");
     await open("Reels Black Friday");
@@ -400,7 +400,7 @@ it("acompanha a matriz no Kanban após o evento e ao reabrir, sem aprovar a tare
   expect(host.querySelector('[aria-label="Aprovação interna"]')?.textContent).toContain("Planejamento social");
   stage="client_review";
   await act(async()=>window.dispatchEvent(new CustomEvent("mugo:tasks-changed")));
-  expect(host.querySelector('[aria-label="Aprovação do cliente"]')?.textContent).toContain("Planejamento social");
+  expect(host.querySelector('[aria-label="Aprovação Final"]')?.textContent).toContain("Planejamento social");
   await open("Planejamento social");
   expect(drawerButtons()).not.toContain("Aprovar");
   expect(host.textContent).toContain("aguardando aprovação final");

@@ -30,10 +30,10 @@ describe("Tarefas do cliente ligadas ao Calendário", () => {
     studio.updateCalendarItem.mockResolvedValue({ item: {} });
     await act(async () => { root.render(<ClientTasks isAgency={false} clientId="ruah" standalone />); });
     const col = (name: string) => [...host.querySelectorAll(".kanbanCol")].find((c) => c.querySelector("header b")?.textContent === name)!;
-    expect(col("Aprovação do cliente").textContent).toContain("Post a");
+    expect(col("Aprovação Final").textContent).toContain("Post a");
     expect(col("Aprovada / concluída").textContent).toContain("Post b");
     expect(host.textContent).toContain("1 post esperando a sua aprovação.");
-    expect(col("Aprovação do cliente").textContent).toContain("Esperando aprovação do cliente");
+    expect(col("Aprovação Final").textContent).toContain("Esperando aprovação do cliente");
     const open = [...host.querySelectorAll(".kanbanTitle")].find((b) => b.textContent === "Post a") as HTMLButtonElement;  // o card abre a revisão
     await act(async () => { open.click(); });
     expect(host.querySelector(".phoneFrame")).toBeTruthy();

@@ -49,7 +49,7 @@ async def queue(client_id,month,final=False):
     while True:
         rows=await sb_select(TABLE,filters={"client_id":f"eq.{client_id}",
             "period_start":f"lt.{end}","period_end":f"gt.{start}",
-            "status":"eq.final_review" if final else "eq.internal_review"},
+            "status":"eq.final_review" if final else "in.(internal_review,internal_approved)"},
             order="period_start.asc,id.asc",limit=100,offset=len(result))
         result.extend(public_review(row,final) for row in rows)
         if len(rows)<100:return result

@@ -85,15 +85,14 @@ test("encaminha o calendário como uma única versão, sem mudar nenhuma peça",
   expect(node.textContent).toContain("As peças não foram alteradas.");
 });
 
-test("após aprovação interna, encaminha explicitamente a mesma versão à etapa final",async()=>{
+test("calendário aprovado internamente encaminha a equipe para a área de aprovação, sem enviar por aqui",async()=>{
   plans.getCalendarPlan.mockResolvedValue({review:{id:"p1",version:2,status:"internal_approved",history:[]},count:15,changed:false});
-  plans.actCalendarPlan.mockResolvedValue({review:{id:"p1",version:2,status:"final_review",history:[]},count:15,changed:false});
   await act(async()=>root.render(<Calendar canManage isAgency embedded compact/>));
-  await act(async()=>btn("Enviar para Aprovação Final").click());
-  expect(plans.actCalendarPlan).toHaveBeenCalledWith(expect.any(String),expect.any(String),2,"forward");
-  expect(s.updateItem).not.toHaveBeenCalled();expect(s.sendForApproval).not.toHaveBeenCalled();
+  expect(btn("Enviar para Aprovação Interna").disabled).toBe(true);
+  expect(btn("Enviar para Aprovação Final")).toBeUndefined();
+  expect(node.textContent).toContain("Encaminhar na Aprovação Interna");
+  expect(plans.actCalendarPlan).not.toHaveBeenCalled();
 });
-
 test("semana é submetida de segunda a domingo e alteração exige nova aprovação interna",async()=>{
   plans.getCalendarPlan.mockResolvedValue({review:{id:"p1",version:2,status:"internal_approved",history:[]},count:15,changed:true});
   plans.actCalendarPlan.mockResolvedValue({review:{id:"p1",version:3,status:"internal_review",history:[]},count:15,changed:false});

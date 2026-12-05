@@ -27,6 +27,13 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(read.await_args.kwargs["filters"]["status"],"eq.final_review")
         self.assertNotIn("privado",str(out))
         self.assertNotIn("Equipe",str(out))
+    async def test_internal_queue_retains_approved_calendar_until_forwarded(self):
+        row={**ROW,"status":"internal_approved"}
+        with patch.object(plan,"sb_select",AsyncMock(return_value=[row])) as read:
+            out=await plan.queue("a","2026-12")
+        self.assertEqual(read.await_args.kwargs["filters"]["status"],"in.(internal_review,internal_approved)")
+        self.assertEqual(out[0]["status"],"internal_approved")
+
     async def test_version_and_action_passed_to_atomic_rpc(self):
         with patch.object(plan,"sb_rpc",AsyncMock(return_value=ROW)) as rpc:
             await plan.transition("a",START,END,"forward",1,"u1","Ana")
