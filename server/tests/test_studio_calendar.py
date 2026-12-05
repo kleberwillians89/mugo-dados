@@ -204,6 +204,45 @@ class UpdateItemTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(patch_body["reviewed_by"], "julia")
         self.assertNotIn("client_id", patch_body)
 
+    async def test_batch_review_guards_revision_and_readiness(self):
+        stamp = "2026-12-05T12:00:00+00:00"
+        ready = {"id":"i","client_id":"roove","status":"rascunho","title":"Pauta","format":"imagem",
+                 "art_url":"https://example.test/art.jpg","caption_draft":"Legenda","updated_at":stamp}
+        update=AsyncMock(return_value=[{**ready,"status":"em_revisao"}])
+        with patch.object(sc,"sb_select",AsyncMock(side_effect=[[ready],[]])), patch.object(sc,"sb_update",update), \
+             patch("services.automation_triggers.on_item_status_change",AsyncMock()) as notify, patch("services.studio_tasks.sync_calendar_item",AsyncMock()) as sync:
+            await sc.update_item("roove","i",{"status":"em_revisao"},user_id="u",expected_review_revision=stamp)
+        notify.assert_not_awaited()
+        sync.assert_awaited_once()
+        self.assertEqual(update.await_args.kwargs["filters"]["status"],"eq.rascunho")
+        self.assertEqual(update.await_args.kwargs["filters"]["updated_at"],"eq."+stamp)
+        self.assertEqual(update.await_args.kwargs["filters"]["client_id"],"eq.roove")
+        for row, revision, error in ((ready,"2026-12-04T12:00:00Z","ITEM_REVIEW_CHANGED"),
+            ({**ready,"art_url":""},stamp,"ITEM_REVIEW_NOT_READY"),
+            ({**ready,"status":"aprovado"},stamp,"ITEM_REVIEW_NOT_READY")):
+            with patch.object(sc,"sb_select",AsyncMock(return_value=[row])), patch.object(sc,"sb_update",AsyncMock()) as write:
+                with self.assertRaises(sc.StudioError) as exc:
+                    await sc.update_item("roove","i",{"status":"em_revisao"},user_id="u",expected_review_revision=revision)
+                self.assertEqual(exc.exception.code,error)
+                write.assert_not_awaited()
+
+        with patch.object(sc,"sb_select",AsyncMock(side_effect=[[ready],[{"id":"open"}]])) as read, patch.object(sc,"sb_update",AsyncMock()) as write:
+            with self.assertRaises(sc.StudioError) as exc:
+                await sc.update_item("roove","i",{"status":"em_revisao"},user_id="u",expected_review_revision=stamp)
+            self.assertEqual(exc.exception.code,"ITEM_REVIEW_NOT_READY")
+            self.assertEqual(read.await_args.kwargs["filters"]["item_ids"],"cs.{i}")
+            write.assert_not_awaited()
+
+    def test_matrix_export_uses_existing_editorial_warning_signal(self):
+        data={"title":"Tema","format":"imagem","scheduled_at":"2026-12-05T12:00:00Z",
+              "caption_draft":"Legenda anterior","script":"Roteiro anterior",
+              "matrix_guard":[{"type":"oferta","text":"brinde","fix":"Confirme a oferta."}]}
+        row=sc._item_row("roove",data,user_id="u",origin="matriz",matrix_opportunity_id="o")
+        self.assertEqual(row["signals"]["fora_da_marca"][0]["fix"],"Confirme a oferta.")
+        self.assertEqual(row["caption_draft"],"Legenda anterior")
+        self.assertEqual(row["script"],"Roteiro anterior")
+        self.assertNotIn("signals",sc._item_row("roove",data,user_id="u"))
+
     async def test_reschedule_moves_month(self):
         with patch.object(sc, "sb_update", AsyncMock(return_value=[{"id": "i"}])) as update:
             await sc.update_item("roove", "i", {"scheduled_at": "2026-12-01T01:00:00+00:00"}, user_id="u")
