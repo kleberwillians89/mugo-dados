@@ -1103,7 +1103,8 @@ function PrivateApp() {
         <ApprovalWorkspace key={`${route}:${activeClientId}`} mode={route === "internal_approval" ? "internal" : "final"} isAgency={teamHere}
           canDeleteCalendarContent={teamHere && canEdit("calendar")}
           canDeleteTaskContent={teamHere || canEdit("tasks")}
-          canReviewMatrix={route==="internal_approval" && can("social_media.view") && can("tasks.approve")}
+          canReviewMatrix={route==="internal_approval" ? can("social_media.view") && can("tasks.approve") : can("final_approval.view")}
+          canDecideFinalMatrix={can("final_approval.edit")}
           onOpenCalendar={canView("calendar") ? () => openRoute("calendar") : undefined} />
       ) : route === "central" ? (
         <Central key={`central:${activeClientId}`} isAgency={teamHere} />

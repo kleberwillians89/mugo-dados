@@ -367,33 +367,53 @@ class MatrixApprovalTests(unittest.IsolatedAsyncioTestCase):
               "weeks": 4, "platforms": ["instagram"], "pillars": [{"name": "Produto"}], "focus": None,
               "brief_id": None, "summary": "Resumo", "opportunities": [{"id": "o1", "title": "Pauta", "status": "sugerida"}]}
 
-    async def test_submit_saves_whole_version_snapshot_and_history(self):
-        update = AsyncMock(return_value=[{"id": "m1"}])
-        insert = AsyncMock(return_value={"id": "e1"})
+    async def test_submit_delegates_atomic_snapshot_and_history(self):
+        rpc = AsyncMock(return_value={"id":"m1"})
         reviewed = {**self.MATRIX, "approval_status": "em_revisao", "approval_version": 1, "approval_events": []}
-        with patch.object(mx, "get_matrix", AsyncMock(side_effect=[self.MATRIX, reviewed])), \
-             patch.object(mx, "sb_update", update), patch.object(mx, "sb_insert", insert):
+        with patch.object(mx, "get_matrix", AsyncMock(side_effect=[self.MATRIX, reviewed])), patch.object(mx,"sb_rpc",rpc):
             out = await mx.submit_approval("tenant-a", "m1", actor_id="u1", actor_name="Ana")
-        event = insert.await_args.args[1]
-        self.assertEqual((event["client_id"], event["version"], event["action"]), ("tenant-a", 1, "enviada"))
-        self.assertEqual(event["snapshot"]["opportunities"][0]["id"], "o1")
-        self.assertEqual(out["approval_status"], "em_revisao")
+        self.assertEqual(rpc.await_args.args[0],"transition_matrix_review")
+        payload=rpc.await_args.args[1]
+        self.assertEqual((payload["p_client_id"],payload["p_expected_version"],payload["p_action"]),("tenant-a",0,"submit"))
+        self.assertEqual(out["approval_status"],"em_revisao")
 
-    async def test_decision_preserves_events_and_is_tenant_scoped(self):
-        current = {**self.MATRIX, "approval_status": "em_revisao", "approval_version": 2}
-        update, insert = AsyncMock(return_value=[{"id": "m1"}]), AsyncMock(return_value={"id": "e2"})
-        with patch.object(mx, "get_matrix", AsyncMock(side_effect=[current, {**current, "approval_status": "ajuste_solicitado"}])), \
-             patch.object(mx, "sb_update", update), patch.object(mx, "sb_insert", insert):
-            await mx.decide_approval("tenant-b", "m1", decision="solicitar_ajuste", comment="Rever pauta",
-                                     actor_id="u2", actor_name="Bia")
-        self.assertEqual(update.await_args.kwargs["filters"]["client_id"], "eq.tenant-b")
-        self.assertEqual(insert.await_args.args[1]["action"], "ajuste_solicitado")
-        self.assertEqual(insert.await_args.args[1]["version"], 2)
+    async def test_decisions_and_legacy_forward_use_same_version_and_tenant(self):
+        for status, action, decision, final, result_status in (
+            ("em_revisao","internal_approve","aprovar",False,"em_aprovacao_final"),
+            ("em_revisao","internal_changes","solicitar_ajuste",False,"ajuste_solicitado"),
+            ("em_aprovacao_final","final_approve","aprovar",True,"aprovada_final"),
+            ("em_aprovacao_final","final_changes","solicitar_ajuste",True,"ajuste_solicitado"),
+            ("aprovada","forward_final",None,False,"em_aprovacao_final"),
+        ):
+            current={**self.MATRIX,"approval_status":status,"approval_version":2}
+            current["approval_events"]=[{"action":"enviada","version":2,"snapshot":mx._approval_snapshot(current)}]
+            updated={**current,"approval_status":result_status}
+            with patch.object(mx,"get_matrix",AsyncMock(side_effect=[current,updated])),patch.object(mx,"sb_rpc",AsyncMock(return_value={"id":"m1"})) as rpc:
+                if decision:
+                    out=await mx.decide_approval("tenant-b","m1",decision=decision,comment="Rever pauta",actor_id="u2",actor_name="Bia",expected_version=2,final=final)
+                else:
+                    out=await mx.forward_final("tenant-b","m1",actor_id="u2",actor_name="Bia",expected_version=2)
+            self.assertEqual(out["approval_status"],result_status)
+            self.assertEqual(rpc.await_args.args[1]["p_action"],action)
+            self.assertEqual(rpc.await_args.args[1]["p_client_id"],"tenant-b")
+            self.assertEqual(rpc.await_args.args[1]["p_expected_version"],2)
+
+    async def test_final_preview_only_submitted_themes_and_no_internal_context(self):
+        current={**self.MATRIX,"status":"ativa","approval_status":"em_aprovacao_final","approval_version":2,
+                 "focus":"Interno","opportunities":[{"id":"o1","title":"Pauta","status":"sugerida","caption_draft":"Interno","rationale":"Interno"}]}
+        current["approval_events"]=[{"id":"e1","action":"enviada","version":2,"snapshot":mx._approval_snapshot(current),"actor_name":"Interno"},
+                                    {"id":"e2","action":"aprovada","version":2,"comment":"Interno"}]
+        with patch.object(mx,"get_matrix",AsyncMock(return_value=current)):
+            out=await mx.final_preview("tenant-a","m1")
+            self.assertNotIn("Interno",str(out))
+            self.assertEqual(out["approval_events"][0]["snapshot"]["opportunities"][0]["title"],"Pauta")
+            current["approval_status"]="rascunho"
+            with self.assertRaises(StudioError): await mx.final_preview("tenant-a","m1")
 
     async def test_decision_checks_submitted_version_and_rejects_changed_snapshot(self):
         current = {**self.MATRIX, "approval_status": "em_revisao", "approval_version": 2}
         current["approval_events"] = [{"action": "enviada", "version": 2, "snapshot": mx._approval_snapshot(current)}]
-        with patch.object(mx, "get_matrix", AsyncMock(return_value=current)), patch.object(mx, "sb_update", AsyncMock()) as write:
+        with patch.object(mx, "get_matrix", AsyncMock(return_value=current)), patch.object(mx, "sb_rpc", AsyncMock()) as write:
             with self.assertRaises(StudioError) as error:
                 await mx.decide_approval("tenant-a", "m1", decision="aprovar", comment=None, actor_id="u", actor_name="A", expected_version=1)
             self.assertEqual(error.exception.code, "MATRIX_REVIEW_CHANGED")
@@ -425,6 +445,19 @@ class MatrixApprovalPermissionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HTTPException) as raised:
                 await content_routes._matrix_approver("tenant-a", "Bearer x")
         self.assertEqual(raised.exception.status_code, 403)
+
+    async def test_final_permission_is_independent_of_social_and_internal_approval(self):
+        self.assertEqual(ta.route_module("GET","/api/clients/a/studio/approvals/matrices"),("final_approval","final_approval.view"))
+        self.assertEqual(ta.route_module("POST","/api/clients/a/studio/approvals/matrices/m/decision"),("final_approval","final_approval.edit"))
+        with patch.object(content_routes,"is_agency_user",AsyncMock(return_value=False)),patch.object(content_routes,"require_user_id",AsyncMock(return_value="u")):
+            for access in (None,{"status":"inactive","codes":["final_approval.edit"]},{"status":"active","codes":["final_approval.view"]}):
+                with patch.object(ta,"member_access",AsyncMock(return_value=access)):
+                    with self.assertRaises(HTTPException) as err:
+                        await content_routes._final_matrix_access("a","Bearer x",edit=True)
+                    self.assertEqual(err.exception.status_code,403)
+            with patch.object(ta,"member_access",AsyncMock(return_value={"status":"active","codes":["final_approval.view","final_approval.edit"]})):
+                await content_routes._final_matrix_access("a","Bearer x",edit=True)
+
 
 
 class CreateContentTests(unittest.IsolatedAsyncioTestCase):

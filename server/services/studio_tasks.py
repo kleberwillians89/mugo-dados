@@ -381,8 +381,8 @@ async def transition_task(client_id: str, task_id: str, target: str, *, user_id:
     if target == "completed" and str(task.get("category") or "").casefold() == "social media":
         from .social_work_stage import stage_for_task
         stage = await stage_for_task(client_id, task)
-        if stage and stage["status"] == "internal_review":
-            raise StudioError("REVIEW_PENDING", "Decida a revisão do Social Media antes de concluir a tarefa.")
+        if stage and stage["status"] in ("internal_review", "client_review", "changes"):
+            raise StudioError("REVIEW_PENDING", "Conclua as revisões e ajustes do Social Media antes de concluir a tarefa.")
     if target not in MANUAL_TRANSITIONS.get(source, ()):
         raise StudioError("STAGE_INVALID", "Esta movimentação não é permitida para a etapa atual.")
     try:
@@ -451,8 +451,8 @@ async def approval_action(client_id: str, task_id: str, action: str, *, comment:
     if action == "submit" and str(task.get("category") or "").casefold() == "social media":
         from .social_work_stage import stage_for_task
         stage = await stage_for_task(client_id, task)
-        if stage and stage["status"] == "internal_review":
-            raise StudioError("REVIEW_PENDING", "O conteúdo já está em Aprovação Interna. Decida a versão lá.")
+        if stage and stage["status"] in ("internal_review", "client_review", "changes"):
+            raise StudioError("REVIEW_PENDING", "O conteúdo tem uma revisão ou ajuste no Social Media. Decida a versão no fluxo correspondente.")
     text = str(comment or "").strip()[:2000]
     if needs_comment and not text:
         raise StudioError("COMMENT_REQUIRED", "Escreva o que precisa mudar." if action != "comment" else "Escreva o comentário.")

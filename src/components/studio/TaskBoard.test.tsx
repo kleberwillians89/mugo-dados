@@ -398,5 +398,11 @@ it("acompanha a matriz no Kanban após o evento e ao reabrir, sem aprovar a tare
   await act(async()=>root.render(null));
   await show(<TaskBoard canManage isAgency/>);
   expect(host.querySelector('[aria-label="Aprovação interna"]')?.textContent).toContain("Planejamento social");
+  stage="client_review";
+  await act(async()=>window.dispatchEvent(new CustomEvent("mugo:tasks-changed")));
+  expect(host.querySelector('[aria-label="Aprovação do cliente"]')?.textContent).toContain("Planejamento social");
+  await open("Planejamento social");
+  expect(drawerButtons()).not.toContain("Aprovar");
+  expect(host.textContent).toContain("aguardando aprovação final");
   expect(crm.taskApproval).not.toHaveBeenCalled();
 });
