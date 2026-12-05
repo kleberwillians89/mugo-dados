@@ -390,6 +390,18 @@ class MatrixApprovalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(insert.await_args.args[1]["action"], "ajuste_solicitado")
         self.assertEqual(insert.await_args.args[1]["version"], 2)
 
+    async def test_decision_checks_submitted_version_and_rejects_changed_snapshot(self):
+        current = {**self.MATRIX, "approval_status": "em_revisao", "approval_version": 2}
+        current["approval_events"] = [{"action": "enviada", "version": 2, "snapshot": mx._approval_snapshot(current)}]
+        with patch.object(mx, "get_matrix", AsyncMock(return_value=current)), patch.object(mx, "sb_update", AsyncMock()) as write:
+            with self.assertRaises(StudioError) as error:
+                await mx.decide_approval("tenant-a", "m1", decision="aprovar", comment=None, actor_id="u", actor_name="A", expected_version=1)
+            self.assertEqual(error.exception.code, "MATRIX_REVIEW_CHANGED")
+            current["opportunities"] = [{"id":"o1","title":"Alterada","status":"sugerida"}]
+            with self.assertRaises(StudioError):
+                await mx.decide_approval("tenant-a", "m1", decision="aprovar", comment=None, actor_id="u", actor_name="A", expected_version=2)
+            write.assert_not_awaited()
+
 
 class MatrixApprovalPermissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_internal_approver_is_allowed(self):

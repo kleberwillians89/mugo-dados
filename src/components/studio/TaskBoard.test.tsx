@@ -365,3 +365,19 @@ describe("Arquivo e paginação do Kanban", () => {
     expect(drawerButtons()).not.toContain("Arquivar tarefa");
   });
 });
+
+it("consome o link de uma tarefa autorizada sem reabrir ao retornar",async()=>{
+  window.history.replaceState({},"","/social-media?task=t-in_progress&matriz=m1&pauta=p1");
+  try{
+    await act(async()=>root.render(<TaskBoard canManage isAgency/>));
+    await act(async()=>{});
+    expect(host.querySelector("[data-drawer]")).not.toBeNull();
+    const params=new URLSearchParams(window.location.search);
+    expect(params.has("task")).toBe(false);
+    expect(params.get("matriz")).toBe("m1");
+    expect(params.get("pauta")).toBe("p1");
+    await act(async()=>root.render(null));
+    await act(async()=>root.render(<TaskBoard canManage isAgency/>));
+    expect(host.querySelector("[data-drawer]")).toBeNull();
+  }finally{window.history.replaceState({},"","/");}
+});

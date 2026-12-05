@@ -163,7 +163,7 @@ export type MatrixSummary = { id: string; week_start: string; weeks?: number | n
 /** Quantas semanas a matriz cobre (antes eram sempre 4). */
 export const matrixWeeks = (m: Pick<MatrixSummary, "weeks"> | null | undefined) => Math.min(8, Math.max(1, Number(m?.weeks) || 4));
 export type MatrixApprovalEvent = { id: string; version: number; action: "enviada" | "comentario" | "aprovada" | "ajuste_solicitado";
-  opportunity_id?: string | null; comment?: string | null; actor_name?: string | null; created_at: string };
+  opportunity_id?: string | null; comment?: string | null; actor_name?: string | null; created_at: string; snapshot?: {matrix: Partial<MatrixSummary>; opportunities: Partial<Opportunity>[]} | null };
 export type ContentMatrix = MatrixSummary & { notes?: string[]; approval_events?: MatrixApprovalEvent[]; opportunities: Opportunity[] };
 export type MatrixRequest = { week_start: string; platforms: Platform[]; pillars: string[]; per_week: number; focus: string };
 export type OpportunityPatch = Partial<Pick<Opportunity, "platform" | "pillar" | "week" | "weekday" | "format" | "title" | "hook" | "angle" | "caption_draft" | "rationale" | "script" | "visual_idea">> & { status?: Exclude<OpportunityStatus, "exportada"> };
@@ -243,9 +243,9 @@ export function commentMatrixApproval(matrixId: string, comment: string, opportu
   return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(matrixId)}/approval/comments`),
     { method: "POST", body: JSON.stringify({ comment, opportunity_id: opportunityId || null }) });
 }
-export function decideMatrixApproval(matrixId: string, decision: "aprovar" | "solicitar_ajuste", comment?: string) {
+export function decideMatrixApproval(matrixId: string, decision: "aprovar" | "solicitar_ajuste", comment?: string, version?: number) {
   return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(matrixId)}/approval/decision`),
-    { method: "POST", body: JSON.stringify({ decision, comment: comment || null }) });
+    { method: "POST", body: JSON.stringify({ decision, comment: comment || null, ...(version === undefined ? {} : {version}) }) });
 }
 
 /* ------------------------------------------------------------------ Redação (editor de texto da marca) */

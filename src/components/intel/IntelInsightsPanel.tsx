@@ -9,6 +9,7 @@ type Props = {
   /** Prospecção pede segmento e cidade das empresas. */
   askTarget?: boolean;
   askCity?: boolean;
+  collapsible?: boolean;
 };
 
 const day = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }) : "");
@@ -20,7 +21,8 @@ const DONE_LABEL: Record<string, string> = { briefing: "Virou briefing", calenda
  * Cada recomendação mostra as fontes pelo número; vira rascunho só quando a equipe pede. Nada é publicado
  * nem alterado em campanha. Abre com a última recomendação guardada (sem nova pesquisa).
  */
-export default function IntelInsightsPanel({ module, title, description, canGenerate, askTarget = false, askCity = false }: Props) {
+export default function IntelInsightsPanel({ module, title, description, canGenerate, askTarget = false, askCity = false, collapsible = false }: Props) {
+  const [expanded, setExpanded] = useState(!collapsible);
   const [insight, setInsight] = useState<IntelInsight | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -60,9 +62,11 @@ export default function IntelInsightsPanel({ module, title, description, canGene
   return <section className="intelPanel" aria-labelledby={`intel-${module}`}>
     <header className="intelPanelHead">
       <div><h3 id={`intel-${module}`}>{title}</h3><p className="libHint">{description}</p></div>
-      {canGenerate && !askTarget && !askCity ? <button type="button" className="ds-button is-primary" disabled={Boolean(busy)} onClick={() => void generate()}>
+      {collapsible ? <button type="button" className="ds-button" aria-expanded={expanded} aria-controls={`intel-body-${module}`} onClick={()=>setExpanded(v=>!v)}>{expanded?"Recolher":"Expandir"}</button> : null}
+      {expanded && canGenerate && !askTarget && !askCity ? <button type="button" className="ds-button is-primary" disabled={Boolean(busy)} onClick={() => void generate()}>
         {busy === "generate" ? "Pesquisando e analisando…" : insight ? "Atualizar recomendações" : "Gerar recomendações"}</button> : null}
     </header>
+    <div id={`intel-body-${module}`} hidden={!expanded}>
     {canGenerate && askCity ? <form className="intelPanelAsk" onSubmit={generate}>
       <label>Cidade da marca<input value={location} maxLength={100} placeholder="Ex.: Campinas" onChange={(e) => setLocation(e.target.value)} /></label>
       <button type="submit" className="ds-button is-primary" disabled={Boolean(busy)}>{busy === "generate" ? "Pesquisando…" : "Pesquisar eventos"}</button>
@@ -99,5 +103,6 @@ export default function IntelInsightsPanel({ module, title, description, canGene
           <small className="libHint"> · {[s.source_name, s.author, s.published_at ? `publicada ${day(s.published_at)}` : "sem data", s.collected_at ? `coletada ${day(s.collected_at)}` : ""].filter(Boolean).join(" · ")}</small></li>)}
       </ol></details> : null}
     </>}
+    </div>
   </section>;
 }

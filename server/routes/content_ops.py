@@ -62,6 +62,7 @@ ERRORS = {
     "MATRIX_SAVE_FAILED": (502, "Não foi possível salvar a matriz. Tente de novo."),
     "MATRIX_NOTHING_SELECTED": (409, "Selecione pelo menos uma oportunidade para enviar ao Calendário."),
     "MATRIX_BRIEF_INVALID": (422, "O briefing selecionado não está disponível para este cliente."),
+    "MATRIX_REVIEW_CHANGED": (409, "A versão da matriz mudou. Atualize a fila antes de decidir."),
     "MATRIX_NOT_IN_REVIEW": (409, "A matriz não está aguardando aprovação interna."),
     "MATRIX_PERIOD_EXPORTED": (409, "O período não pode ser alterado depois da exportação. Ajuste as datas no Calendário."),
     "MATRIX_PERIOD_HAS_CONTENT": (409, "O período escolhido deixaria pautas existentes fora da matriz."),
@@ -455,6 +456,7 @@ class MatrixApprovalCommentInput(BaseModel):
 class MatrixApprovalDecisionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     decision: Literal["aprovar", "solicitar_ajuste"]
+    version: Optional[int] = Field(default=None, ge=1)
     comment: Optional[str] = Field(default=None, max_length=2000)
 
 
@@ -732,7 +734,7 @@ async def decide_matrix_approval(client_id: str, matrix_id: UUID, body: MatrixAp
     try:
         return {"matrix": await matrix.decide_approval(cid, str(matrix_id), decision=body.decision,
                                                          comment=body.comment, actor_id=uid,
-                                                         actor_name=_matrix_actor(authorization, uid))}
+                                                         actor_name=_matrix_actor(authorization, uid), expected_version=body.version)}
     except StudioError as exc:
         raise _http(exc) from None
 

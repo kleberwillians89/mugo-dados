@@ -13,8 +13,8 @@ const IN_PROGRESS: TaskStatus[] = ["pending", "in_progress", "changes"];
 const IN_APPROVAL: TaskStatus[] = ["internal_review", "client_review"];
 
 /** A escolha salva vale em todas as telas. A primeira visita começa recolhida em qualquer tela. */
-function readOpen(userId: string | null, place: "shell" | "home"): boolean {
-  if (place === "home" && new URLSearchParams(window.location.search).has("task")) return true;
+function readOpen(userId: string | null): boolean {
+  if (new URLSearchParams(window.location.search).has("task")) return true;
   try {
     const saved = window.localStorage.getItem(OPEN_KEY(userId));
     if (saved !== null) return saved !== "0";
@@ -32,12 +32,12 @@ export default function WorkKanban({ place = "shell" }: { place?: "shell" | "hom
   // No Início o Kanban vem dentro da página (antes dos processos); nas outras telas, pelo Shell.
   const show = Boolean(work && work.mode && work.clientId && (place === "home" || KANBAN_ROUTES.has(work.route)));
   const userId = work?.userId ?? null;
-  const [open, setOpen] = useState(() => readOpen(userId, place));
+  const [open, setOpen] = useState(() => readOpen(userId));
   const [counts, setCounts] = useState<Counts | null>(null);
   const mode = work?.mode;
   const clientId = work?.clientId;
 
-  useEffect(() => { setOpen(readOpen(userId, place)); }, [userId, place]);
+  useEffect(() => { setOpen(readOpen(userId)); }, [userId, place]);
 
   const loadCounts = useCallback(async (fresh = false) => {
     if (!mode || !clientId) return;

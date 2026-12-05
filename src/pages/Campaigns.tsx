@@ -18,9 +18,6 @@ type SocialMediaProps = {
   canViewSocial?: boolean;
   canViewCalendar?: boolean;
   canManageCalendar?: boolean;
-  canApproveMatrix?: boolean;
-  canViewInternalApproval?: boolean;
-  canViewFinalApproval?: boolean;
   isAgency?: boolean;
   canViewSocialPerformance?: boolean;
   initialTab?: SocialMediaTab;
@@ -51,8 +48,7 @@ export default function Campaigns({
   canViewSocial = true,
   canViewCalendar = true,
   canManageCalendar = true,
-  canApproveMatrix = false,
-  canViewInternalApproval = false, canViewFinalApproval = false,
+
   isAgency = false,
   canViewSocialPerformance = false,
   initialTab,
@@ -93,21 +89,19 @@ export default function Campaigns({
         openAppRoute("process_social");
       }}>Ver desempenho orgânico e pago</a> : null}
     {canViewSocial ? <BrandContextPanel clientId={clientId} /> : null}
-    {canViewSocial ? <IntelInsightsPanel module="social_media" title="Tendências e pautas sugeridas" canGenerate={canManage}
+    {canViewSocial ? <IntelInsightsPanel module="social_media" title="Tendências e pautas sugeridas" canGenerate={canManage} collapsible
       description="O que está em alta no segmento cruzado com o desempenho dos seus posts: pautas com gancho, legenda e roteiro. Mande ao Calendário como rascunho." /> : null}
     {canViewSocial ? <section id="social-matriz" className="socialWorkspaceSection" aria-labelledby="social-matriz-title">
       <header className="socialSectionHeader"><span>01</span><div><h2 id="social-matriz-title">Matriz Tática de Conteúdo</h2><p>Planejamento editorial do período escolhido (4 semanas por padrão, até 8).</p></div></header>
       {/* A esteira de agentes roda só por dentro (pedido do Briefing etc.): não aparece para ninguém. */}
-      <ContentMatrix key={`matrix:${clientId}`} canManage={canManage} canApprove={canApproveMatrix} onOpenCalendar={canViewCalendar ? () => openSection("calendario") : undefined}
-        onOpenInternalApproval={canViewInternalApproval ? () => openAppRoute("internal_approval") : undefined}
-        onOpenFinalApproval={canViewFinalApproval ? () => openAppRoute("final_approval") : undefined}
+      <ContentMatrix key={`matrix:${clientId}`} canManage={canManage}
         onCalendarChanged={()=>setCalendarRevision(v=>v+1)}
         onOpenBrandProfile={isAgency && canManageCalendar ? () => { setProfileOpenRequest((value) => value + 1); openSection("calendario"); } : undefined} />
     </section> : null}
     {canViewCalendar ? <section id="social-calendario" className="socialWorkspaceSection" aria-labelledby="social-calendario-title">
       <header className="socialSectionHeader"><span>02</span><div><h2 id="social-calendario-title">Calendário de Postagens</h2><p>O que vai ser publicado e o que já foi, no dia e na hora. Os pilares da Matriz aparecem em cada post.</p></div>
-        {canViewSocial ? <button type="button" className="ds-link" onClick={() => document.getElementById("matrix-approval")?.scrollIntoView?.({ behavior: "smooth", block: "start" })}>Aprovação da Matriz</button> : null}</header>
-      <Suspense fallback={<p>Carregando calendário…</p>}><Calendar key={`calendar:${clientId}`} embedded isAgency={isAgency} canManage={canManageCalendar} openProfileRequest={profileOpenRequest} refreshRevision={calendarRevision} showBrandContext={false} /></Suspense>
+</header>
+      <Suspense fallback={<p>Carregando calendário…</p>}><Calendar key={`calendar:${clientId}`} embedded compact={canViewSocial} isAgency={isAgency} canManage={canManageCalendar} openProfileRequest={profileOpenRequest} refreshRevision={calendarRevision} showBrandContext={false} /></Suspense>
     </section> : null}
   </div></Shell>;
 }

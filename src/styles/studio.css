@@ -2111,3 +2111,7 @@
 .projEditFields select{font:inherit;padding:8px;border:1px solid #e7eceb;border-radius:10px;max-width:100%}
 .matrixWorkflowActions{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #e6d5bb;border-radius:12px}
 .matrixWorkflowButtons{display:flex;flex-wrap:wrap;gap:8px}
+
+.matrixMonthNav{display:flex;align-items:center;gap:12px;margin-left:auto;white-space:nowrap}.matrixMonthNav strong{font:700 clamp(16px,2vw,24px)/1.2 var(--font-display);color:var(--mugo-deep-blue,#0c4160)}.matrixMonthNav .ds-button{border-radius:999px;min-width:44px;min-height:40px}.matrixWorkflowActions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}.intelPanel [hidden]{display:none!important}
+
+.matrixTopActions{flex-basis:100%}.matrixMonthNav{justify-content:flex-end}.matrixMonthNav strong{color:var(--text-primary,#162b32)}@media(max-width:640px){.matrixMonthNav{margin-left:0;justify-content:space-between;flex-basis:100%}}
