@@ -2104,3 +2104,10 @@
 .intelAdminForm fieldset{grid-column:1/-1;border:1px solid var(--border-subtle,#e3e9e9);border-radius:10px;padding:8px 12px}
 .intelAdminChecks{display:flex;flex-wrap:wrap;gap:6px 14px}
 .intelAdminForm .studioActions{grid-column:1/-1}
+
+.projEditList{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.projEditRow{display:grid;gap:8px;padding:10px;border:1px solid var(--mugo-soft-gray,#e7eceb);border-radius:10px;min-width:0}
+.projEditRow .ds-link,.projEditList>.ds-button{justify-self:start}
+.projEditFields select{font:inherit;padding:8px;border:1px solid #e7eceb;border-radius:10px;max-width:100%}
+.matrixWorkflowActions{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #e6d5bb;border-radius:12px}
+.matrixWorkflowButtons{display:flex;flex-wrap:wrap;gap:8px}

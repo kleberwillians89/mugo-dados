@@ -131,5 +131,39 @@ class ProjectTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(route_module("GET", "/api/clients/x/studio/library"), ("calendar", "calendar.view"))
 
 
+class PlanningHandoffTests(unittest.IsolatedAsyncioTestCase):
+    async def test_assigned_review_preserves_plan_deadline_and_reuses_brief(self):
+        project = {**PROJECT, "kind": "planejamento", "plan": pj.clean_plan("planejamento", PLAN_AI)}
+        brief = {"id": "b1", "request": pj.plan_text(project), "links": [], "brief": {"deadline": "2026-12-10"}, "status": "pronto"}
+        member = {"user_id": "reviewer", "status": "active", "codes": ["tasks.approve"]}
+        with patch.object(pj, "get_project", AsyncMock(side_effect=[project, {**project, "brief_id": "b1"}])), \
+             patch("services.team_admin.list_members", AsyncMock(return_value={"items": [member]})), \
+             patch("services.studio_briefs.create_brief", AsyncMock(return_value=brief)) as create, \
+             patch("services.studio_briefs.get_brief", AsyncMock(return_value=brief)), \
+             patch.object(pj, "sb_update", AsyncMock(return_value=[project])), \
+             patch("services.studio_tasks.create_task", AsyncMock(return_value={"assignees": [{"user_id": "reviewer"}], "due_date": "2026-12-06"})) as task:
+            for _ in range(2):
+                out = await pj.to_brief("ruah", "p1", user_id="u", author="A", assignee_user_id="reviewer", review_due_date="2026-12-06")
+                self.assertEqual(out["id"], "b1")
+        create.assert_awaited_once()
+        self.assertEqual(create.await_args.kwargs["deadline_override"], "2026-12-10")
+        self.assertEqual(task.await_count, 2)
+        for call in task.await_args_list:
+            self.assertEqual(call.kwargs["origin_key"], "brief-review:b1")
+            self.assertEqual(call.args[1]["assignee_user_ids"], ["reviewer"])
+            self.assertFalse(call.args[1]["send_whatsapp"])
+            self.assertFalse(call.args[1]["visible_to_client"])
+
+    async def test_rejects_assignee_without_review_permission(self):
+        project = {**PROJECT, "kind": "planejamento", "plan": pj.clean_plan("planejamento", PLAN_AI)}
+        with patch.object(pj, "get_project", AsyncMock(return_value=project)), \
+             patch("services.team_admin.list_members", AsyncMock(return_value={"items": [{"user_id": "u2", "status": "active", "role": "viewer"}]})), \
+             patch("services.studio_briefs.create_brief", AsyncMock()) as create:
+            with self.assertRaises(StudioError) as error:
+                await pj.to_brief("ruah", "p1", user_id="u", author="A", assignee_user_id="u2")
+            self.assertEqual(error.exception.code, "ASSIGNEE_INVALID")
+            create.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()

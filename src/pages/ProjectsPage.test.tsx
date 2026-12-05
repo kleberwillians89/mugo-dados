@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({ listProjects: vi.fn(), createProject: vi.fn(), updateProject: vi.fn(), deleteProject: vi.fn(),
   generateProject: vi.fn(), researchProject: vi.fn(), chatProject: vi.fn(), projectToBrief: vi.fn(),
   listProjectVersions: vi.fn(), getProjectVersion: vi.fn(), restoreProjectVersion: vi.fn() }));
+const assignees = vi.hoisted(() => vi.fn());
+vi.mock("../app/crm", async original => ({ ...(await original<typeof import("../app/crm")>()), listAssignees: assignees }));
 vi.mock("../app/projects", async (original) => ({ ...(await original<typeof import("../app/projects")>()), ...api }));
 vi.mock("../app/activeClient", () => ({ getActiveClientId: () => "ruah", getActiveClientName: () => "Ruah" }));
 vi.mock("../components/Shell", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
@@ -24,6 +26,7 @@ const PLAN = { summary: "Ativação para 80 convidados.", timeline: [{ date: "20
 let host: HTMLDivElement; let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  assignees.mockResolvedValue({available:true,people:[{user_id:"u-review",name:"Revisor"}]});
   api.listProjectVersions.mockResolvedValue({ versions: [], available: true });
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
 });
@@ -101,7 +104,7 @@ describe("Planejamento", () => {
     await act(async () => { (host.querySelector(".projCard") as HTMLButtonElement).click(); });
     const bigIdea = () => [...host.querySelectorAll<HTMLLabelElement>(".projEditFields label")].find((l) => l.textContent?.startsWith("Grande ideia"))!.querySelector("textarea")!.value;
     expect(bigIdea()).toBe("Presente que chega a tempo");
-    expect(host.querySelector(".projKpis")?.textContent).toContain("300 kits");
+    expect(host.querySelector<HTMLTextAreaElement>(".projKpis textarea")?.value).toBe("300 kits");
     await type(host.querySelector(".projCopilot textarea") as HTMLTextAreaElement, "E o frete?");
     await act(async () => { btn("Enviar").click(); });
     expect(api.chatProject).toHaveBeenCalledWith("planejamento", "p1", "E o frete?");
@@ -161,4 +164,27 @@ describe("Planejamento: ferramentas abaixo de Metas", () => {
     await act(async () => { root.render(<ProjectsPage kind="planejamento" tools={[]} />); });
     expect(host.querySelector(".projTools")).toBeNull();
   });
+});
+
+it("edita os quatro grupos estratégicos, salva e atribui a conferência com prazo próprio", async () => {
+  const p = {...BASE,kind:"planejamento",plan:{strategy:"Estratégia",messages:["Antiga"],channels:[{channel:"Instagram",role:"Alcance"}],phases:[{phase:"Pré",when:"01/12",what:"Teaser"}],kpis:[{kpi:"Visitas",target:"100"}]}};
+  api.listProjects.mockResolvedValue({projects:[p],formats:[]});
+  api.updateProject.mockImplementation(async (_kind,_id,patch) => ({project:{...p,...patch}}));
+  api.projectToBrief.mockResolvedValue({brief:{id:"b-review"}});
+  await show("planejamento");
+  await act(async()=>{(host.querySelector(".projCard") as HTMLButtonElement).click();});
+  const field=(name:string)=>[...host.querySelectorAll("label")].find(l=>l.textContent?.startsWith(name))?.querySelector("textarea,input") as HTMLInputElement|HTMLTextAreaElement;
+  await type(field("Mensagens"),"Mensagem nova");
+  await type(field("Função do canal"),"Conversão");
+  await type(field("Atividades"),"Lançamento");
+  await type(field("Meta"),"300");
+  await act(async()=>{await new Promise(r=>setTimeout(r,1350));});
+  expect(api.updateProject).toHaveBeenCalledWith("planejamento","p1",expect.objectContaining({plan:expect.objectContaining({messages:["Mensagem nova"],channels:[{channel:"Instagram",role:"Conversão"}],phases:[{phase:"Pré",when:"01/12",what:"Lançamento"}],kpis:[{kpi:"Visitas",target:"300"}]})}));
+  expect(btn("Mandar para o Briefing").disabled).toBe(true);
+  const select=[...host.querySelectorAll("label")].find(l=>l.textContent?.startsWith("Responsável por conferir"))!.querySelector("select")!;
+  await act(async()=>{select.value="u-review";select.dispatchEvent(new Event("change",{bubbles:true}));});
+  await type(field("Prazo da conferência"),"2026-12-06");
+  await act(async()=>{btn("Mandar para o Briefing").click();});
+  expect(api.projectToBrief).toHaveBeenCalledWith("planejamento","p1",{assignee_user_id:"u-review",review_due_date:"2026-12-06"});
+  expect(host.querySelector('a[href*="briefing=b-review"]')).not.toBeNull();
 });

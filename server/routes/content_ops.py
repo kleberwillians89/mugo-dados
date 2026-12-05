@@ -545,11 +545,15 @@ async def cancel_agent_run(client_id: str, run_id: UUID, authorization: Optional
 
 
 @router.get("/matrix")
-async def read_matrices(client_id: str, authorization: Optional[str] = Header(default=None)):
+async def read_matrices(client_id: str, authorization: Optional[str] = Header(default=None), month: Optional[str] = None, include_archived: bool = False):
     cid = await require_client_role(client_id, authorization, allowed_roles=SOCIAL_MEDIA)
     from services.studio_calendar import CHANNEL_LABELS
-    return {"matrices": await matrix.list_matrices(cid), "platforms": CHANNEL_LABELS,
-            "platform_formats": {k: list(v) for k, v in matrix.PLATFORM_FORMATS.items()}}
+    try:
+        matrices = await matrix.list_matrices(cid, month=month, include_archived=include_archived) if month or include_archived else await matrix.list_matrices(cid)
+        return {"matrices": matrices, "platforms": CHANNEL_LABELS,
+                "platform_formats": {k: list(v) for k, v in matrix.PLATFORM_FORMATS.items()}}
+    except StudioError as exc:
+        raise _http(exc) from None
 
 
 @router.post("/matrix", status_code=201)

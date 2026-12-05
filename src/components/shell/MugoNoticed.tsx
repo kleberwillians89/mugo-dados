@@ -27,7 +27,7 @@ const HOME_NOTICE_LABEL: Record<string, string> = {
 export default function MugoNoticed({ onOpen, limit = 3, showCompany = true, home = false, pilotClientId, pilotUserId }: Props) {
   const titleId = useId();
   const listId = useId();
-  const [expanded, setExpanded] = useState(home);
+  const [expanded, setExpanded] = useState(false);
   const [notices, setNotices] = useState<MugoNotice[] | null>(null);
   const [total, setTotal] = useState(0);
   const [showAll, setShowAll] = useState(false);
@@ -98,8 +98,8 @@ export default function MugoNoticed({ onOpen, limit = 3, showCompany = true, hom
       Não foi possível carregar todos os avisos.
       <button type="button" className="ds-link" onClick={() => setRetry((value) => value + 1)}>Tentar novamente</button>
     </div> : null}
-    {home && !loadError && !notices ? <p className="mugoNoticeState" role="status">Carregando avisos…</p> : null}
-    {home && !loadError && notices && total === 0 ? <p className="mugoNoticeState" role="status">Nenhum aviso prioritário no momento.</p> : null}
+    {home && expanded && !loadError && !notices ? <p className="mugoNoticeState" role="status">Carregando avisos…</p> : null}
+    {home && expanded && !loadError && notices && total === 0 ? <p className="mugoNoticeState" role="status">Nenhum aviso prioritário no momento.</p> : null}
     <ul id={listId} hidden={!expanded}>
       {visibleNotices.map((n) => <li key={n.id} className="mugoNotice" data-kind={n.kind}>
         <span className="mugoNoticeIcon" aria-hidden="true">{n.icon}</span>

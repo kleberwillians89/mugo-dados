@@ -35,7 +35,7 @@ function firstOfThisMonth() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
 }
 
-export default function Calendar({ canManage, isAgency = false, embedded = false, openProfileRequest = 0, showBrandContext = true }: { canManage: boolean; isAgency?: boolean; embedded?: boolean; openProfileRequest?: number; showBrandContext?: boolean }) {
+export default function Calendar({ canManage, isAgency = false, embedded = false, openProfileRequest = 0, refreshRevision = 0, showBrandContext = true }: { canManage: boolean; isAgency?: boolean; embedded?: boolean; openProfileRequest?: number; refreshRevision?: number; showBrandContext?: boolean }) {
   // Equipe Mugô: tudo. Cliente: vê o que está com ele/aprovado/publicado, edita texto e data, aprova ou pede ajuste.
   const team = canManage && isAgency;
   const clientId = getActiveClientId();
@@ -93,7 +93,7 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
     } catch (cause) { setError(message(cause, "Não foi possível carregar o calendário.")); }
     finally { setLoading(false); }
   }, [months, clientId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, refreshRevision]);
   useEffect(() => { getBrandProfile().then((d) => setProfile(d.profile)).catch(() => undefined); }, [clientId]);
   // Pedido de fora ("abrir perfil da marca"): reage só a um pedido novo, usando o openProfile/team atuais.
   const onProfileRequest = useEffectEvent(() => { if (team) void openProfile(); });

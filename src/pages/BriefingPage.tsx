@@ -45,7 +45,8 @@ export default function BriefingPage() {
       const r = await listBriefs();
       if (getActiveClientId() !== clientId) return;
       setBriefs(r.briefs); setTeam(r.team);
-      setOpenId((id) => id && r.briefs.some((b) => b.id === id) ? id : r.briefs[0]?.id || null);
+      const requested = new URLSearchParams(window.location.search).get("briefing");
+      setOpenId((id) => requested && r.briefs.some(b=>b.id===requested) ? requested : id && r.briefs.some((b) => b.id === id) ? id : r.briefs[0]?.id || null);
     } catch (cause) { setError(message(cause, "Não foi possível carregar os briefings.")); }
     finally { setLoading(false); }
   }, [clientId]);
@@ -198,6 +199,7 @@ function Forwarding({ brief, people, busy, disabled, run, onChange }: { brief: B
   const [role, setRole] = useState<BriefingRole | "">(firstRole);
   const [user, setUser] = useState("");
   const [due, setDue] = useState(b.deadline || "");
+  useEffect(() => setDue(b.deadline || ""), [b.deadline]);
   const [note, setNote] = useState("");
   const [done, setDone] = useState<string | null>(null);
   const person = (people || []).find((p) => p.user_id === user);

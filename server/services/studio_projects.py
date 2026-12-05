@@ -224,7 +224,9 @@ async def update_project(client_id: str, project_id: str, data: Dict[str, Any], 
     patch = _clean_fields(data, current["kind"])
     patch["updated_at"] = _now()
     rows = await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{project_id}"}, patch=patch)
-    updated = rows[0] if rows else {**current, **patch}
+    if not rows:
+        raise StudioError("PROJECT_SAVE_FAILED", "O salvamento do planejamento não foi confirmado.")
+    updated = rows[0]
     # Aprovado (Finalizado): grava a versão aprovada, que nenhuma regeneração apaga.
     if patch.get("status") == "finalizado" and current.get("status") != "finalizado":
         await _record(client_id, updated, origin="aprovada", user_id=user_id, user_name=user_name, force=True)
@@ -481,18 +483,58 @@ async def chat(client_id: str, project_id: str, message: str, *, author: str) ->
     return rows[0] if rows else {**project, "chat": messages}
 
 
-async def to_brief(client_id: str, project_id: str, *, user_id: str, author: str) -> Dict[str, Any]:
+async def to_brief(client_id: str, project_id: str, *, user_id: str, author: str, assignee_user_id: Optional[str] = None, review_due_date: Optional[str] = None) -> Dict[str, Any]:
     """Vira Briefing (já aprovado pela equipe) para distribuir às telas e às pessoas."""
-    from .studio_briefs import create_brief
+    from .studio_briefs import create_brief, get_brief, update_brief
     project = await get_project(client_id, project_id)
     if not project.get("plan"):
         raise StudioError("PROJECT_INPUT_REQUIRED", "Gere o plano antes de mandar para o Briefing.")
+    if assignee_user_id:
+        from .team_admin import list_members
+        members = (await list_members(client_id)).get("items") or []
+        if not any(str(m.get("user_id")) == assignee_user_id and m.get("status") == "active"
+                   and (m.get("is_global_role") is True or m.get("role") in ("agency_admin", "account_manager", "platform_admin")
+                        or "tasks.approve" in (m.get("codes") or [])) for m in members):
+            raise StudioError("ASSIGNEE_INVALID", "Selecione um integrante ativo autorizado a conferir e distribuir briefings desta empresa.")
     research = project.get("research") or {}
     selected = set(research.get("selected", []))
     links = [item["url"] for item in research.get("items", []) if item["url"] in selected]
     links += [line["source_url"] for line in (project["plan"].get("budget") or []) if line.get("source_url")]
     links = list(dict.fromkeys(links))
-    brief = await create_brief(client_id, request=plan_text(project), links=links, user_id=user_id, author=author, team=True)
-    await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{project_id}"},
-                    patch={"brief_id": brief.get("id"), "updated_at": _now()})
+    request = plan_text(project)
+    brief = None
+    # Repeated assignment (or retry after task failure) reuses the same
+    # briefing if the originating plan and links are unchanged.
+    if assignee_user_id and project.get("brief_id"):
+        try:
+            existing = await get_brief(client_id, str(project["brief_id"]), team=True)
+            if (existing.get("status") != "arquivado" and existing.get("request") == request
+                    and existing.get("links", []) == links):
+                brief = existing
+        except StudioError as exc:
+            if exc.code != "BRIEF_NOT_FOUND":
+                raise
+    if brief is None:
+        brief = await create_brief(client_id, request=request, links=links, user_id=user_id, author=author,
+                                   team=True, deadline_override=project.get("target_date") or None)
+        linked = await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{project_id}"},
+                                 patch={"brief_id": brief.get("id"), "updated_at": _now()})
+        if not linked:
+            raise StudioError("PROJECT_SAVE_FAILED", "O briefing foi criado, mas o vínculo com o planejamento não foi confirmado. Confira o Briefing.")
+    elif project.get("target_date") and (brief.get("brief") or {}).get("deadline") != project["target_date"]:
+        brief = await update_brief(client_id, str(brief["id"]), {"deadline": project["target_date"]})
+    if assignee_user_id:
+        from .studio_tasks import create_task
+        # Review task is distinct from downstream production tasks; never marks
+        # the briefing distributed. Use existing task service and no new WhatsApp.
+        task = await create_task(client_id, {"title": f"Conferir e encaminhar briefing: {project['title']}"[:200],
+            "notes": f"Conferir, editar se necessário e encaminhar o briefing {brief.get('id')} na tela Briefing.",
+            "category": "Briefing", "status": "pending", "priority": "medium",
+            "due_date": review_due_date or project.get("target_date"), "assignee_user_ids": [assignee_user_id],
+            "visible_to_client": False, "send_whatsapp": False},
+            user_id=user_id, client_view=False, origin_key=f"brief-review:{brief.get('id')}")
+        if assignee_user_id not in {a.get("user_id") for a in task.get("assignees", [])}:
+            raise StudioError("ASSIGNEE_INVALID", "Este briefing já tem uma tarefa de conferência com outro responsável. Reatribua pelo Kanban.")
+        if task.get("due_date") != (review_due_date or project.get("target_date")):
+            raise StudioError("PROJECT_REVIEW_DUE_EXISTS", "A tarefa de conferência já tem outro prazo. Ajuste-o pelo Kanban.")
     return brief

@@ -291,9 +291,33 @@ def _guard_context(profile: Dict[str, Any], intel: Dict[str, Any], focus: str = 
 
 # ---------------------------------------------------------------- leitura
 
-async def list_matrices(client_id: str) -> List[Dict[str, Any]]:
-    return await sb_select(MATRICES, select="*",
-                           filters={"client_id": f"eq.{client_id}", "status": "eq.ativa"}, order="created_at.desc", limit=20)
+async def list_matrices(client_id: str, *, month: Optional[str] = None, include_archived: bool = False) -> List[Dict[str, Any]]:
+    filters = {"client_id": f"eq.{client_id}"}
+    if not include_archived:
+        filters["status"] = "eq.ativa"
+    if not month:
+        return await sb_select(MATRICES, select="*", filters=filters, order="created_at.desc", limit=20)
+    try:
+        first = date.fromisoformat(month + "-01")
+        next_month = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+    except (ValueError, TypeError):
+        raise StudioError("MATRIX_PERIOD_INVALID", "Escolha um mês válido.") from None
+    filters["and"] = f"(week_start.gte.{first-timedelta(days=55)},week_start.lt.{next_month})"
+    # Include matrices that overlap the month, even if their Monday is in
+    # the previous month. Page until exhaustion, not a latest-20 cutoff.
+    result = []
+    offset = 0
+    while True:
+        rows = await sb_select(MATRICES, select="*", filters=filters,
+                               order="created_at.desc,id.desc", limit=100, offset=offset)
+        for row in rows:
+            start = date.fromisoformat(str(row["week_start"])[:10])
+            weeks = min(8, max(1, int(row.get("weeks") or 4)))
+            if start < next_month and start + timedelta(days=7*weeks) > first:
+                result.append(row)
+        if len(rows) < 100:
+            return result
+        offset += len(rows)
 
 
 async def get_matrix(client_id: str, matrix_id: str) -> Dict[str, Any]:

@@ -2392,6 +2392,8 @@ ERRORS.update({
     "LIBRARY_SAVE_FAILED": (503, "Não foi possível salvar na Biblioteca."),
     "PROJECT_KIND_INVALID": (422, "Tipo inválido."),
     "PROJECT_NOT_FOUND": (404, "Não encontrado nesta empresa."),
+    "ASSIGNEE_INVALID": (422, "Responsável inválido."),
+    "PROJECT_REVIEW_DUE_EXISTS": (409, "A tarefa já tem outro prazo."),
     "PROJECT_TITLE_REQUIRED": (422, "Dê um nome."),
     "PROJECT_STATUS_INVALID": (422, "Etapa inválida."),
     "PROJECT_DATE_INVALID": (422, "Data inválida."),
@@ -2699,15 +2701,21 @@ async def project_chat(client_id: str, kind: ProjectKind, project_id: UUID, body
         raise _known(exc) from None
 
 
+class ProjectBriefInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    assignee_user_id: UUID
+    review_due_date: Optional[date] = None
+
+
 @router.post("/projects/{kind}/{project_id}/brief", status_code=201)
-async def project_to_brief(client_id: str, kind: ProjectKind, project_id: UUID, authorization: str | None = Header(default=None)):
+async def project_to_brief(client_id: str, kind: ProjectKind, project_id: UUID, authorization: str | None = Header(default=None), body: Optional[ProjectBriefInput] = None):
     """Vira Briefing para distribuir às telas (Social Media, Mídia On, Clipping, Redação, Criadores) e às pessoas."""
     from services.studio_projects import to_brief
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
     await _brief_team_only(authorization, cid)
     uid = await require_user_id(authorization)
     try:
-        return {"brief": await to_brief(cid, str(project_id), user_id=uid, author=_chat_author(authorization, uid) or "Equipe Mugô")}
+        return {"brief": await to_brief(cid, str(project_id), user_id=uid, author=_chat_author(authorization, uid) or "Equipe Mugô", assignee_user_id=str(body.assignee_user_id) if body else None, review_due_date=body.review_due_date.isoformat() if body and body.review_due_date else None)}
     except StudioError as exc:
         raise _known(exc) from None
 

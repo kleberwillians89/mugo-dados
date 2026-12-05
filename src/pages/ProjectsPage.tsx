@@ -1,10 +1,11 @@
 import { ArrowRight, ArrowUpRight, BookmarkCheck, Building2, Compass, Search, TrendingUp } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
-import { getPathForRoute, type AppRoute } from "../app/routes";
+import { getPathForRoute, openAppRoute, type AppRoute } from "../app/routes";
 import { PLANNING_TOOL_INFO } from "../app/planningTools";
 import { BUDGET_LABELS, PROJECT_COLUMNS, brl, chatProject, createProject, deleteProject, generateProject, listProjects, projectToBrief,
   researchProject, updateProject, type ResearchCategory, type BudgetCategory, type ProductionPlan, type Project, type ProjectInputs, type ProjectKind, type ProjectStatus } from "../app/projects";
+import { listAssignees, type Person } from "../app/crm";
 import { takeGoalsSectionRequest, takeNewProjectRequest } from "../app/newProjectRequest";
 import GoalsPanel from "../components/goals/GoalsPanel";
 import EditableStrategy from "../components/projects/EditableStrategy";
@@ -43,6 +44,7 @@ export default function ProjectsPage({ kind, canGenerateIntel = false, goals = n
   const [projects, setProjects] = useState<Project[]>([]);
   const [formats, setFormats] = useState<string[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [editPending,setEditPending] = useState(false);
   const [creating, setCreating] = useState(() => takeNewProjectRequest(kind));
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -72,6 +74,7 @@ export default function ProjectsPage({ kind, canGenerateIntel = false, goals = n
   const current = useMemo(() => projects.find((p) => p.id === openId) || null, [projects, openId]);
 
   async function move(p: Project, status: ProjectStatus) {
+    if(editPending || busy) return;
     setProjects((list) => list.map((x) => (x.id === p.id ? { ...x, status } : x)));
     const r = await run(`m:${p.id}`, () => updateProject(kind, p.id, { status }), "Não foi possível mover.");
     if (!r) void load();
@@ -79,7 +82,7 @@ export default function ProjectsPage({ kind, canGenerateIntel = false, goals = n
 
   return <Shell title={copy.title} variant="editorial"><div className="ds-page studioPage projPage mugoBrand">
     <PageHeader company={getActiveClientName() || "empresa"} title={copy.title}
-      controls={<button type="button" className="ds-button is-primary" onClick={() => { setCreating(true); setOpenId(null); }}>{copy.newLabel}</button>} />
+      controls={<button type="button" className="ds-button is-primary" disabled={editPending||Boolean(busy)} onClick={() => { setCreating(true); setOpenId(null); }}>{copy.newLabel}</button>} />
     <p className="libIntro">{copy.lead}</p>
     {kind === "evento" ? <div className="studioTabs projPageTabs" role="tablist" aria-label="Evento">
       {([["producoes", "Produções"], ["fornecedores", "Fornecedores"]] as const).map(([key, label]) => <button key={key} type="button" role="tab"
@@ -101,7 +104,7 @@ export default function ProjectsPage({ kind, canGenerateIntel = false, goals = n
       return <section key={col.key} className={`projCol is-${col.key}`} aria-label={col.label}
         onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const id = e.dataTransfer.getData("text/plain"); const p = projects.find((x) => x.id === id); if (p && p.status !== col.key) void move(p, col.key); }}>
         <h3>{col.label}<small>{cards.length}</small></h3>
-        {cards.map((p) => <button key={p.id} type="button" draggable className={`projCard${p.id === openId ? " is-open" : ""}`}
+        {cards.map((p) => <button key={p.id} type="button" draggable={!editPending&&!busy} disabled={editPending||Boolean(busy)} className={`projCard${p.id === openId ? " is-open" : ""}`}
           onDragStart={(e) => e.dataTransfer.setData("text/plain", p.id)} onClick={() => { setOpenId(p.id); setCreating(false); }}>
           <b>{p.title}</b>
           <small>{[p.format, p.target_date ? `até ${fmtDate(p.target_date)}` : null, p.plan && Object.keys(p.plan).length ? "plano pronto" : "sem plano",
@@ -112,7 +115,7 @@ export default function ProjectsPage({ kind, canGenerateIntel = false, goals = n
     })}</div> : null}
 
     {current ? <ProjectDetail key={current.id} kind={kind} project={current} formats={formats} busy={busy} run={run} onChange={replace}
-      onDeleted={() => { setProjects((l) => l.filter((x) => x.id !== current.id)); setOpenId(null); }} onClose={() => setOpenId(null)} /> : null}
+      onPending={setEditPending} onDeleted={() => { setProjects((l) => l.filter((x) => x.id !== current.id)); setOpenId(null); }} onClose={() => setOpenId(null)} /> : null}
     </>}
     {kind === "planejamento" && goals ? <section id="metas" ref={goalsRef} className="projGoals" aria-labelledby="planning-goals-title" style={{ margin: "8px 0 24px" }}>
       <GoalsPanel canManage={goals.canManage} intro={false} header={(newButton) => <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
@@ -215,15 +218,22 @@ function NewProject({ kind, formats, busy, run, onCancel, onCreated }: { kind: P
   </section>;
 }
 
-function ProjectDetail({ kind, project, formats, busy, run, onChange, onDeleted, onClose }: { kind: ProjectKind; project: Project; formats: string[];
-  busy: string | null; run: Run; onChange: (p: Project) => void; onDeleted: () => void; onClose: () => void }) {
+function ProjectDetail({ kind, project, formats, busy, run, onChange, onDeleted, onClose, onPending }: { kind: ProjectKind; project: Project; formats: string[];
+  busy: string | null; run: Run; onChange: (p: Project) => void; onDeleted: () => void; onClose: () => void; onPending: (pending:boolean)=>void }) {
   const [section, setSection] = useState<"plan" | "research">("plan");
   const [redo, setRedo] = useState("");
   const [briefId, setBriefId] = useState<string | null>(project.brief_id || null);
+  const [pending, setPending] = useState(false);
+  const handlePending=useCallback((value:boolean)=>{setPending(value);onPending(value);},[onPending]);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [responsible, setResponsible] = useState("");
+  const [reviewDue, setReviewDue] = useState(project.target_date || "");
+  useEffect(() => { let alive=true; if(kind==="planejamento") void listAssignees().then(r=>{if(alive)setPeople(r.available?r.people||[]:[])}).catch(()=>{}); return ()=>{alive=false}; },[kind,project.id]);
   const hasPlan = Boolean(project.plan && Object.keys(project.plan).length);
   const i = project.inputs || {};
 
   async function generate(useChat = false) {
+    if(pending) return;
     // Plano aprovado (ou em aprovação) não é substituído em silêncio: a versão atual fica guardada e a IA cria a próxima.
     if (hasPlan && (project.status === "finalizado" || project.status === "aprovacao_interna")
       && !window.confirm("Este plano já foi aprovado ou está em aprovação. Refazer com IA cria uma versão nova; a atual fica guardada no histórico. Continuar?")) return;
@@ -231,7 +241,8 @@ function ProjectDetail({ kind, project, formats, busy, run, onChange, onDeleted,
     if (r) { onChange(r.project); setRedo(""); }
   }
   async function toBrief() {
-    const r = await run("brief", () => projectToBrief(kind, project.id), "Não foi possível mandar para o Briefing.");
+    if(pending || (kind==="planejamento" && !responsible)) return;
+    const r = await run("brief", () => kind === "planejamento" ? projectToBrief(kind, project.id, {assignee_user_id: responsible, review_due_date: reviewDue || null}) : projectToBrief(kind, project.id), "Não foi possível mandar para o Briefing.");
     if (r) { setBriefId(r.brief.id); onChange({ ...project, brief_id: r.brief.id }); }
   }
 
@@ -241,14 +252,14 @@ function ProjectDetail({ kind, project, formats, busy, run, onChange, onDeleted,
         <small className="libHint">{[project.format, project.target_date ? `data alvo ${fmtDate(project.target_date)}` : null,
           i.objective, i.idea].filter(Boolean).join(" · ")}</small></div>
       <div className="projHeadActions">
-        <select value={project.status} aria-label="Etapa" disabled={busy !== null}
+        <select value={project.status} aria-label="Etapa" disabled={busy !== null || pending}
           onChange={async (e) => { const r = await run("status", () => updateProject(kind, project.id, { status: e.target.value as ProjectStatus }), "Não foi possível mover."); if (r) onChange(r.project); }}>
           {PROJECT_COLUMNS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select>
-        {hasPlan ? <ProjectVersions kind={kind} project={project} onRestored={onChange} disabled={busy !== null}
+        {hasPlan ? <ProjectVersions kind={kind} project={project} onRestored={onChange} disabled={busy !== null || pending}
           renderPlan={(plan) => kind === "planejamento" ? <StrategyView project={{ ...project, plan }} />
             : <ProductionView project={{ ...project, plan }} busy="versão" run={run} onChange={() => undefined} />} /> : null}
         {hasPlan ? <button type="button" className="ds-button" onClick={() => window.print()}>Imprimir</button> : null}
-        <button type="button" className="ds-button" onClick={onClose}>Fechar</button>
+        <button type="button" className="ds-button" disabled={pending} onClick={onClose}>Fechar</button>
       </div>
     </header>
     <div className="studioTabs projResearchNav" role="group" aria-label="Seções do projeto">
@@ -257,6 +268,10 @@ function ProjectDetail({ kind, project, formats, busy, run, onChange, onDeleted,
     </div>
     <div hidden={section !== "research"}><ResearchPanel project={project} busy={busy} run={run} onChange={onChange} /></div>
     <div hidden={section !== "plan"}>
+    {kind === "planejamento" ? <label className="projInline">Data alvo do planejamento<input type="date" value={project.target_date || ""} disabled={busy!==null || pending} onChange={async e=>{
+      const result=await run("date",()=>updateProject(kind,project.id,{target_date:e.target.value || null}),"Não foi possível salvar a data.");
+      if(result){onChange(result.project);setReviewDue(result.project.target_date || "");}
+    }}/></label> : null}
     {kind === "evento" && !project.format ? <label className="projInline">Formato<select value="" onChange={async (e) => { const r = await run("fmt", () => updateProject(kind, project.id, { format: e.target.value }), "Não foi possível salvar."); if (r) onChange(r.project); }}>
       <option value="">Escolha…</option>{formats.map((f) => <option key={f} value={f}>{f}</option>)}</select></label> : null}
 
@@ -267,23 +282,29 @@ function ProjectDetail({ kind, project, formats, busy, run, onChange, onDeleted,
     <div className="projDetailGrid">
       <div className="projPlan">
         {!hasPlan ? <div className="libEmpty"><p>Ainda sem plano.</p>
-          <button type="button" className="ds-button is-primary" disabled={busy !== null} onClick={() => void generate()}>{busy === "gen" ? "Gerando…" : COPY[kind].generate}</button></div>
-          : kind === "planejamento" ? <EditableStrategy project={project} onSaved={onChange} disabled={busy === "gen"} /> : <ProductionView project={project} busy={busy} run={run} onChange={onChange} />}
+          <button type="button" className="ds-button is-primary" disabled={busy !== null || pending} onClick={() => void generate()}>{busy === "gen" ? "Gerando…" : COPY[kind].generate}</button></div>
+          : kind === "planejamento" ? <EditableStrategy project={project} onSaved={onChange} disabled={busy !== null} onPending={handlePending} /> : <ProductionView project={project} busy={busy} run={run} onChange={onChange} />}
         {hasPlan ? <div className="postBriefingActions">
           <input className="briefRedo" value={redo} onChange={(e) => setRedo(e.target.value)} placeholder="Refazer pedindo… (opcional)" aria-label="Pedido para refazer" />
-          <button type="button" className="ds-button" disabled={busy !== null} onClick={() => void generate()}>{busy === "gen" ? "Refazendo…" : "Refazer com IA"}</button>
+          <button type="button" className="ds-button" disabled={busy !== null || pending} onClick={() => void generate()}>{busy === "gen" ? "Refazendo…" : "Refazer com IA"}</button>
         </div> : null}
         {hasPlan ? <div className="projToBrief">
-          {briefId ? <p><b>Já está no Briefing.</b> Distribua para as telas e crie a tarefa de cada pessoa. <a href={getPathForRoute("briefing")}>Abrir Briefing →</a></p>
+          {kind === "planejamento" ? <div className="projEditFields">
+            <label>Responsável por conferir e encaminhar o Briefing<select value={responsible} disabled={busy!==null} onChange={e=>setResponsible(e.target.value)}><option value="">Selecione um integrante</option>{people.map(p=><option key={p.user_id} value={p.user_id}>{p.name}</option>)}</select></label>
+            {!people.length ? <small>Nenhum integrante disponível na lista. Confira a equipe ou recarregue a página.</small> : null}
+            <label>Prazo da conferência<input type="date" value={reviewDue} disabled={busy!==null} onChange={e=>setReviewDue(e.target.value)}/></label>
+            <small>Prazo de entrega do plano: {project.target_date ? fmtDate(project.target_date) : "não definido"}. A conferência gera uma tarefa interna.</small>
+          </div> : null}
+          {briefId ? <p><b>Já está no Briefing.</b> Confira e distribua para as telas e para as pessoas. <a href={getPathForRoute("briefing")+"?briefing="+encodeURIComponent(briefId)} onClick={e=>{if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();openAppRoute("briefing","briefing="+encodeURIComponent(briefId));}}}>Abrir Briefing →</a></p>
             : <p>Plano aprovado? Mande para o Briefing e distribua para Social Media, Mídia On, Redação, Criadores e o time.</p>}
-          <button type="button" className={`ds-button${briefId ? "" : " is-primary"}`} disabled={busy !== null} onClick={() => void toBrief()}>
-            {busy === "brief" ? "Montando o briefing…" : briefId ? "Mandar de novo" : "Mandar para o Briefing"}</button>
+          <button type="button" className={`ds-button${briefId ? "" : " is-primary"}`} disabled={busy !== null || pending || (kind==="planejamento" && !responsible)} onClick={() => void toBrief()}>
+            {busy === "brief" ? "Montando o briefing…" : briefId ? (kind==="planejamento"?"Atualizar envio / atribuir conferência":"Mandar de novo") : "Mandar para o Briefing"}</button>
         </div> : null}
       </div>
       <Copilot kind={kind} project={project} busy={busy} run={run} onChange={onChange} onApply={() => void generate(true)} />
     </div>
     </div>
-    <button type="button" className="ds-link briefArchive" disabled={busy !== null} onClick={async () => {
+    <button type="button" className="ds-link briefArchive" disabled={busy !== null || pending} onClick={async () => {
       if (!window.confirm(`Apagar "${project.title}"?`)) return;
       const r = await run("del", () => deleteProject(kind, project.id), "Não foi possível apagar."); if (r) onDeleted();
     }}>Apagar</button>
