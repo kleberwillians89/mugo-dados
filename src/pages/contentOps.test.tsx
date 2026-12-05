@@ -307,7 +307,7 @@ describe("Social Media: Matriz de conteúdo", () => {
     expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("edita data diretamente e move a pauta por arraste ou seletor",async()=>{
+  it("edita data diretamente e arrasta a pauta inteira, sem menu",async()=>{
     api.listMatrices.mockResolvedValue({matrices:[matrix([])]});
     api.getMatrix.mockResolvedValue({matrix:matrix([opp("a")])});
     api.updateOpportunity.mockImplementation(async(_m:string,_id:string,patch:object)=>({opportunity:opp("a",patch)}));
@@ -315,13 +315,42 @@ describe("Social Media: Matriz de conteúdo", () => {
     const date=host.querySelector<HTMLInputElement>('input[aria-label="Data da pauta Pauta a"]')!;
     await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(date,"2026-11-20");date.dispatchEvent(new Event("input",{bubbles:true}));date.dispatchEvent(new Event("change",{bubbles:true}));});
     expect(api.updateOpportunity).toHaveBeenCalledWith("m1","a",{week:1,weekday:4});
-    const handle=host.querySelector<HTMLButtonElement>('[aria-label="Arrastar pauta Pauta a"]')!;
+    const card=host.querySelector<HTMLElement>('[data-matrix-pauta="a"]')!;
+    expect(card.draggable).toBe(true);
+    const handle=card.querySelector<HTMLElement>(".matrixDragHandle")!;
+    await act(async()=>handle.click());
+    expect(card.querySelector("select")).toBeNull();
     const target=host.querySelector<HTMLElement>('[data-matrix-cell="m1:instagram:Bastidores:imagem"]')!;
     const transfer={setData:vi.fn(),effectAllowed:"",dropEffect:""};
     const ev=(name:string)=>{const e=new Event(name,{bubbles:true,cancelable:true});Object.defineProperty(e,"dataTransfer",{value:transfer});return e;};
-    await act(async()=>{handle.dispatchEvent(ev("dragstart"));target.dispatchEvent(ev("dragover"));target.dispatchEvent(ev("drop"));});
+    await act(async()=>card.dispatchEvent(ev("dragstart")));
+    await act(async()=>target.dispatchEvent(ev("dragover")));
+    expect(target.classList.contains("matrixDropTarget")).toBe(true);
+    await act(async()=>target.dispatchEvent(ev("drop")));
+    expect(target.classList.contains("matrixDropTarget")).toBe(false);
     expect(api.updateOpportunity).toHaveBeenCalledWith("m1","a",{platform:"instagram",pillar:"Bastidores",format:"imagem"});
     expect(target.querySelector('[aria-label="Pauta a"]')).not.toBeNull();
+  });
+
+  it("cancela arraste e ignora destino indisponível sem modificar a pauta",async()=>{
+    api.listMatrices.mockResolvedValue({matrices:[matrix([])]});
+    api.getMatrix.mockResolvedValue({matrix:matrix([opp("a"),opp("x",{status:"exportada",calendar_item_id:"i1"})])});
+    await show(<Campaigns/>);
+    const card=host.querySelector<HTMLElement>('[data-matrix-pauta="a"]')!;
+    expect(host.querySelector<HTMLElement>('[data-matrix-pauta="x"]')!.draggable).toBe(false);
+    const target=host.querySelector<HTMLElement>('[data-matrix-cell="m1:instagram:Bastidores:imagem"]')!;
+    const transfer={setData:vi.fn(),effectAllowed:"",dropEffect:""};
+    const ev=(name:string)=>{const e=new Event(name,{bubbles:true,cancelable:true});Object.defineProperty(e,"dataTransfer",{value:transfer});return e;};
+    await act(async()=>card.dispatchEvent(ev("dragstart")));
+    await act(async()=>target.dispatchEvent(ev("dragover")));
+    expect(target.classList.contains("matrixDropTarget")).toBe(true);
+    await act(async()=>card.dispatchEvent(ev("dragend")));
+    expect(host.querySelector(".matrixDropTarget")).toBeNull();
+    expect(card.classList.contains("is-dragging")).toBe(false);
+    await act(async()=>target.dispatchEvent(ev("drop")));
+    expect(api.updateOpportunity).not.toHaveBeenCalled();
+    await act(async()=>card.querySelector("textarea")!.dispatchEvent(ev("dragstart")));
+    expect(card.classList.contains("is-dragging")).toBe(false);
   });
 
   it("mantém ambos os botões visíveis durante revisão e explica quando não há pautas pendentes",async()=>{
