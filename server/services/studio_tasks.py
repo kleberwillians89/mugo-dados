@@ -512,6 +512,7 @@ async def task_history(client_id: str, task_id: str, *, client_view: bool, only_
 # Ajuste pedido num post (cliente ou revisão interna) vira tarefa em "Ajustes" ligada ao post; daí em diante a
 # tarefa acompanha o post. A aprovação continua sendo feita no Calendário (link do cliente, Fluxo de aprovação):
 # a tarefa é o "a fazer" da equipe e fecha sozinha quando o post é aprovado ou publicado.
+# Uma aprovação sem ajuste anterior também gera um cartão concluído (RPC 000198).
 
 CALENDAR_STAGE_TO_TASK = {"rejeitado": "changes", "em_revisao": "internal_review", "aprovado": "completed",
                           "publicado": "completed", "rascunho": "in_progress", "excluido": "cancelled"}
