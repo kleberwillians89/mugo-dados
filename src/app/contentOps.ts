@@ -153,7 +153,7 @@ export type Opportunity = {
   title: string; hook: string | null; angle: string | null; caption_draft: string | null; rationale: string | null;
   /** Conteúdo criado na Matriz: roteiro (cenas, slides ou telas) e direção da arte. */
   script?: string | null; visual_idea?: string | null;
-  guard?: { type: string; text: string; fix: string }[]; status: OpportunityStatus; edited: boolean; position: number; calendar_item_id: string | null; updated_at?: string;
+  guard?: { type: string; text: string; fix: string }[]; status: OpportunityStatus; edited: boolean; position: number; calendar_item_id: string | null; updated_at?: string; calendar_pending_fields?: string[];
   /** Só na resposta de "Criar conteúdo" sem IA: a pauta volta como estava para escrever à mão. */
   manual?: boolean; manual_reason?: string;
 };
@@ -234,7 +234,7 @@ export function setOpportunitiesStatus(matrixId: string, ids: string[], status: 
   return http<{ updated: number; matrix: ContentMatrix }>(mx(`/${encodeURIComponent(matrixId)}/status`), { method: "POST", body: JSON.stringify({ ids, status }) }).then(taskChanged);
 }
 export function matrixToCalendar(matrixId: string, ids?: string[]) {
-  return http<{ created: number; already: number; calendar_item_ids: string[]; pending_links?: string[]; matrix: ContentMatrix }>(
+  return http<{ created: number; already: number; updated?: number; sync_blocked?: string[]; calendar_item_ids: string[]; pending_links?: string[]; matrix: ContentMatrix }>(
     mx(`/${encodeURIComponent(matrixId)}/calendar`), { method: "POST", body: JSON.stringify(ids?.length ? { ids } : {}), timeoutMs: 120_000 }).then(taskChanged);
 }
 export function submitMatrixApproval(matrixId: string) {

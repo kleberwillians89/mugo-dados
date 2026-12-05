@@ -377,6 +377,14 @@ class MatrixApprovalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((payload["p_client_id"],payload["p_expected_version"],payload["p_action"]),("tenant-a",0,"submit"))
         self.assertEqual(out["approval_status"],"em_revisao")
 
+    async def test_legacy_matrix_is_resubmitted_for_internal_review(self):
+        legacy={**self.MATRIX,"approval_status":"aprovada","approval_version":2}
+        reviewed={**legacy,"approval_status":"em_revisao","approval_version":3}
+        with patch.object(mx,"get_matrix",AsyncMock(side_effect=[legacy,reviewed])),patch.object(mx,"sb_rpc",AsyncMock(return_value={"id":"m1"})) as rpc:
+            out=await mx.submit_approval("tenant-a","m1",actor_id="u",actor_name="Ana")
+        self.assertEqual(rpc.await_args.args[0],"resubmit_legacy_matrix_review")
+        self.assertEqual(out["approval_status"],"em_revisao")
+
     async def test_decisions_and_legacy_forward_use_same_version_and_tenant(self):
         for status, action, decision, final, result_status in (
             ("em_revisao","internal_approve","aprovar",False,"em_aprovacao_final"),
@@ -494,16 +502,17 @@ class CreateContentTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RetitleExportedTests(unittest.IsolatedAsyncioTestCase):
-    async def test_title_of_exported_changes_here_and_in_calendar(self):
-        current = {"id": "o1", "matrix_id": "m1", "client_id": "ruah", "status": "exportada", "calendar_item_id": "i1", "title": "Velho"}
-        update = AsyncMock(return_value=[{**current, "title": "Novo"}])
-        with patch.object(mx, "_opportunity", AsyncMock(return_value=current)), patch.object(mx, "sb_update", update), \
-             patch.object(mx, "_mark_changed", AsyncMock()):
-            out = await mx.update_opportunity("ruah", "o1", {"title": "Novo"})
-        self.assertEqual(out["title"], "Novo")
-        tables = [c.args[0] for c in update.await_args_list]
-        self.assertEqual(tables, [mx.OPPORTUNITIES, mx.ITEMS])
-        self.assertEqual(update.await_args_list[1].kwargs["filters"], {"client_id": "eq.ruah", "id": "eq.i1"})
+    async def test_linked_plan_edit_is_saved_without_overwriting_calendar(self):
+        current = {"id":"o1","matrix_id":"m1","client_id":"ruah","status":"exportada","calendar_item_id":"i1",
+                   "calendar_pending_fields":[],"title":"Velho","platform":"instagram","format":"imagem"}
+        update=AsyncMock(return_value=[{**current,"title":"Novo","calendar_pending_fields":["title"]}])
+        parent={"status":"ativa","platforms":["instagram"],"weeks":4,"pillars":[{"name":"Marca"}]}
+        with patch.object(mx,"_opportunity",AsyncMock(return_value=current)),patch.object(mx,"get_matrix",AsyncMock(return_value=parent)),patch.object(mx,"sb_update",update),patch.object(mx,"_mark_changed",AsyncMock()):
+            out=await mx.update_opportunity("ruah","o1",{"title":"Novo","week":2})
+        self.assertEqual(out["calendar_pending_fields"],["title"])
+        self.assertEqual([c.args[0] for c in update.await_args_list],[mx.OPPORTUNITIES])
+        self.assertEqual(update.await_args.kwargs["filters"]["calendar_item_id"],"eq.i1")
+        self.assertEqual(update.await_args.kwargs["patch"]["week"],2)
 
     async def test_other_fields_of_exported_stay_locked(self):
         with patch.object(mx, "_opportunity", AsyncMock(return_value={"id": "o1", "status": "exportada"})):
@@ -649,6 +658,14 @@ class ExportTests(unittest.IsolatedAsyncioTestCase):
                                                ids=["a", "b"], existing=AsyncMock(return_value={"id": "i2"}))
         create.assert_not_awaited()  # "a" já tinha pauta; "b" já existia no Calendário (índice único)
         self.assertEqual((out["created"], out["already"], out["calendar_item_ids"]), (0, 2, ["i1", "i2"]))
+
+    async def test_resend_updates_existing_item_only(self):
+        with patch.object(mx,"sb_rpc",AsyncMock(return_value={"updated":True,"item_id":"i1"})) as rpc,patch.object(mx,"_link_exported_calendar",AsyncMock(return_value=True)):
+            out,create,_=await self.run_export(self.matrix(self.opp("a",status="exportada",calendar_item_id="i1",calendar_pending_fields=["title"])),ids=["a"])
+        create.assert_not_awaited()
+        self.assertEqual(out["updated"],1)
+        self.assertEqual(out["calendar_item_ids"],["i1"])
+        self.assertEqual(rpc.await_args.args,("sync_matrix_calendar_plan",{"p_client_id":"ruah","p_matrix_id":"m1","p_opportunity_id":"a"}))
 
     async def test_retry_repairs_link_for_already_exported_opportunity(self):
         link = AsyncMock(return_value=True)

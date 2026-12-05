@@ -218,7 +218,7 @@ class UpdateItemTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(update.await_args.kwargs["filters"]["updated_at"],"eq."+stamp)
         self.assertEqual(update.await_args.kwargs["filters"]["client_id"],"eq.roove")
         for row, revision, error in ((ready,"2026-12-04T12:00:00Z","ITEM_REVIEW_CHANGED"),
-            ({**ready,"art_url":""},stamp,"ITEM_REVIEW_NOT_READY"),
+            ({**ready,"title":""},stamp,"ITEM_REVIEW_NOT_READY"),
             ({**ready,"status":"aprovado"},stamp,"ITEM_REVIEW_NOT_READY")):
             with patch.object(sc,"sb_select",AsyncMock(return_value=[row])), patch.object(sc,"sb_update",AsyncMock()) as write:
                 with self.assertRaises(sc.StudioError) as exc:
@@ -232,6 +232,14 @@ class UpdateItemTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(exc.exception.code,"ITEM_REVIEW_NOT_READY")
             self.assertEqual(read.await_args.kwargs["filters"]["item_ids"],"cs.{i}")
             write.assert_not_awaited()
+
+    async def test_internal_review_accepts_saved_draft_without_art_or_caption(self):
+        stamp="2026-12-05T12:00:00+00:00"
+        draft={"id":"i","status":"rascunho","title":"Tema","updated_at":stamp,"format":"imagem","art_url":None,"caption_draft":None}
+        with patch.object(sc,"sb_select",AsyncMock(side_effect=[[draft],[]])),patch.object(sc,"sb_update",AsyncMock(return_value=[{**draft,"status":"em_revisao"}])),patch("services.studio_tasks.sync_calendar_item",AsyncMock()),patch("services.automation_triggers.on_item_status_change",AsyncMock()) as notify:
+            item=await sc.update_item("a","i",{"status":"em_revisao"},user_id="u",expected_review_revision=stamp)
+        self.assertEqual(item["status"],"em_revisao")
+        notify.assert_not_awaited()
 
     def test_matrix_export_uses_existing_editorial_warning_signal(self):
         data={"title":"Tema","format":"imagem","scheduled_at":"2026-12-05T12:00:00Z",

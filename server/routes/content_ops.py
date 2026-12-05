@@ -68,6 +68,7 @@ ERRORS = {
     "MATRIX_PERIOD_EXPORTED": (409, "O período não pode ser alterado depois da exportação. Ajuste as datas no Calendário."),
     "MATRIX_PERIOD_HAS_CONTENT": (409, "O período escolhido deixaria pautas existentes fora da matriz."),
     "OPPORTUNITY_NOT_FOUND": (404, "Oportunidade não encontrada."),
+    "MATRIX_SYNC_MIGRATION_REQUIRED": (503, "A atualização do Calendário ainda não está disponível. Nenhuma alteração foi feita."),
     "OPPORTUNITY_EXPORTED": (409, "Esta oportunidade já está no Calendário. Edite o post por lá."),
     "OPPORTUNITY_INVALID": (422, "Confira os campos da oportunidade."),
     "FORMAT_INVALID": (422, "Formato inválido para esta plataforma."),

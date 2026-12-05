@@ -7,7 +7,7 @@ import { getActiveClientId } from "../../app/activeClient";
 import {
   PLATFORM_FORMATS, PLATFORM_LABEL, PLATFORM_ORDER, WEEKDAY_LABEL, createMatrix, getMatrix, listMatrices, matrixWeeks,
   addOpportunity, matrixToCalendar, updateOpportunity,
-  completeMatrix, submitMatrixApproval, forwardMatrixFinal, updateMatrixBriefing, updateMatrixPeriod,
+  completeMatrix, submitMatrixApproval, updateMatrixBriefing, updateMatrixPeriod,
   type ContentMatrix as Matrix, type MatrixSummary, type Opportunity, type OpportunityCreate, type OpportunityPatch, type Platform,
 } from "../../app/contentOps";
 import { listBriefs, type Brief } from "../../app/briefs";
@@ -253,14 +253,8 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
     if (r) { setMatrix(r.matrix); syncBriefControls(r.matrix); setNotice("Período da matriz atualizado; as pautas foram preservadas."); remember(month,r.matrix.id); }
   }
 
-  async function forwardLegacyApproval() {
-    if(!matrix || !matrix.approval_version || !canManage || busy || hasPendingCells || editing || matrix.approval_status!=="aprovada")return;
-    const r=await run("approval",()=>forwardMatrixFinal(matrix.id,matrix.approval_version!),"Não foi possível encaminhar a versão aprovada.");
-    if(r){setMatrix(r.matrix);setNotice("Versão aprovada internamente encaminhada à Aprovação Final.");}
-  }
-
   async function submitApproval() {
-    if (!matrix || !canManage || busy || hasPendingCells || editing || ["em_revisao","aprovada","em_aprovacao_final","aprovada_final"].includes(matrix.approval_status||"")) return;
+    if (!matrix || !canManage || busy || hasPendingCells || editing || ["em_revisao","em_aprovacao_final","aprovada_final"].includes(matrix.approval_status||"")) return;
     const r = await run("approval", () => submitMatrixApproval(matrix.id), "Não foi possível enviar para aprovação interna.");
     if (r) { setMatrix(r.matrix); setNotice(`Matriz v${r.matrix.approval_version || 1} enviada para aprovação interna.`); }
   }
@@ -289,16 +283,17 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
     if (r) {
       setMatrix(r.matrix);
       onCalendarChanged?.();
+      if (r.sync_blocked?.length) {setError("Algumas pautas não foram atualizadas: o post está em revisão, aprovado, publicado ou não está mais disponível. As alterações continuam salvas na Matriz.");return;}
       if (r.pending_links?.length) {
         setError("A pauta está no Calendário, mas o vínculo com a tarefa não foi confirmado. Use o ícone de envio da pauta para tentar novamente, sem duplicar o conteúdo.");
         return;
       }
-      setNotice(r.created
+      setNotice(r.updated ? (r.created ? r.created+" novas pautas · " : "")+r.updated+" pauta(s) atualizada(s) no Calendário, sem duplicar." : r.created
         ? `${r.created} conteúdo(s) no Calendário como rascunho${r.already ? ` (${r.already} já estavam lá)` : ""}. Abra o post no Calendário para anexar a arte e mandar para aprovação.`
         : "Esses conteúdos já estavam no Calendário.");
     }
   }
-  const pending = (items: Opportunity[]) => items.filter((o) => o.status !== "descartada" && !linked(o) && o.title.trim()).map((o) => o.id);
+  const pending = (items: Opportunity[]) => items.filter((o) => o.status !== "descartada" && (!linked(o) || Boolean(o.calendar_pending_fields?.length)) && o.title.trim()).map((o) => o.id);
   const pendingIds = pending(matrix?.opportunities || []);
 
   async function copyText(op: Opportunity) {
@@ -309,7 +304,7 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
   async function savePauta(op:Opportunity,patch:OpportunityPatch){
     if(!matrix||!canManage||op.matrix_id!==matrix.id||getActiveClientId()!==clientId)return false;
     const result=await run("e:"+op.id,()=>updateOpportunity(op.matrix_id,op.id,patch),"Não foi possível salvar a pauta.");
-    if(result){replace(result.opportunity);if(linked(op))onCalendarChanged?.();}
+    if(result){replace(result.opportunity);}
     return Boolean(result);
   }
   async function addPauta(input:OpportunityCreate){
@@ -325,7 +320,7 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
   async function movePauta(id:string,targetPlatform:Platform,pillar:string,formats:StudioFormat[]){
     if(!canManage||busy||hasPendingCells||editing||!matrix)return;
     const op=matrix.opportunities.find(item=>item.id===id);
-    if(!op||linked(op)||op.status==="descartada")return;
+    if(!op||op.status==="descartada")return;
     const format=formats.includes(op.format)?op.format:formats[0];
     if(!format||(op.platform===targetPlatform&&op.pillar===pillar&&op.format===format))return;
     await savePauta(op,{platform:targetPlatform,pillar,format});
@@ -479,9 +474,9 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
 
       <div className="matrixWorkflowActions" aria-live="polite">
         <span className="matrixHint">{archived ? "Matriz arquivada · consulta preservada" : hasPendingCells ? "Salvando edições…" : "Matriz salva no servidor"} · {matrix.approval_status==="em_revisao"?"Em aprovação interna":matrix.approval_status==="aprovada"?"Aprovada internamente":matrix.approval_status==="em_aprovacao_final"?"Em aprovação final":matrix.approval_status==="aprovada_final"?"Aprovada na etapa final":matrix.approval_status==="ajuste_solicitado"?"Ajuste solicitado":"Rascunho"}</span>
-        {matrix.approval_status==="aprovada"?<button type="button" className="ds-button is-primary" disabled={!canManage||Boolean(busy)||hasPendingCells||editing||!activeCount} onClick={()=>void forwardLegacyApproval()}>Enviar para Aprovação Final</button>:<button type="button" className="ds-button is-primary" disabled={!canManage||Boolean(busy)||hasPendingCells||editing||!activeCount||["em_revisao","aprovada","em_aprovacao_final","aprovada_final"].includes(matrix.approval_status||"")} onClick={()=>void submitApproval()}>{busy==="approval"?"Enviando…":"Enviar para Aprovação Interna"}</button>}
+        <button type="button" className="ds-button is-primary" disabled={!canManage||Boolean(busy)||hasPendingCells||editing||!activeCount||["em_revisao","em_aprovacao_final","aprovada_final"].includes(matrix.approval_status||"")} onClick={()=>void submitApproval()}>{busy==="approval"?"Enviando…":"Aprovação Interna"}</button>
         <button type="button" className="ds-button matrixSendCalendar" disabled={!canManage||Boolean(busy)||hasPendingCells||editing||!pendingIds.length} onClick={()=>void exportIds(pendingIds)}>{busy==="export"?"Enviando…":"Enviar para o Calendário"}</button>
-        <small className="matrixActionHint">{!canManage?(archived?"Matriz arquivada: somente consulta.":"Sem permissão de edição nesta empresa."):hasPendingCells?"Conclua o salvamento das edições para encaminhar.":editing?"Conclua ou cancele a nova pauta.":matrix.approval_status==="em_revisao"?"A matriz já está em aprovação interna. ":matrix.approval_status==="aprovada"?"Encaminhe a versão já aprovada para a etapa final. ":matrix.approval_status==="em_aprovacao_final"?"Aguardando decisão final da Matriz. ":matrix.approval_status==="aprovada_final"?"A matriz foi aprovada na etapa final. ":""}{canManage&&!pendingIds.length?"Não há pautas novas para enviar ao Calendário.":null}</small>
+        <small className="matrixActionHint">{!canManage?(archived?"Matriz arquivada: somente consulta.":"Sem permissão de edição nesta empresa."):hasPendingCells?"Conclua o salvamento das edições para encaminhar.":editing?"Conclua ou cancele a nova pauta.":matrix.approval_status==="em_revisao"?"A matriz já está em aprovação interna. ":matrix.approval_status==="aprovada"?"A versão anterior pode ser submetida a uma nova revisão interna. ":matrix.approval_status==="em_aprovacao_final"?"Aguardando decisão final da Matriz. ":matrix.approval_status==="aprovada_final"?"A matriz foi aprovada na etapa final. ":""}{canManage&&!pendingIds.length?"Não há pautas novas ou alteradas para enviar ao Calendário.":null}</small>
       </div>
     </> : null}
 
@@ -493,7 +488,7 @@ function OpportunityCard({ op, weekStart, busy, canManage, onStatus, onTitle, on
   onPending:(key:string,pending:boolean)=>void; onTitle: (title: string) => Promise<boolean>; onCopy: () => void; onExport: () => void;
 }) {
   const locked = linked(op);
-  const movable=canManage&&!locked&&op.status!=="descartada"&&canMove;
+  const movable=canManage&&op.status!=="descartada"&&canMove;
   return <article className={`matrixCard tacticalCell is-${op.status}${movable?" is-movable":""}${dragging?" is-dragging":""}`} aria-label={op.title} data-matrix-pauta={op.id}
     draggable={movable} onDragStart={e=>{
       // Text selection and interactive controls retain their normal behavior.
@@ -501,21 +496,21 @@ function OpportunityCard({ op, weekStart, busy, canManage, onStatus, onTitle, on
       onDragStart(e);
     }} onDragEnd={onDragEnd}>
     <header>
-      {canManage&&!locked&&op.status!=="descartada" ? <label className="matrixDateInput"><span className="matrixDate">{shortDate(weekStart,op.week,op.weekday)}</span><input type="date" aria-label={"Data da pauta "+op.title} value={opportunityDate(weekStart,op.week,op.weekday)}
+      {canManage&&op.status!=="descartada" ? <label className="matrixDateInput"><span className="matrixDate">{shortDate(weekStart,op.week,op.weekday)}</span><input type="date" aria-label={"Data da pauta "+op.title} value={opportunityDate(weekStart,op.week,op.weekday)}
         min={weekStart.slice(0,10)} max={opportunityDate(weekStart,weeks,6)} disabled={Boolean(busy)||!canMove} onClick={e=>{try{e.currentTarget.showPicker?.();}catch{/* native picker */}}} onChange={e=>{const slot=slotFromDate(weekStart,e.target.value,weeks);if(slot)void onDate(slot);}}/></label>
         : <small className="matrixDate" title="Data sugerida para publicar">{shortDate(weekStart,op.week,op.weekday)}</small>}
       {op.format === "video" ? <span className="studioChip">{STUDIO_FORMATS[op.format]}</span> : null}
       <span className="tacticalCellActions">
         <button type="button" title="Copiar" aria-label={`Copiar ${op.title}`} onClick={onCopy}>⧉</button>
-        {canManage&&!locked&&op.status!=="descartada"?<span className="matrixDragHandle" aria-hidden="true" title="Arraste a pauta para outra célula"><GripVertical size={14}/></span>:null}
+        {canManage&&op.status!=="descartada"?<span className="matrixDragHandle" aria-hidden="true" title="Arraste a pauta para outra célula"><GripVertical size={14}/></span>:null}
         {canManage && op.status !== "descartada" ? <button type="button" title="Enviar ao Calendário" aria-label={`Enviar ${op.title} ao Calendário`}
           disabled={Boolean(busy)||!canSend} onClick={onExport}><Send className="uiGlyph" size={14} aria-hidden="true" /></button> : null}
       </span>
     </header>
-    {canManage && op.status!=="descartada" && !linked(op) ? <InlineTitle key={op.title} op={op} disabled={Boolean(busy)} onSave={onTitle} onPending={onPending}/>
+    {canManage && op.status!=="descartada" ? <InlineTitle key={op.title} op={op} disabled={Boolean(busy)} onSave={onTitle} onPending={onPending}/>
       : <p className="matrixCardText">{op.title}</p>}
     <footer>
-      {locked ? <span className="studioChip is-on">✓ No Calendário</span> : null}
+      {locked ? <span className="studioChip is-on">{op.calendar_pending_fields?.length?"No Calendário · atualização pendente":"✓ No Calendário"}</span> : null}
       {canManage ? op.status==="descartada"
         ? <button type="button" className="studioLink" disabled={Boolean(busy)} onClick={()=>onStatus("sugerida")}>Recuperar</button>
         : <button type="button" className="studioLink" disabled={Boolean(busy)} onClick={()=>onStatus("descartada")}>Descartar</button> : null}
