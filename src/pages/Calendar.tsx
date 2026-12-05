@@ -27,6 +27,13 @@ import "../styles/studio.css";
 const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 const monthOf = (dayKey: string) => dayKey.slice(0, 7);
 const MONTH_NAMES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+// A dated saved draft with media and text is a candidate, not a guarantee
+// of creative quality. The operator explicitly confirms the batch.
+const readyForInternalReview = (item: CalendarItem) =>
+  ["rascunho","rejeitado"].includes(item.status) && Boolean(item.updated_at)
+  && !item.published_at && !["publicando","publicado"].includes(item.publish_status || "")
+  && Boolean(item.title?.trim() && item.art_url?.trim()
+    && (item.format==="stories" || item.caption_draft?.trim()));
 const dayLabel = (key: string) => fromKey(key).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" });
 
 /** Abre sempre no mês de hoje (no celular, na semana de hoje). */
@@ -55,6 +62,7 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
+  const [internalNotice,setInternalNotice]=useState<string|null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [modal, setModal] = useState<{ item: CalendarItem | null; draft: PostDraft } | null>(null);
   const [profile, setProfile] = useState<BrandProfile | null>(null);
@@ -139,6 +147,7 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
   const replace = (item: CalendarItem) => setItems((all) => all.map((i) => (i.id === item.id ? item : i)));
 
   function step(direction: -1 | 1) {
+    setInternalNotice(null);
     if (view === "mes" || view === "fluxo") { const d = fromKey(`${month}-01`); d.setMonth(d.getMonth() + direction); setCursor(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`); }
     else setCursor(addDays(cursor, view === "semana" ? 7 * direction : direction));
   }
@@ -222,6 +231,32 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
       // Com o WhatsApp da Mugô ligado, o padrão é enviar por ele (contato cadastrado ou digitado na hora).
       setSending((cur) => cur && { ...cur, contact_id: main?.id || "", send_whatsapp: d.whatsapp_channel === "mugozap" });
     }).catch(() => undefined);
+  }
+
+  const ready = monthItems.filter(readyForInternalReview);
+  const incomplete = monthItems.filter(i=>["rascunho","rejeitado"].includes(i.status) && !readyForInternalReview(i)).length;
+
+  async function sendInternalMonth() {
+    if (!team || !compact || busy || loading || modal || !ready.length || getActiveClientId()!==clientId) return;
+    const candidates = [...ready];
+    if (!window.confirm(`Enviar ${candidates.length} peça(s) de ${MONTH_NAMES[Number(month.slice(5))-1]} para Aprovação Interna? Somente peças salvas com arte e legenda (Stories podem dispensar legenda). Rascunhos incompletos permanecem no Calendário.`)) return;
+    setInternalNotice(null);
+    const result = await run("internal-month", async () => {
+      let sent = 0, failed = 0;
+      for (const item of candidates) {
+        if (getActiveClientId()!==clientId) break;
+        try {
+          const result = await updateCalendarItem(item.id,{status:"em_revisao",expected_review_revision:item.updated_at!});
+          if (result.item.status==="em_revisao"){replace(result.item);sent++;}
+          else failed++;
+        } catch { failed++; }
+      }
+      return {sent,failed};
+    }, "Não foi possível enviar as peças para revisão.");
+    if (result && getActiveClientId()===clientId) {
+      await load();
+      setInternalNotice(`${result.sent} peça(s) enviada(s) para Aprovação Interna.${result.failed ? ` ${result.failed} não confirmada(s); confira o Calendário e tente novamente.` : ""}`);
+    }
   }
 
   async function submitSend(event: FormEvent) {
@@ -349,6 +384,11 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
     {view === "semana" ? <WeekView weekStart={mondayOf(cursor)} {...common} onPickDay={(d) => { setCursor(d); setView("dia"); }} /> : null}
     {!compact ? <MeetingsStrip month={month} clientId={clientId} /> : null}
     {view === "dia" ? <DayView day={cursor} {...common} /> : null}
+    {compact && team ? <div className="calendarReviewActions">
+      <small>{ready.length} peça(s) pronta(s) para revisar no mês{incomplete ? ` · ${incomplete} rascunho(s) incompleto(s)` : ""}</small>
+      <button type="button" className="ds-button is-primary" disabled={Boolean(busy)||loading||Boolean(error)||Boolean(modal)||!ready.length} onClick={()=>void sendInternalMonth()}>{busy==="internal-month"?"Enviando…":"Enviar para Aprovação Interna"}</button>
+      {internalNotice?<p role="status">{internalNotice}</p>:null}
+    </div> : null}
 
 
     {modal ? <PostModal key={modal.item ? `${modal.item.id}:${modal.item.updated_at || ""}:${modal.item.status}` : "new"} item={modal.item} initial={modal.draft} handle={handle} pillars={(profile?.pillars || []).map((p) => p.name)}

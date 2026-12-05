@@ -3,7 +3,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const s = vi.hoisted(() => ({ contacts: [] as { id: string; name: string; phone: string; role: null; receives: string[]; is_primary: boolean }[], createContact: vi.fn(), sendForApproval: vi.fn(), updateItem: vi.fn() }));
+const s = vi.hoisted(() => ({ contacts: [] as { id: string; name: string; phone: string; role: null; receives: string[]; is_primary: boolean }[], createContact: vi.fn(), sendForApproval: vi.fn(), updateItem: vi.fn(), batchItems: null as null | Record<string,unknown>[] }));
 vi.mock("../app/activeClient", () => ({ getActiveClientId: () => "c1", getActiveClientName: () => "Origami" }));
 vi.mock("../components/Shell", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("../components/studio/MeetingsStrip", () => ({ default: () => null }));
@@ -14,7 +14,7 @@ vi.mock("../app/studio", async (o) => {
   const month = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-01`;
   const item = { id: "i1", client_id: "c1", month, scheduled_at: next.toISOString(), format: "reels", title: "Bastidores", caption: "", status: "rascunho", origin: "manual" };
   return { ...real,
-    getCalendar: () => Promise.resolve({ items: [item] }), getBrandProfile: () => Promise.resolve({ profile: null }),
+    getCalendar: () => Promise.resolve({ items: s.batchItems || [item] }), getBrandProfile: () => Promise.resolve({ profile: null }),
     getProfileSuggestion: () => Promise.resolve({ suggestion: null }),
     listContacts: () => Promise.resolve({ contacts: s.contacts, whatsapp_channel: "mugozap" }),
     createContact: s.createContact, sendForApproval: s.sendForApproval, updateCalendarItem: s.updateItem };
@@ -23,7 +23,7 @@ import Calendar from "./Calendar";
 
 let root: ReturnType<typeof createRoot>, node: HTMLDivElement;
 beforeEach(() => {
-  s.contacts = []; s.createContact.mockReset(); s.sendForApproval.mockReset(); s.updateItem.mockReset();
+  s.batchItems=null; s.contacts = []; s.createContact.mockReset(); s.sendForApproval.mockReset(); s.updateItem.mockReset();
   s.createContact.mockResolvedValue({ contact: { id: "new", name: "Kleber", phone: "5511972769605", role: null, receives: ["conteudo"], is_primary: true } });
   s.sendForApproval.mockResolvedValue({ request_id: "r1", link: "https://x/aprovar/t", whatsapp_url: "https://wa.me/x", whatsapp_text: "oi", whatsapp: { status: "enviado", text: "oi" } });
   node = document.createElement("div"); document.body.append(node); root = createRoot(node);
@@ -68,4 +68,23 @@ test("abre pauta pelo link direto e permite salvar plataforma e formato", async 
   await act(async () => { format.value = "carrossel"; format.dispatchEvent(new Event("change", { bubbles: true })); });
   await act(async () => { btn("Salvar alterações").click(); await Promise.resolve(); });
   expect(s.updateItem).toHaveBeenCalledWith("i1", expect.objectContaining({ channel: "linkedin", format: "carrossel" }));
+});
+
+test("envia somente peças prontas do mês à revisão interna, sem enviar ao cliente", async()=>{
+  const now=new Date();const month=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-01";
+  const row={client_id:"c1",month,scheduled_at:new Date(now.getFullYear(),now.getMonth(),15,12).toISOString(),format:"imagem",title:"Peça",status:"rascunho",art_url:"https://example.test/arte.jpg",caption_draft:"Legenda",updated_at:"2026-12-05T12:00:00Z"};
+  s.batchItems=[{...row,id:"ready"},{...row,id:"incomplete",art_url:""},{...row,id:"approved",status:"aprovado"},{...row,id:"review",status:"em_revisao"},{...row,id:"story",format:"stories",caption_draft:""},{...row,id:"old",month:"2020-01-01"},{...row,id:"changed",status:"rejeitado"}];
+  s.updateItem.mockImplementation(async(id:string)=>{if(id==="changed")throw new Error("conflito");return {item:{...row,id,status:"em_revisao"}}});
+  const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+  try{
+    await act(async()=>root.render(<Calendar canManage isAgency embedded compact/>));
+    expect(btn("Enviar para Aprovação Interna").disabled).toBe(false);
+    await act(async()=>btn("Enviar para Aprovação Interna").click());
+    expect(s.updateItem.mock.calls.map(c=>c[0])).toEqual(["ready","story","changed"]);
+    expect(s.updateItem).toHaveBeenCalledWith("ready",{status:"em_revisao",expected_review_revision:row.updated_at});
+    expect(s.sendForApproval).not.toHaveBeenCalled();
+    expect(s.createContact).not.toHaveBeenCalled();
+    expect(node.textContent).toContain("2 peça(s) enviada(s)");
+    expect(node.textContent).toContain("1 não confirmada(s)");
+  }finally{confirm.mockRestore();}
 });

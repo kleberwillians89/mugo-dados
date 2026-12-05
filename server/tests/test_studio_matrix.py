@@ -489,6 +489,25 @@ class EditTests(unittest.IsolatedAsyncioTestCase):
                 await mx.update_opportunity("ruah", "o1", {"hook": "x"})
         self.assertEqual(ctx.exception.code, "OPPORTUNITY_EXPORTED")
 
+    async def test_discard_and_restore_linked_pauta_preserves_calendar(self):
+        original = {**self.CURRENT, "status": "exportada", "calendar_item_id": "i1"}
+        discarded = {**original, "status": "descartada"}
+        update = AsyncMock(side_effect=[[discarded], [original]])
+        with patch.object(mx, "_opportunity", AsyncMock(side_effect=[original, discarded])), \
+             patch.object(mx, "sb_update", update), patch.object(mx, "_mark_changed", AsyncMock()):
+            self.assertEqual(await mx.update_opportunity("ruah", "o1", {"status": "descartada"}), discarded)
+            self.assertEqual(await mx.update_opportunity("ruah", "o1", {"status": "sugerida"}), original)
+        self.assertEqual([c.args[0] for c in update.await_args_list], [mx.OPPORTUNITIES, mx.OPPORTUNITIES])
+        self.assertEqual([c.kwargs["patch"]["status"] for c in update.await_args_list], ["descartada", "exportada"])
+        for call in update.await_args_list:
+            self.assertNotIn("calendar_item_id", call.kwargs["patch"])
+            self.assertEqual(call.kwargs["filters"]["calendar_item_id"], "eq.i1")
+        with patch.object(mx, "_opportunity", AsyncMock(return_value=discarded)):
+            with self.assertRaises(StudioError):
+                await mx.update_opportunity("ruah", "o1", {"title":"Novo"})
+            with self.assertRaises(StudioError):
+                await mx.create_content("ruah", "o1")
+
     async def test_wrong_format_for_platform_is_refused(self):
         with patch.object(mx, "_opportunity", AsyncMock(return_value=self.CURRENT)):
             with self.assertRaises(StudioError) as ctx:

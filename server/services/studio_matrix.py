@@ -676,8 +676,18 @@ async def _retitle_exported(client_id: str, current: Dict[str, Any], title: Any)
 async def update_opportunity(client_id: str, opportunity_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
     """Equipe edita a oportunidade (texto, plataforma, pilar, semana) ou muda o status (selecionar/descartar)."""
     current = await _opportunity(client_id, opportunity_id)
-    if current.get("status") == "exportada":
-        if set(patch) == {"title"}:
+    if current.get("calendar_item_id") and set(patch) == {"status"} and patch["status"] in ("descartada", "sugerida"):
+        # Discard only the matrix entry; never delete or modify the calendar post.
+        status = "descartada" if patch["status"] == "descartada" else "exportada"
+        rows = await sb_update(OPPORTUNITIES, filters={"client_id": f"eq.{client_id}", "id": f"eq.{opportunity_id}",
+                               "status": f"eq.{current['status']}", "calendar_item_id": f"eq.{current['calendar_item_id']}"},
+                               patch={"status": status, "updated_at": _now().isoformat()})
+        if not rows:
+            raise StudioError("OPPORTUNITY_EXPORTED")
+        await _mark_changed(client_id, str(current["matrix_id"]))
+        return rows[0]
+    if current.get("status") == "exportada" or current.get("calendar_item_id"):
+        if current.get("status") == "exportada" and set(patch) == {"title"}:
             return await _retitle_exported(client_id, current, patch["title"])
         raise StudioError("OPPORTUNITY_EXPORTED")
     clean = _clean_patch(patch)
@@ -754,7 +764,7 @@ async def set_many_status(client_id: str, matrix_id: str, ids: List[str], status
     if not ids:
         raise StudioError("EMPTY_PATCH")
     rows = await sb_update(OPPORTUNITIES, filters={"client_id": f"eq.{client_id}", "matrix_id": f"eq.{matrix_id}",
-                                                   "id": f"in.({','.join(ids)})", "status": "neq.exportada"},
+                                                   "id": f"in.({','.join(ids)})", "status": "neq.exportada", "calendar_item_id": "is.null"},
                            patch={"status": status, "updated_at": _now().isoformat()})
     await _mark_changed(client_id, matrix_id)
     return {"updated": len(rows or []), "matrix": await get_matrix(client_id, matrix_id)}
@@ -763,7 +773,7 @@ async def set_many_status(client_id: str, matrix_id: str, ids: List[str], status
 async def refine_opportunity(client_id: str, opportunity_id: str, *, instruction: Optional[str]) -> Dict[str, Any]:
     """Reescreve uma oportunidade com a IA (outro ângulo ou o pedido da equipe), mantendo plataforma, pilar e semana."""
     current = await _opportunity(client_id, opportunity_id)
-    if current.get("status") == "exportada":
+    if current.get("status") == "exportada" or current.get("calendar_item_id"):
         raise StudioError("OPPORTUNITY_EXPORTED")
     throttle(client_id)
     profile = (await load_profile(client_id))["profile"]
@@ -813,7 +823,7 @@ async def create_content(client_id: str, opportunity_id: str, *, instruction: Op
     Sem IA, devolve a pauta como está com ``manual_reason`` (a tela abre para escrever à mão);
     ``manual_fallback=False`` (esteira de agentes) mantém o erro, porque ali não há ninguém para escrever."""
     current = await _opportunity(client_id, opportunity_id)
-    if current.get("status") == "exportada":
+    if current.get("status") == "exportada" or current.get("calendar_item_id"):
         raise StudioError("OPPORTUNITY_EXPORTED")
     try:
         return await _create_content_ai(client_id, opportunity_id, current, instruction=instruction, throttle_calls=throttle_calls)
@@ -895,7 +905,7 @@ def _calendar_row(op: Dict[str, Any], when: datetime, summary: Optional[str]) ->
     why = " ".join(x for x in (op.get("rationale"), f"Ângulo: {op['angle']}" if op.get("angle") else None) if x)
     return {"scheduled_at": when.isoformat(), "channel": op["platform"], "format": op["format"], "title": op["title"],
             "pillar": op.get("pillar"), "hook": op.get("hook"), "caption_draft": op.get("caption_draft"),
-            "script": op.get("script"), "visual_idea": op.get("visual_idea"),
+            "script": op.get("script"), "visual_idea": op.get("visual_idea"), "matrix_guard": op.get("guard") or [],
             "rationale": (f"Matriz de conteúdo: {why}" if why else (f"Matriz de conteúdo. {summary or ''}".strip()))[:1200]}
 
 

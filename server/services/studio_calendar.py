@@ -760,7 +760,8 @@ async def _schedule_changed(client_id: str, item_id: str, clean: Dict[str, Any])
     return "channel" in clean and str(current.get("channel") or "instagram") != clean["channel"]
 
 
-async def update_item(client_id: str, item_id: str, patch: Dict[str, Any], *, user_id: str) -> Dict[str, Any]:
+async def update_item(client_id: str, item_id: str, patch: Dict[str, Any], *, user_id: str,
+                      expected_review_revision: Optional[str] = None) -> Dict[str, Any]:
     clean = {k: v for k, v in patch.items() if k in EDITABLE and v is not None}
     if "art_url" in clean:
         clean["art_url"] = clean_art_url(clean["art_url"])
@@ -803,7 +804,33 @@ async def update_item(client_id: str, item_id: str, patch: Dict[str, Any], *, us
     if not clean:
         raise StudioError("EMPTY_PATCH")
     before = None
-    if "status" in clean:
+    filters = {"client_id": f"eq.{client_id}", "id": f"eq.{item_id}", "deleted_at": "is.null"}
+    if expected_review_revision is not None:
+        # Only the batch review shortcut uses this optimistic guard. The
+        # individual editor and its existing status flow remain unchanged.
+        if clean != {"status": "em_revisao"}:
+            raise StudioError("STATUS_INVALID")
+        found = await sb_select(ITEMS_TABLE, select="*", limit=1, filters=filters)
+        before = found[0] if found else None
+        if not before or not before.get("updated_at") or not _same_instant(before["updated_at"], expected_review_revision):
+            raise StudioError("ITEM_REVIEW_CHANGED")
+        if (before.get("status") not in ("rascunho", "rejeitado")
+                or before.get("publish_status") in ("publicando", "publicado")
+                or before.get("published_at")
+                or not str(before.get("title") or "").strip()
+                or not str(before.get("art_url") or "").strip()
+                or (before.get("format") != "stories" and not str(before.get("caption_draft") or "").strip())):
+            raise StudioError("ITEM_REVIEW_NOT_READY")
+        # em_revisao with an open final-approval link belongs to the client
+        # stage. Never revive an existing client link via the internal CTA.
+        open_requests = await sb_select("studio_approval_requests", select="id", limit=1,
+            filters={"client_id": f"eq.{client_id}", "status": "eq.aberto",
+                     "expires_at": f"gte.{datetime.now(timezone.utc).isoformat()}",
+                     "item_ids": f"cs.{{{item_id}}}"})
+        if open_requests:
+            raise StudioError("ITEM_REVIEW_NOT_READY")
+        filters.update({"status": f"eq.{before['status']}", "updated_at": f"eq.{before['updated_at']}"})
+    elif "status" in clean:
         # Estado anterior só serve para o aviso de "ajuste concluído"; falhar aqui nunca bloqueia a edição.
         try:
             found = await sb_select(ITEMS_TABLE, select="id,title,status,reviewed_by,reviewed_at", limit=1,
@@ -811,7 +838,6 @@ async def update_item(client_id: str, item_id: str, patch: Dict[str, Any], *, us
             before = found[0] if found else None
         except Exception as exc:  # noqa: BLE001
             print(f"[studio_calendar] estado_anterior_indisponivel {type(exc).__name__}")
-    filters = {"client_id": f"eq.{client_id}", "id": f"eq.{item_id}", "deleted_at": "is.null"}
     if await _schedule_changed(client_id, item_id, clean):
         # Data ou plataforma mudou, ou saiu de "aprovado": o agendamento confirmado não vale mais.
         try:
@@ -822,10 +848,12 @@ async def update_item(client_id: str, item_id: str, patch: Dict[str, Any], *, us
     else:
         rows = await sb_update(ITEMS_TABLE, filters=filters, patch=clean)
     if not rows:
-        raise StudioError("ITEM_NOT_FOUND")
+        raise StudioError("ITEM_REVIEW_CHANGED" if expected_review_revision is not None else "ITEM_NOT_FOUND")
     if before:
         from .automation_triggers import on_item_status_change
-        await on_item_status_change(client_id, before, rows[0])
+        # The new internal batch must not notify the client before internal review.
+        if expected_review_revision is None:
+            await on_item_status_change(client_id, before, rows[0])
         if before.get("status") != rows[0].get("status"):
             # Calendário e Tarefas no mesmo fluxo: ajuste vira tarefa, e a tarefa acompanha o post.
             from .studio_tasks import sync_calendar_item
@@ -922,6 +950,11 @@ def _item_row(client_id: str, data: Dict[str, Any], *, user_id: str, origin: str
     }
     if matrix_opportunity_id:
         row["matrix_opportunity_id"] = matrix_opportunity_id
+        if origin == "matriz" and isinstance(data.get("matrix_guard"), list):
+            issues = [{"type": str(g.get("type") or "")[:80], "text": str(g.get("text") or "")[:400],
+                       "fix": str(g.get("fix") or "")[:600]} for g in data["matrix_guard"][:6] if isinstance(g, dict) and g.get("fix")]
+            if issues:
+                row["signals"] = {"fora_da_marca": issues}
     # Conteúdo criado na Matriz (migração 000090): só manda quando existe, para não exigir a coluna sem uso.
     for key, limit in (("script", 4000), ("visual_idea", 2000)):
         if data.get(key):

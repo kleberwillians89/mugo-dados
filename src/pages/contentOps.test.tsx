@@ -187,8 +187,11 @@ describe("Social Media: Matriz de conteúdo", () => {
     api.getMatrix.mockResolvedValue({ matrix: matrix([opp("a"), opp("b", { platform: "tiktok", format: "video" }), opp("c", { status: "exportada", calendar_item_id: "i1" }), opp("d", { status: "descartada" })]) });
     api.matrixToCalendar.mockResolvedValue({ created: 2, already: 0, calendar_item_ids: ["i2", "i3"], matrix: matrix([]) });
     await show(<Campaigns />);
-    const all = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith("Enviar tudo ao Calendário"))!;
-    expect(all.textContent).toContain("(2)");
+    await act(async()=>tab("TikTok").click());
+    const all=byText("Enviar para o Calendário");
+    expect(all.closest(".matrixWorkflowActions")).not.toBeNull();
+    expect(host.querySelector(".matrixTop")?.textContent).not.toContain("ao Calendário");
+    expect(all.disabled).toBe(false);
     await act(async () => { all.click(); }); await act(async () => {});
     expect(api.matrixToCalendar).toHaveBeenLastCalledWith("m1", ["a", "b"]);
     const perPlatform = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith("Enviar TikTok ao Calendário"));
@@ -270,11 +273,11 @@ describe("Social Media: Matriz de conteúdo", () => {
     expect(host.textContent).toContain("1 conteúdo(s) no Calendário como rascunho");
   });
 
-  it("acrescenta, edita e exclui oportunidade sem tocar nas exportadas", async () => {
+  it("acrescenta, edita e descarta oportunidade sem excluir dados", async () => {
     api.listMatrices.mockResolvedValue({ matrices: [matrix([])] });
     api.getMatrix.mockResolvedValue({ matrix: matrix([opp("a"), opp("x", { status: "exportada", calendar_item_id: "item-x" })]) });
     api.addOpportunity.mockResolvedValue({ opportunity: opp("new-id", { title: "Pauta adicionada", edited: true }) });
-    api.deleteOpportunity.mockResolvedValue({ opportunity: opp("new-id", { title: "Pauta adicionada" }) });
+    api.updateOpportunity.mockResolvedValue({ opportunity: opp("new-id", { title: "Pauta adicionada",status:"descartada" }) });
     await show(<Campaigns />);
     await act(async () => { host.querySelector<HTMLButtonElement>('.matrixCellAdd[aria-label*="Reels / Vídeo em Instagram"]')!.click(); });
     const title = document.querySelector<HTMLInputElement>('input[required][maxlength="200"]')!;
@@ -282,26 +285,60 @@ describe("Social Media: Matriz de conteúdo", () => {
     await act(async () => { byText("Salvar").click(); }); await act(async () => {});
     expect(api.addOpportunity).toHaveBeenCalledWith("m1", expect.objectContaining({ title: "Pauta adicionada", platform: "instagram", format: "reels", week: 1 }));
     expect(host.textContent).toContain("Pauta adicionada");
-    await act(async () => { [...host.querySelectorAll<HTMLElement>(".matrixCard")].find((card) => card.getAttribute("aria-label") === "Pauta adicionada")!.querySelector<HTMLButtonElement>('button[title="Legenda, roteiro e detalhes"]')!.click(); });
-    vi.spyOn(window, "confirm").mockReturnValueOnce(true);
-    await act(async () => { byText("Excluir").click(); }); await act(async () => {});
-    expect(api.deleteOpportunity).toHaveBeenCalledWith("m1", "new-id");
+    await act(async () => { [...host.querySelectorAll<HTMLElement>(".matrixCard")].find((card) => card.getAttribute("aria-label") === "Pauta adicionada")!.querySelector<HTMLButtonElement>('button[title="Editar pauta"]')!.click(); });
+    expect(byText("Excluir")).toBeUndefined();
+    await act(async()=>byText("Fechar").click());
+    const createdCard=[...host.querySelectorAll(".matrixCard")].find(c=>c.getAttribute("aria-label")==="Pauta adicionada")!;
+    await act(async()=>[...createdCard.querySelectorAll("button")].find(b=>b.textContent==="Descartar")!.click());
+    expect(api.updateOpportunity).toHaveBeenCalledWith("m1","new-id",{status:"descartada"});
+    expect(api.deleteOpportunity).not.toHaveBeenCalled();
     expect(host.textContent).not.toContain("Pauta adicionada");
     const exported = [...host.querySelectorAll(".matrixCard")].find((card) => card.getAttribute("aria-label") === "Pauta x")!;
-    await act(async () => { exported.querySelector<HTMLButtonElement>('button[title="Legenda, roteiro e detalhes"]')!.click(); });
-    expect(exported.querySelector('button[title="Enviar ao Calendário"]')).toBeNull();
+    await act(async () => { exported.querySelector<HTMLButtonElement>('button[title="Editar pauta"]')!.click(); });
+    expect(exported.querySelector('button[title="Enviar ao Calendário"]')).not.toBeNull();
     expect(byText("Excluir")).toBeUndefined();
     expect(host.textContent).toContain("edite por lá");
   });
 
-  it("cria legenda, roteiro e ideia de imagem direto no card da matriz", async () => {
-    api.listMatrices.mockResolvedValue({ matrices: [matrix([])] });
-    api.getMatrix.mockResolvedValue({ matrix: matrix([opp("a", { format: "carrossel" })]) });
-    api.createOpportunityContent.mockResolvedValue({ opportunity: opp("a", { format: "carrossel", script: "Slide 1: capa", visual_idea: "Frasco em fundo neutro" }) });
-    await show(<Campaigns />);
-    await act(async () => { byText("Criar conteúdo").click(); }); await act(async () => {});
-    expect(api.createOpportunityContent).toHaveBeenCalledWith("m1", "a", undefined);
-    expect(host.textContent).toContain("✓ Legenda, roteiro e ideia de imagem");
+  it("copia somente o tema e remove produção e alertas da matriz, preservando os dados", async () => {
+    const writeText=vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText}});
+    const item=opp("a",{format:"carrossel",hook:"Gancho antigo",caption_draft:"Legenda antiga",script:"Roteiro antigo",visual_idea:"Arte antiga",guard:[{fix:"Oferta não confirmada"}]});
+    api.listMatrices.mockResolvedValue({matrices:[matrix([])]});
+    api.getMatrix.mockResolvedValue({matrix:matrix([item])});
+    await show(<Campaigns/>);
+    const card=host.querySelector(".matrixCard")!;
+    await act(async()=>card.querySelector<HTMLButtonElement>('button[title="Copiar"]')!.click());
+    expect(writeText).toHaveBeenCalledWith("Pauta a");
+    expect(card.textContent).not.toContain("Oferta não confirmada");
+    expect(card.textContent).not.toContain("Legenda, roteiro");
+    expect(byText("Criar conteúdo")).toBeUndefined();
+    await act(async()=>card.querySelector<HTMLButtonElement>('button[title="Editar pauta"]')!.click());
+    expect(document.body.textContent).not.toContain("Legenda antiga");
+    expect(document.body.textContent).not.toContain("Criar o conteúdo com a IA");
+    expect(api.createOpportunityContent).not.toHaveBeenCalled();
+    expect(api.updateOpportunity).not.toHaveBeenCalled();
+  });
+
+  it("descarta uma pauta vinculada somente após confirmação e recupera sem reenviar",async()=>{
+    const post=opp("a",{status:"exportada",calendar_item_id:"i1"});
+    api.listMatrices.mockResolvedValue({matrices:[matrix([])]});
+    api.getMatrix.mockResolvedValue({matrix:matrix([post])});
+    api.updateOpportunity.mockResolvedValueOnce({opportunity:{...post,status:"descartada"}}).mockResolvedValueOnce({opportunity:post});
+    await show(<Campaigns/>);
+    const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+    try {
+      await act(async()=>byText("Descartar").click());
+      expect(api.updateOpportunity).toHaveBeenCalledWith("m1","a",{status:"descartada"});
+      expect(host.querySelector(".matrixCard")).toBeNull();
+      await act(async()=>host.querySelector<HTMLInputElement>(".tacticalDiscarded input")!.click());
+      expect(host.querySelector(".matrixCard")?.textContent).toContain("No Calendário");
+      await act(async()=>byText("Recuperar").click());
+      expect(api.updateOpportunity).toHaveBeenCalledWith("m1","a",{status:"sugerida"});
+      expect(byText("Enviar para o Calendário").disabled).toBe(true);
+      expect(api.matrixToCalendar).not.toHaveBeenCalled();
+      expect(api.deleteOpportunity).not.toHaveBeenCalled();
+    }finally{confirm.mockRestore();}
   });
 
   it("sem permissão de alterar, só lê", async () => {

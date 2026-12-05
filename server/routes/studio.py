@@ -59,6 +59,8 @@ ERRORS = {
     "AI_PROVIDER_ERROR": (502, "A IA não respondeu agora. Tente novamente."),
     "AI_INVALID_OUTPUT": (502, "A IA não devolveu pautas válidas. Tente novamente."),
     "ITEM_NOT_FOUND": (404, "Pauta não encontrada nesta empresa."),
+    "ITEM_REVIEW_CHANGED": (409, "A peça mudou. Atualize o Calendário antes de enviar novamente."),
+    "ITEM_REVIEW_NOT_READY": (409, "A peça não está pronta para revisão interna ou já saiu desta etapa."),
     "ITEM_NOT_PENDING": (409, "Esta peça já saiu da fila e não pode mais ser excluída por aqui."),
     "STATUS_INVALID": (422, "Status inválido."),
     "FORMAT_INVALID": (422, "Formato inválido."),
@@ -198,6 +200,7 @@ class ItemPatch(BaseModel):
     script: Optional[str] = Field(default=None, max_length=6000)
     visual_idea: Optional[str] = Field(default=None, max_length=3000)
     briefing: Optional[PieceBriefingInput] = None
+    expected_review_revision: Optional[datetime] = None
 
 
 class ReelsMusicInput(BaseModel):
@@ -428,6 +431,11 @@ async def edit_item(client_id: str, item_id: UUID, body: ItemPatch, authorizatio
     cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
     uid = await require_user_id(authorization)
     patch = body.model_dump(mode="json", exclude_none=True)
+    revision = patch.pop("expected_review_revision", None)
+    if revision is not None:
+        await _agency_only(authorization)
+        if patch != {"status": "em_revisao"}:
+            raise _http(StudioError("STATUS_INVALID"))
     try:
         if not await is_agency_user(authorization):
             # Cliente: edita texto/data, aprova ou pede ajuste; o time é avisado (tarefa + WhatsApp).
@@ -440,7 +448,7 @@ async def edit_item(client_id: str, item_id: UUID, body: ItemPatch, authorizatio
             before = found[0] if found else None
         except Exception:  # noqa: BLE001 — sem o estado anterior, o histórico registra o pedido como veio
             before = None
-        item = await update_item(cid, str(item_id), patch, user_id=uid)
+        item = await update_item(cid, str(item_id), patch, user_id=uid, **({"expected_review_revision": revision} if revision else {}))
     except StudioError as exc:
         raise _http(exc) from None
     from services.studio_history import describe_patch, record_many
