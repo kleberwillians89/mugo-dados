@@ -37,6 +37,8 @@ export type CrmTask = {
   /** Tarefa criada por ajuste num post do Calendário: acompanha o post e é aprovada por lá. */
   calendar_item_id?: string | null;
   deliverable_progress?: { total: number; completed: number };
+  /** Operational stage of linked social work, not approval of the entire task. */
+  social_work_stage?: {status: "in_progress" | "internal_review"; source: "matrix" | "calendar" | "social_media"};
 };
 export type CrmConversation = {
   id: string; status: string | null; attendance_mode: string | null; unread_count: number | null; last_message_at: string | null;
@@ -59,6 +61,7 @@ export function taskChanged<T>(result: T): T {
 
 /** mine_only: a pessoa vê só as tarefas dela; can_approve: faz a aprovação interna. */
 export type TaskScope = { mine_only: boolean; can_approve: boolean };
+export const workStage = (task: Pick<CrmTask, "status" | "social_work_stage">): TaskStatus => task.social_work_stage?.status || task.status;
 export function listCrmTasks(status?: TaskStatus) {
   return http<Result<{ tasks: CrmTask[]; scope?: TaskScope }>>(base(`/tasks${status ? `?status=${status}` : ""}`));
 }

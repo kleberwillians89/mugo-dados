@@ -156,6 +156,9 @@ async def list_tasks(client_id: str, *, status: Optional[str] = None, limit: int
         rows = await reconcile_calendar_tasks(client_id, rows)
     tasks = [task_view(r, client_view=client_view) for r in rows]
     await add_requirement_progress(client_id, tasks)
+    if not status and not client_view:
+        from .social_work_stage import stages, attach
+        tasks = attach(tasks, await stages(client_id, rows))
     return {"available": True, "tasks": tasks}
 
 
@@ -375,6 +378,11 @@ async def transition_task(client_id: str, task_id: str, target: str, *, user_id:
                           only_user: Optional[str] = None) -> Dict[str, Any]:
     task = await _owned(client_id, task_id, client_view=client_view, only_user=only_user)
     source = str(task.get("status") or "")
+    if target == "completed" and str(task.get("category") or "").casefold() == "social media":
+        from .social_work_stage import stage_for_task
+        stage = await stage_for_task(client_id, task)
+        if stage and stage["status"] == "internal_review":
+            raise StudioError("REVIEW_PENDING", "Decida a revisão do Social Media antes de concluir a tarefa.")
     if target not in MANUAL_TRANSITIONS.get(source, ()):
         raise StudioError("STAGE_INVALID", "Esta movimentação não é permitida para a etapa atual.")
     try:
@@ -440,6 +448,11 @@ async def approval_action(client_id: str, task_id: str, action: str, *, comment:
     task = await _owned(client_id, task_id, client_view=not (is_agency or only_user), only_user=only_user)
     if task.get("status") not in sources:
         raise StudioError("STAGE_INVALID", "A tarefa não está nesta etapa (atualize a tela).")
+    if action == "submit" and str(task.get("category") or "").casefold() == "social media":
+        from .social_work_stage import stage_for_task
+        stage = await stage_for_task(client_id, task)
+        if stage and stage["status"] == "internal_review":
+            raise StudioError("REVIEW_PENDING", "O conteúdo já está em Aprovação Interna. Decida a versão lá.")
     text = str(comment or "").strip()[:2000]
     if needs_comment and not text:
         raise StudioError("COMMENT_REQUIRED", "Escreva o que precisa mudar." if action != "comment" else "Escreva o comentário.")

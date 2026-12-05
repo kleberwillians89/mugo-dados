@@ -23,7 +23,7 @@ const json = (method: string, body: unknown) => ({ method, body: JSON.stringify(
 
 export type SocialTaskAction = "new_matrix" | "existing_matrix" | "calendar";
 export const routeSocialTask = (taskId: string, input: { action: SocialTaskAction; operation_id: string; matrix_id?: string; scheduled_date?: string; new_content?: boolean }) =>
-  http<{ id: string; action: SocialTaskAction; existing: boolean; opportunity_id?: string }>(base(`/tasks/${encodeURIComponent(taskId)}/social-route`), json("POST", input));
+  http<{ id: string; action: SocialTaskAction; existing: boolean; opportunity_id?: string }>(base(`/tasks/${encodeURIComponent(taskId)}/social-route`), json("POST", input)).then(taskChanged);
 
 export const listWorkTasks = (q = "") =>
   http<{ available: boolean; client_name: string; tasks: PickableTask[] }>(base(`/tasks${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`));
@@ -51,7 +51,7 @@ export const createDocumentFromTask = (taskId: string, input: { mode: "ia" | "br
     clientClientPath(`/studio/documents/from-task/${encodeURIComponent(taskId)}`), { ...json("POST", input), timeoutMs: 150_000 });
 /** Grava na tarefa o que foi criado a partir dela em outro módulo (matriz do Social Media, post…). */
 export const linkTaskWork = (taskId: string, input: { module: WorkModule; record_id: string; deliverable?: string }) =>
-  http<{ ok: true }>(base(`/tasks/${encodeURIComponent(taskId)}/links`), json("POST", input));
+  http<{ ok: true }>(base(`/tasks/${encodeURIComponent(taskId)}/links`), json("POST", input)).then(taskChanged);
 
 export type TaskRequirement = { id: string; title: string; approval_required: boolean; completed_at: string | null };
 export const listTaskRequirements = (taskId: string) =>

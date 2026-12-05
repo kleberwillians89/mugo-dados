@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, ChevronDown, ChevronUp, KanbanSquare } from "lucide-react";
-import { TASKS_CHANGED_EVENT, dueInfo, listClientTasks, listCrmTasks, listTaskNotifications, markTaskNotificationRead, type TaskAssignmentMessage, type TaskStatus } from "../../app/crm";
+import { TASKS_CHANGED_EVENT, dueInfo, listClientTasks, listCrmTasks, listTaskNotifications, markTaskNotificationRead, type TaskAssignmentMessage, type TaskStatus, workStage, type CrmTask } from "../../app/crm";
 import { useWork } from "../../app/WorkContext";
 import TaskBoard from "../studio/TaskBoard";
 import ClientTasks from "../studio/ClientTasks";
@@ -36,41 +36,46 @@ export default function WorkKanban({ place = "shell" }: { place?: "shell" | "hom
   const [counts, setCounts] = useState<Counts | null>(null);
   const mode = work?.mode;
   const clientId = work?.clientId;
+  const requestSeq=useRef(0);
 
   useEffect(() => { setOpen(readOpen(userId)); }, [userId, place]);
 
   const loadCounts = useCallback(async (fresh = false) => {
+    const seq=++requestSeq.current;
     if (!mode || !clientId) return;
     const key = `${clientId}:${mode}:${userId || ""}`;
     const cached = fresh ? null : kanbanCache.get(key);
     if (cached) { setCounts(cached); return; }
     try {
       const r = mode === "team" ? await listCrmTasks() : await listClientTasks();
+      if(seq!==requestSeq.current)return;
       if (!r.available) { setCounts(null); return; }
-      const tasks = r.tasks as { status: TaskStatus; due_date: string | null }[];
+      const tasks = r.tasks as Pick<CrmTask,"status"|"due_date"|"social_work_stage">[];
       const next = {
-        progress: tasks.filter((t) => IN_PROGRESS.includes(t.status)).length,
-        approval: tasks.filter((t) => IN_APPROVAL.includes(t.status)).length,
+        progress: tasks.filter((t) => IN_PROGRESS.includes(workStage(t))).length,
+        approval: tasks.filter((t) => IN_APPROVAL.includes(workStage(t))).length,
         late: tasks.filter((t) => t.status !== "completed" && t.status !== "cancelled" && dueInfo(t.due_date).late).length,
       };
       kanbanCache.set(key, next);
       setCounts(next);
-    } catch { setCounts(null); }
+    } catch { if(seq===requestSeq.current)setCounts(null); }
   }, [mode, clientId, userId]);
+  useEffect(()=>{setCounts(null);return ()=>{requestSeq.current++;};},[clientId,mode,userId]);
   const [touched, setTouched] = useState(false);
   useEffect(() => {
-    const changed = () => { kanbanCache.clear(); if (!open) void loadCounts(true); };
+    const changed = () => { kanbanCache.clear(); void loadCounts(true); };
     window.addEventListener(TASKS_CHANGED_EVENT, changed);
     return () => window.removeEventListener(TASKS_CHANGED_EVENT, changed);
   }, [loadCounts, open]);
 
   // Pendências na faixa: ao abrir a tela, ao recolher (depois de mexer no quadro) e ao voltar para a aba.
   useEffect(() => {
-    if (!show || open) return undefined;
+    if (!show) return undefined;
     void loadCounts(touched);
     const onFocus = () => void loadCounts(true);
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void loadCounts(true);},30_000);
+    return () => {window.removeEventListener("focus", onFocus);window.clearInterval(timer);};
   }, [show, open, loadCounts, touched]);
 
   if (!show || !work) return null;

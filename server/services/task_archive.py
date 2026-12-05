@@ -83,6 +83,23 @@ async def page(client_id: str, *, client_view: bool, only_user: Optional[str],
         filters["calendar_item_id"] = "not.is.null"
     if clauses:
         filters["and"] = "(" + ",".join(clauses) + ")"
+    social = {}
+    if not client_view and not archive:
+        from .social_work_stage import scoped_stages
+        try:
+            social = await scoped_stages(client_id, only_user)
+        except Exception as exc:
+            print(f"[task_archive] social_stage_unavailable client_id={client_id} {type(exc).__name__}")
+        if status and social:
+            matching = [tid for tid, stage in social.items() if stage["status"] == status]
+            other = [tid for tid, stage in social.items() if stage["status"] != status]
+            # The filter must apply before limit/offset, not to a page of rows.
+            filters.pop("status", None)
+            base = f"status.eq.{status}"
+            if other:
+                base = f"and({base},id.not.in.({','.join(other)}))"
+            clauses.append(f"or({base},id.in.({','.join(matching)}))" if matching else base)
+            filters["and"] = "(" + ",".join(clauses) + ")"
     linked = await scoped_calendar_links(client_id, client_view=client_view, only_user=only_user)
     # Reuse the existing idempotent synchronization before selecting a filtered page.
     await studio_tasks.reconcile_calendar_tasks(client_id, linked)
@@ -95,6 +112,9 @@ async def page(client_id: str, *, client_view: bool, only_user: Optional[str],
         if task["id"] in notes:
             task["change_note"] = notes[task["id"]]
     await studio_tasks.add_requirement_progress(client_id, tasks)
+    if social:
+        from .social_work_stage import attach
+        tasks = attach(tasks, social)
     return {"available": True, "tasks": tasks, "has_more": len(rows) > limit, "offset": offset,
             "linked_calendar_item_ids": sorted({str(row["calendar_item_id"]) for row in linked if row.get("calendar_item_id")})}
 
