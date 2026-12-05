@@ -1,7 +1,7 @@
 import { uiMessage as message } from "../../app/uiMessage";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../../app/activeClient";
-import { CRM_UNAVAILABLE_TEXT, TASKS_CHANGED_EVENT, TASK_EVENT, TASK_PRIORITY, TASK_STATUS, cancelTask, createTask, dueInfo, listAssignees, listTaskBoard, getTaskArchiveSettings, saveTaskArchiveSettings, archiveTask, taskApproval, taskHistory, transitionTask, updateTask, type CrmTask, type CrmUnavailable, type Person, type TaskScope, type TaskAction, type TaskEvent, type TaskInput, type TaskStatus } from "../../app/crm";
+import { CRM_UNAVAILABLE_TEXT, TASKS_CHANGED_EVENT, workStage, TASK_EVENT, TASK_PRIORITY, TASK_STATUS, cancelTask, createTask, dueInfo, listAssignees, listTaskBoard, getTaskArchiveSettings, saveTaskArchiveSettings, archiveTask, taskApproval, taskHistory, transitionTask, updateTask, type CrmTask, type CrmUnavailable, type Person, type TaskScope, type TaskAction, type TaskEvent, type TaskInput, type TaskStatus } from "../../app/crm";
 import Drawer from "../Drawer";
 import TaskProduced from "./TaskProduced";
 import SocialTaskActions from "./SocialTaskActions";
@@ -91,9 +91,9 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
   const approver = isAgency || scope.can_approve;
   const submitter = approver || scope.mine_only;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     const seq = ++requestSeq.current;
-    setLoading(true); setError(null);
+    if (!quiet) { setLoading(true); setError(null); }
     try {
       const result = await listTaskBoard({ archive, offset, query, department, assignee: who,
         status: statusFilter, start, end, content: taskView === "content", cancelled: showCancelled, overdue });
@@ -112,7 +112,9 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
   }, [clientId, showCancelled, archive, offset, query, department, who, statusFilter, start, end, taskView, overdue]);
   useEffect(() => { void load(); return () => { requestSeq.current += 1; }; }, [load]);
   useEffect(() => { onRefreshRef?.(() => void load()); }, [load, onRefreshRef]);
-  useEffect(() => { const changed = () => void load(); window.addEventListener(TASKS_CHANGED_EVENT, changed); return () => window.removeEventListener(TASKS_CHANGED_EVENT, changed); }, [load]);
+  useEffect(() => { const changed = () => void load(true); window.addEventListener(TASKS_CHANGED_EVENT, changed); window.addEventListener("focus",changed);
+    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void load(true);},30_000);
+    return () => {window.removeEventListener(TASKS_CHANGED_EVENT, changed);window.removeEventListener("focus",changed);window.clearInterval(timer);}; }, [load]);
   useEffect(() => {
     let alive = true;
     getTaskArchiveSettings().then((out) => { if (alive) setArchiveDays(out.days); })
@@ -219,7 +221,7 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
   async function dropTask(taskId: string, status: TaskStatus) {
     setDragging(null); setDropColumn(null);
     const task = tasks.find((t) => t.id === taskId);
-    if (!task || task.status === status || !canManage || task.calendar_item_id ||
+    if (!task || task.status === status || !canManage || task.calendar_item_id || task.social_work_stage ||
       !(MANUAL_TARGETS[task.status] || []).includes(status)) return;
     await move(task, status);
   }
@@ -344,7 +346,7 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
     const column = STAGE_COLUMN[p.stage];
     return (column === "internal_review" && !submitter ? "in_progress" : column) === status;
   }).slice(0, status === "completed" ? 8 : 40);
-  const changeAction: TaskAction | null = current?.status === "internal_review" && approver ? "internal_changes" : current?.status === "client_review" ? "client_changes" : null;
+  const changeAction: TaskAction | null = current?.social_work_stage ? null : current?.status === "internal_review" && approver ? "internal_changes" : current?.status === "client_review" ? "client_changes" : null;
   const late = visible.filter((t) => OPEN.includes(t.status) && dueInfo(t.due_date).late).length;
 
   return <div className="taskBoardWrap">
@@ -391,15 +393,15 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
     {!loading && !unavailable && !error && !tasks.length && !postCards.length && !(query || who || department || statusFilter || start || end || overdue) ? <div className="studioEmpty"><p>Nenhuma tarefa para {clientName} ainda.{canManage ? " Clique em + Nova tarefa." : ""}</p></div> : null}
     {!unavailable && (tasks.length || postCards.length) ? <div className="kanban is-compact taskBoard" aria-label="Quadro de tarefas">
       {columns.map((status) => {
-        const list = sortTasks(visible.filter((t) => t.status === status));
+        const list = sortTasks(visible.filter((t) => (workStage(t)==="internal_review"&&!submitter?"in_progress":workStage(t)) === status));
         const colPosts = who ? [] : postsIn(status);
         return <section key={status} className={`kanbanCol is-task-${status}${dropColumn === status ? " is-drop-target" : ""}`} aria-label={TASK_STATUS[status]}
-          onDragOver={(event) => { const source = tasks.find((task) => task.id === dragging); if (source && canManage && canMoveManually(source.status, status)) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; setDropColumn(status); } }}
+          onDragOver={(event) => { const source = tasks.find((task) => task.id === dragging); if (source && !source.social_work_stage && canManage && canMoveManually(source.status, status)) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; setDropColumn(status); } }}
           onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropColumn(null); }}
           onDrop={(event) => { event.preventDefault(); const id = event.dataTransfer.getData("text/plain") || dragging; if (id) void dropTask(id, status); }}>
           <header><b>{TASK_STATUS[status]}</b><span>{list.length + colPosts.length}</span></header>
           {list.map((t) => <div key={t.id}
-            draggable={canManage && !busy && !t.calendar_item_id && canMoveManually(t.status)}
+            draggable={canManage && !busy && !t.calendar_item_id && !t.social_work_stage && canMoveManually(t.status)}
             onDragStart={(event) => { setDragging(t.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", t.id); }}
             onDragEnd={() => { setDragging(null); setDropColumn(null); }}
             className={dragging === t.id ? "is-task-dragging" : ""}>
@@ -444,7 +446,7 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
           {!draft.id ? <p className="libHint">A tarefa nasce em <b>Pendente</b>, só para a equipe. Os responsáveis recebem o aviso no chat de tarefas.</p> : null}
         </fieldset>
         {current ? <section className="taskApproval" aria-label="Aprovação">
-          <p className={`taskStage is-${current.status}`}><b>{TASK_STATUS[current.status]}</b>{current.approval_round ? ` · rodada ${current.approval_round}` : ""}</p>
+          <p className={`taskStage is-${workStage(current)}`}><b>{TASK_STATUS[workStage(current)]}</b>{current.approval_round ? ` · rodada ${current.approval_round}` : ""}</p>
           {current.deliverable_url ? <a href={current.deliverable_url} target="_blank" rel="noreferrer noopener">Abrir a entrega ↗</a> : null}
           {current.status === "completed" && canManage ? <div className="taskApprovalActions">
             {archive ? <button type="button" className="ds-button" disabled={busy} onClick={() => void reopenArchived(current)}>Reabrir em Em produção</button>
@@ -452,6 +454,7 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
           </div> : null}
           <TaskProduced key={current.id} taskId={current.id} canComplete={canManage} onRequirementsChanged={() => void load()} />
           {current.category?.toLowerCase() === "social media" ? <SocialTaskActions taskId={current.id} /> : null}
+          {current.social_work_stage ? <p className="libHint">Etapa acompanhada pelo Social Media. {current.social_work_stage.status==="internal_review"?"Há conteúdo vinculado em revisão interna. A decisão é feita na área de Aprovação Interna; não conclui a tarefa inteira.":"As pautas vinculadas estão em produção."} <a href={getPathForRoute(current.social_work_stage.status==="internal_review"?"internal_approval":"campaigns")}>Abrir fluxo →</a></p> : null}
           {current.calendar_item_id ? <p className="libHint">Ligada a um post do <b>Calendário</b>: o que fizer aqui vale lá também (e vice-versa). <a href={getPathForRoute("calendar")}>Abrir no Calendário →</a></p> : null}
           {current.calendar_item_id && isAgency ? <div className="taskApprovalActions">
             {current.status === "changes" || current.status === "in_progress" ? <>
@@ -464,11 +467,11 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
               <button type="button" className="ds-button" disabled={busy} onClick={() => void calendarStep(current, "send")}>Reenviar ao cliente</button>
             </> : null}
           </div> : null}
-          {!current.calendar_item_id && canManage && (current.status === "pending" || current.status === "in_progress") ? <div className="taskApprovalActions">
+          {!current.calendar_item_id && current.social_work_stage?.status!=="internal_review" && canManage && (current.status === "pending" || current.status === "in_progress") ? <div className="taskApprovalActions">
             {current.status === "pending" ? <button type="button" className="ds-button" disabled={busy} onClick={() => void stepTo(current, "in_progress")}>Iniciar</button> : null}
             {current.status === "in_progress" ? <button type="button" className="ds-button" disabled={busy} onClick={() => void stepTo(current, "completed")}>Concluir ✓</button> : null}
           </div> : null}
-          {!current.calendar_item_id ? <div className="taskApprovalActions">
+          {!current.calendar_item_id && current.social_work_stage?.status!=="internal_review" ? <div className="taskApprovalActions">
             {(current.status === "in_progress" || current.status === "changes" || current.status === "pending") && submitter ? <button type="button" className="ds-button is-primary" disabled={busy} onClick={() => void act(current, "submit")}>Enviar para aprovação interna</button> : null}
             {current.status === "internal_review" && approver ? <button type="button" className="ds-button is-primary" disabled={busy} onClick={() => void act(current, "internal_approve")}>{current.visible_to_client && current.needs_client_approval !== false ? "Aprovar e enviar ao cliente" : "Aprovar"}</button> : null}
             {current.status === "client_review" ? <button type="button" className="ds-button is-primary" disabled={busy} onClick={() => void act(current, "client_approve")}>Aprovar</button> : null}
@@ -507,6 +510,7 @@ function TaskCard({ task: t, onOpen }: { task: CrmTask; onOpen: () => void }) {
   return <article className={`kanbanCard taskCard${late ? " is-late" : ""}`} onClick={onOpen}>
     <button type="button" className="kanbanTitle" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{t.title}</button>
     {t.deliverable_progress ? <small>{t.deliverable_progress.completed} de {t.deliverable_progress.total} entregáveis concluídos</small> : null}
+    {t.social_work_stage ? <small className="taskFromCalendar is-quiet">{t.social_work_stage.status==="internal_review"?(t.social_work_stage.source==="matrix"?"Matriz em revisão":"Peças em revisão"):"Social Media · em produção"}</small>:null}
     {t.status === "changes" && t.change_note ? <p className="taskChangeNote" title={t.change_note}>Ajustar: {t.change_note}</p> : null}
     {t.due_date || urgent ? <div className="taskMeta">
       {t.due_date ? <span className={late ? "taskDue is-late" : "taskDue"}>{t.status === "completed" ? "✓ " : ""}{due.label}{t.due_time ? ` ${t.due_time.slice(0, 5)}` : ""}</span> : null}

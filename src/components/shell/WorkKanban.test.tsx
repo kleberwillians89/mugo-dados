@@ -165,3 +165,14 @@ describe("Kanban integrado e recolhível", () => {
     expect(crm.listTaskNotifications).not.toHaveBeenCalled();
   });
 });
+
+it("conta revisão do conteúdo vinculado e atualiza mesmo com quadro aberto",async()=>{
+  crm.listCrmTasks.mockResolvedValue({available:true,tasks:[{status:"pending",due_date:null,social_work_stage:{status:"in_progress",source:"social_media"}}]});
+  collapsed("u1");
+  await show(TEAM);
+  expect(host.textContent).toMatch(/1\s*em andamento/);
+  await act(async()=>btn("Expandir")!.click());
+  crm.listCrmTasks.mockResolvedValue({available:true,tasks:[{status:"pending",due_date:null,social_work_stage:{status:"internal_review",source:"matrix"}}]});
+  await act(async()=>window.dispatchEvent(new CustomEvent("mugo:tasks-changed")));
+  expect(host.textContent).toMatch(/1\s*em aprovação/);
+});

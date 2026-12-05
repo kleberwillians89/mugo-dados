@@ -1,3 +1,4 @@
+import { taskChanged } from "./crm";
 import { http, clientClientPath } from "./api";
 import type { GuardIssue, StudioFormat } from "./studio";
 
@@ -199,45 +200,45 @@ export function listMatrices(options?: {month?: string; includeArchived?: boolea
 }
 export function getMatrix(id: string) { return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(id)}`)); }
 export function createMatrix(period: { weeks?: number; start?: string; brief_id?: string; focus?: string; manual?: boolean } = {}) {
-  return http<{ matrix: ContentMatrix }>(mx(), { method: "POST", body: JSON.stringify(period), timeoutMs: 180_000 });
+  return http<{ matrix: ContentMatrix }>(mx(), { method: "POST", body: JSON.stringify(period), timeoutMs: 180_000 }).then(taskChanged);
 }
 export function completeMatrix(id: string) {
-  return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(id)}/complete`), { method: "POST", timeoutMs: 180_000 });
+  return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(id)}/complete`), { method: "POST", timeoutMs: 180_000 }).then(taskChanged);
 }
 export function updateMatrixBriefing(id: string, input: { brief_id?: string | null; focus?: string | null }) {
-  return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(id)}/briefing`), { method: "PATCH", body: JSON.stringify(input) });
+  return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(id)}/briefing`), { method: "PATCH", body: JSON.stringify(input) }).then(taskChanged);
 }
 export function updateMatrixPeriod(id: string, input: { weeks: number; start: string }) {
-  return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(id)}/period`), { method: "PATCH", body: JSON.stringify(input) });
+  return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(id)}/period`), { method: "PATCH", body: JSON.stringify(input) }).then(taskChanged);
 }
-export function archiveMatrix(id: string) { return http<{ matrix: MatrixSummary }>(mx(`/${encodeURIComponent(id)}`), { method: "DELETE" }); }
+export function archiveMatrix(id: string) { return http<{ matrix: MatrixSummary }>(mx(`/${encodeURIComponent(id)}`), { method: "DELETE" }).then(taskChanged); }
 export function updateOpportunity(matrixId: string, id: string, patch: OpportunityPatch) {
-  return http<{ opportunity: Opportunity }>(mx(`/${encodeURIComponent(matrixId)}/opportunities/${encodeURIComponent(id)}`), { method: "PATCH", body: JSON.stringify(patch) });
+  return http<{ opportunity: Opportunity }>(mx(`/${encodeURIComponent(matrixId)}/opportunities/${encodeURIComponent(id)}`), { method: "PATCH", body: JSON.stringify(patch) }).then(taskChanged);
 }
 export function addOpportunity(matrixId: string, input: OpportunityCreate) {
-  return http<{ opportunity: Opportunity }>(mx(`/${encodeURIComponent(matrixId)}/opportunities`), { method: "POST", body: JSON.stringify(input) });
+  return http<{ opportunity: Opportunity }>(mx(`/${encodeURIComponent(matrixId)}/opportunities`), { method: "POST", body: JSON.stringify(input) }).then(taskChanged);
 }
 export function deleteOpportunity(matrixId: string, id: string) {
-  return http<{ opportunity: Opportunity }>(mx(`/${encodeURIComponent(matrixId)}/opportunities/${encodeURIComponent(id)}`), { method: "DELETE" });
+  return http<{ opportunity: Opportunity }>(mx(`/${encodeURIComponent(matrixId)}/opportunities/${encodeURIComponent(id)}`), { method: "DELETE" }).then(taskChanged);
 }
 export function refineOpportunity(matrixId: string, id: string, instruction?: string) {
   return http<{ opportunity: Opportunity }>(mx(`/${encodeURIComponent(matrixId)}/opportunities/${encodeURIComponent(id)}/refine`),
-    { method: "POST", body: JSON.stringify({ instruction: instruction || null }), timeoutMs: 120_000 });
+    { method: "POST", body: JSON.stringify({ instruction: instruction || null }), timeoutMs: 120_000 }).then(taskChanged);
 }
 /** A IA cria o conteúdo da pauta: gancho, legenda, roteiro e ideia de imagem. */
 export function createOpportunityContent(matrixId: string, id: string, instruction?: string) {
   return http<{ opportunity: Opportunity }>(mx(`/${encodeURIComponent(matrixId)}/opportunities/${encodeURIComponent(id)}/content`),
-    { method: "POST", body: JSON.stringify({ instruction: instruction || null }), timeoutMs: 120_000 });
+    { method: "POST", body: JSON.stringify({ instruction: instruction || null }), timeoutMs: 120_000 }).then(taskChanged);
 }
 export function setOpportunitiesStatus(matrixId: string, ids: string[], status: Exclude<OpportunityStatus, "exportada">) {
-  return http<{ updated: number; matrix: ContentMatrix }>(mx(`/${encodeURIComponent(matrixId)}/status`), { method: "POST", body: JSON.stringify({ ids, status }) });
+  return http<{ updated: number; matrix: ContentMatrix }>(mx(`/${encodeURIComponent(matrixId)}/status`), { method: "POST", body: JSON.stringify({ ids, status }) }).then(taskChanged);
 }
 export function matrixToCalendar(matrixId: string, ids?: string[]) {
   return http<{ created: number; already: number; calendar_item_ids: string[]; pending_links?: string[]; matrix: ContentMatrix }>(
-    mx(`/${encodeURIComponent(matrixId)}/calendar`), { method: "POST", body: JSON.stringify(ids?.length ? { ids } : {}), timeoutMs: 120_000 });
+    mx(`/${encodeURIComponent(matrixId)}/calendar`), { method: "POST", body: JSON.stringify(ids?.length ? { ids } : {}), timeoutMs: 120_000 }).then(taskChanged);
 }
 export function submitMatrixApproval(matrixId: string) {
-  return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(matrixId)}/approval/submit`), { method: "POST" });
+  return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(matrixId)}/approval/submit`), { method: "POST" }).then(taskChanged);
 }
 export function commentMatrixApproval(matrixId: string, comment: string, opportunityId?: string) {
   return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(matrixId)}/approval/comments`),
@@ -245,7 +246,7 @@ export function commentMatrixApproval(matrixId: string, comment: string, opportu
 }
 export function decideMatrixApproval(matrixId: string, decision: "aprovar" | "solicitar_ajuste", comment?: string, version?: number) {
   return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(matrixId)}/approval/decision`),
-    { method: "POST", body: JSON.stringify({ decision, comment: comment || null, ...(version === undefined ? {} : {version}) }) });
+    { method: "POST", body: JSON.stringify({ decision, comment: comment || null, ...(version === undefined ? {} : {version}) }) }).then(taskChanged);
 }
 
 /* ------------------------------------------------------------------ Redação (editor de texto da marca) */

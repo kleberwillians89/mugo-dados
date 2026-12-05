@@ -381,3 +381,22 @@ it("consome o link de uma tarefa autorizada sem reabrir ao retornar",async()=>{
     expect(host.querySelector("[data-drawer]")).toBeNull();
   }finally{window.history.replaceState({},"","/");}
 });
+
+it("acompanha a matriz no Kanban após o evento e ao reabrir, sem aprovar a tarefa duas vezes", async()=>{
+  const base=task("pending",{id:"social",title:"Planejamento social",category:"Social media"});
+  let stage="in_progress";
+  crm.listTaskBoard.mockImplementation(async()=>({available:true,tasks:[{...base,social_work_stage:{status:stage,source:"matrix"}}],has_more:false}));
+  await show(<TaskBoard canManage isAgency/>);
+  expect(host.querySelector('[aria-label="Em produção"]')?.textContent).toContain("Planejamento social");
+  stage="internal_review";
+  await act(async()=>window.dispatchEvent(new CustomEvent("mugo:tasks-changed")));
+  expect(host.querySelector('[aria-label="Aprovação interna"]')?.textContent).toContain("Planejamento social");
+  await open("Planejamento social");
+  expect(drawerButtons()).not.toContain("Aprovar");
+  expect(drawerButtons()).not.toContain("Enviar para aprovação interna");
+  expect(host.textContent).toContain("Há conteúdo vinculado em revisão interna");
+  await act(async()=>root.render(null));
+  await show(<TaskBoard canManage isAgency/>);
+  expect(host.querySelector('[aria-label="Aprovação interna"]')?.textContent).toContain("Planejamento social");
+  expect(crm.taskApproval).not.toHaveBeenCalled();
+});
