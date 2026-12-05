@@ -221,12 +221,14 @@ async def get_brief(client_id: str, brief_id: str, *, team: bool) -> Dict[str, A
 
 
 async def create_brief(client_id: str, *, request: str, links: List[str], user_id: str, author: str, team: bool,
-                       prebuilt: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                       prebuilt: Optional[Dict[str, Any]] = None, deadline_override: Optional[str] = None) -> Dict[str, Any]:
     """``prebuilt``: briefing já escrito (ex.: recomendação da inteligência de mercado, que a IA já redigiu).
     Entra direto, sem nova chamada à IA: rápido e sem custo, e a equipe edita na tela Briefing."""
     _forget(client_id)  # o pacote da IA relê na próxima geração
     clean_links = [u.strip()[:500] for u in links if isinstance(u, str) and u.strip().startswith("https://")][:10]
     brief = clean_brief(prebuilt) if prebuilt else await _brief_or_manual(client_id, request, clean_links)
+    if deadline_override:
+        brief["deadline"] = date.fromisoformat(deadline_override).isoformat()
     row = await sb_insert(TABLE, {"client_id": client_id, "request": request.strip()[:4000], "links": clean_links, "brief": brief,
                                   "status": "pronto" if team else "aguardando_equipe", "created_by": user_id,
                                   "created_by_name": (author or "")[:120] or None, "created_side": "mugo" if team else "cliente",
@@ -419,7 +421,7 @@ async def create_person_task(client_id: str, brief_id: str, *, role: str, user_i
     due = due_date or b.get("deadline")
     if due:
         try:
-            due = max(date.fromisoformat(str(due)), datetime.now(SAO_PAULO).date()).isoformat()
+            due = date.fromisoformat(str(due)).isoformat()
         except ValueError:
             due = None
     origin_key = f"brief:{brief_id}:role:{role}:assignee:{assignee_user_id or who.casefold()}"

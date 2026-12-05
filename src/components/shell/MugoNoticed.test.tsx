@@ -85,6 +85,7 @@ describe("A Mugô IA notou", () => {
   it("distingue falha de carregamento de uma lista vazia", async () => {
     m.list.mockResolvedValue({ notices: [], total: 0, unavailable: true });
     await render(vi.fn(), true);
+    await act(async () => host.querySelector<HTMLButtonElement>(".mugoNoticedToggle")!.click());
     expect(host.textContent).toContain("Não foi possível carregar");
     expect(host.textContent).not.toContain("Nenhum aviso");
     m.list.mockResolvedValue({ notices: [], total: 0 });
@@ -96,6 +97,8 @@ describe("A Mugô IA notou", () => {
     const notices = Array.from({ length: 5 }, (_, index) => ({ ...NOTICES[index % 2], id: String(index) }));
     m.list.mockResolvedValue({ notices, total: notices.length });
     await render(vi.fn(), true);
+    expect(host.querySelector("ul")?.hidden).toBe(true);
+    await act(async () => host.querySelector<HTMLButtonElement>(".mugoNoticedToggle")!.click());
     expect(host.querySelector("ul")?.hidden).toBe(false);
     expect(host.querySelectorAll("li")).toHaveLength(3);
     expect(host.textContent).toContain("Alerta operacional");

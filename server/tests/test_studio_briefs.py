@@ -110,6 +110,22 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rpc.await_args.args[0], "append_studio_brief_task")
 
 
+class DeadlineRegressionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_planning_date_overrides_ai_date_before_persistence(self):
+        with patch.object(sb, "generate_brief", AsyncMock(return_value={**ROW["brief"], "deadline": "2026-12-01"})), \
+             patch.object(sb, "sb_insert", AsyncMock(side_effect=lambda t, row: {**row, "id": "b2"})) as insert:
+            await sb.create_brief("ruah", request="Plano mensal", links=[], user_id="u", author="A", team=True, deadline_override="2026-12-31")
+        self.assertEqual(insert.await_args.args[1]["brief"]["deadline"], "2026-12-31")
+
+    async def test_forwarding_preserves_explicit_past_due_date(self):
+        with patch.object(sb, "get_brief", AsyncMock(return_value=ROW)), \
+             patch("services.ig_supabase.sb_rpc", AsyncMock(return_value=ROW)), \
+             patch("services.studio_tasks.create_task", AsyncMock(return_value={"id": "t1"})) as create:
+            await sb.create_person_task("ruah", "b1", role="designer", user_id="u", assignee_user_id="u2",
+                                        assignee_name="A", due_date="2025-01-01", note="")
+        self.assertEqual(create.await_args.args[1]["due_date"], "2025-01-01")
+
+
 if __name__ == "__main__":
     unittest.main()
 

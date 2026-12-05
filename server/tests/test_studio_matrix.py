@@ -689,5 +689,27 @@ class OptInModuleTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue({"social_media.view", "social_media.edit"} <= set(out["codes"]))
 
 
+class MatrixMonthTests(unittest.IsolatedAsyncioTestCase):
+    async def test_month_includes_archived_overlap_and_excludes_finished_periods(self):
+        rows = [{"id": "old", "week_start": "2026-10-26", "weeks": 1, "status": "arquivada"},
+                {"id": "overlap", "week_start": "2026-11-30", "weeks": 4, "status": "arquivada"},
+                {"id": "current", "week_start": "2026-12-07", "weeks": 4, "status": "ativa"}]
+        with patch.object(mx, "sb_select", AsyncMock(return_value=rows)) as select:
+            out = await mx.list_matrices("ruah", month="2026-12", include_archived=True)
+        self.assertEqual([r["id"] for r in out], ["overlap", "current"])
+        filters = select.await_args.kwargs["filters"]
+        self.assertEqual(filters["client_id"], "eq.ruah")
+        self.assertNotIn("status", filters)
+        self.assertIn("week_start.lt.2027-01-01", filters["and"])
+
+    async def test_legacy_list_stays_active_only_and_bad_month_rejected(self):
+        with patch.object(mx, "sb_select", AsyncMock(return_value=[])) as select:
+            await mx.list_matrices("ruah")
+            self.assertEqual(select.await_args.kwargs["filters"]["status"], "eq.ativa")
+            with self.assertRaises(StudioError):
+                await mx.list_matrices("ruah", month="2026-13", include_archived=True)
+            self.assertEqual(select.await_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

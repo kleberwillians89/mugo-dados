@@ -475,3 +475,22 @@ describe("Matriz relê o Perfil da marca salvo em outra aba", () => {
     expect(generate().disabled).toBe(false);
   });
 });
+
+it("consulta matrizes arquivadas pelo mês e preserva o conteúdo após arquivar", async()=>{
+  const active=matrix([opp("a")]);
+  const archived={...active,status:"arquivada"};
+  api.listMatrices.mockResolvedValueOnce({matrices:[active]}).mockResolvedValue({matrices:[archived]});
+  api.getMatrix.mockResolvedValueOnce({matrix:active}).mockResolvedValue({matrix:archived});
+  api.archiveMatrix.mockResolvedValue({ok:true});
+  const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+  try {
+    await show(<Campaigns/>);
+    await act(async()=>{byText("Arquivar matriz").click();});
+    expect(host.textContent).toContain("Matriz arquivada. Continua disponível pelo mês.");
+    expect(host.querySelectorAll(".matrixCard")).toHaveLength(1);
+    const month=host.querySelector<HTMLInputElement>('input[aria-label="Mês da matriz"]')!;
+    await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(month,"2026-12");month.dispatchEvent(new Event("input",{bubbles:true}));month.dispatchEvent(new Event("change",{bubbles:true}));});
+    expect(api.listMatrices).toHaveBeenLastCalledWith({month:"2026-12",includeArchived:true});
+    expect(host.querySelectorAll(".matrixCard")).toHaveLength(1);
+  }finally{confirm.mockRestore();}
+});

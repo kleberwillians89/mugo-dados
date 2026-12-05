@@ -71,8 +71,8 @@ export function researchProject(kind: ProjectKind, id: string, input: Partial<Re
 export function chatProject(kind: ProjectKind, id: string, message: string) {
   return http<{ project: Project }>(one(kind, id, "/chat"), { method: "POST", body: JSON.stringify({ message }), timeoutMs: 90_000 });
 }
-export function projectToBrief(kind: ProjectKind, id: string) {
-  return http<{ brief: Brief }>(one(kind, id, "/brief"), { method: "POST", timeoutMs: 150_000 });
+export function projectToBrief(kind: ProjectKind, id: string, assignment?: {assignee_user_id: string; review_due_date: string | null}) {
+  return http<{ brief: Brief }>(one(kind, id, "/brief"), { method: "POST", ...(assignment ? {body:JSON.stringify(assignment)} : {}), timeoutMs: 150_000 });
 }
 
 export function brl(n?: number | null): string {
