@@ -38,7 +38,7 @@ export type CrmTask = {
   calendar_item_id?: string | null;
   deliverable_progress?: { total: number; completed: number };
   /** Operational stage of linked social work, not approval of the entire task. */
-  social_work_stage?: {status: "in_progress" | "internal_review"; source: "matrix" | "calendar" | "social_media"};
+  social_work_stage?: {status: "in_progress" | "internal_review" | "client_review" | "changes"; source: "matrix" | "calendar" | "social_media"};
 };
 export type CrmConversation = {
   id: string; status: string | null; attendance_mode: string | null; unread_count: number | null; last_message_at: string | null;

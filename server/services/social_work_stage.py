@@ -93,26 +93,48 @@ async def stage_for_task(client_id, task):
             owned_ops.setdefault(mid,set()).add(str(op["id"]))
             if _uuid(op.get("calendar_item_id")):
                 post_ids.add(op["calendar_item_id"])
-    # Verify submitted version exists, rather than trusting a half-written flag.
+    # A confirmed version follows both approval stages. Mixed pending work
+    # keeps the task in the highest actionable review stage, not completed.
     review_matrices = {mid: matrices[mid] for mid in active_matrices
-                       if matrices[mid].get("approval_status") == "em_revisao"}
+                       if matrices[mid].get("approval_status") in ("em_revisao", "em_aprovacao_final", "ajuste_solicitado")}
+    matrix_stages = set()
     if review_matrices:
-        events = await _by_ids("studio_matrix_approval_events", client_id, "id,matrix_id,version,snapshot",
-                               "matrix_id", review_matrices, {"action": "eq.enviada"})
-        if any(str(e["matrix_id"]) in review_matrices
-               and e.get("version") == review_matrices[str(e["matrix_id"])].get("approval_version")
-               and owned_ops[str(e["matrix_id"])] & {str(o.get("id")) for o in (e.get("snapshot") or {}).get("opportunities", []) if o.get("status") != "descartada"}
-               for e in events):
-            return {"status": "internal_review", "source": "matrix"}
+        events = await _by_ids("studio_matrix_approval_events", client_id, "id,matrix_id,version,action,snapshot",
+                               "matrix_id", review_matrices, {"action": "in.(enviada,aprovada,ajuste_solicitado,ajuste_final_solicitado)"})
+        for mid, m in review_matrices.items():
+            version = m.get("approval_version")
+            version_events = [e for e in events if str(e["matrix_id"]) == mid and e.get("version") == version]
+            submitted = any(e.get("action") == "enviada"
+                            and owned_ops[mid] & {str(o.get("id")) for o in (e.get("snapshot") or {}).get("opportunities", [])
+                                                  if o.get("status") != "descartada"} for e in version_events)
+            if not submitted:
+                continue
+            actions = {e.get("action") for e in version_events}
+            if m["approval_status"] == "em_revisao":
+                matrix_stages.add("internal_review")
+            elif m["approval_status"] == "em_aprovacao_final" and "aprovada" in actions:
+                matrix_stages.add("client_review")
+            elif m["approval_status"] == "ajuste_solicitado" and actions & {"ajuste_solicitado","ajuste_final_solicitado"}:
+                matrix_stages.add("changes")
     posts = await _by_ids("studio_calendar_items", client_id, "id,status", "id", post_ids, {"deleted_at": "is.null"})
     reviewing = {str(p["id"]) for p in posts if p.get("status") == "em_revisao"}
+    post_stages = set()
+    if any(p.get("status") == "rejeitado" for p in posts):
+        post_stages.add("changes")
     if reviewing:
         requests = await _all("studio_approval_requests", client_id, "id,item_ids", {
             "status": "eq.aberto", "expires_at": f"gte.{datetime.now(timezone.utc).isoformat()}"})
         with_client = {str(i) for r in requests for i in r.get("item_ids") or []}
         if reviewing - with_client:
-            return {"status": "internal_review", "source": "calendar"}
-        # Final approval remains owned by the existing task/client workflow.
+            post_stages.add("internal_review")
+        if reviewing & with_client:
+            post_stages.add("client_review")
+    # No "completed" inferred from one approved matrix or post.
+    for stage in ("changes", "internal_review", "client_review"):
+        if stage in matrix_stages:
+            return {"status": stage, "source": "matrix"}
+        if stage in post_stages:
+            return {"status": stage, "source": "calendar"}
     if active_matrices or posts:
         return {"status": "in_progress", "source": "social_media"}
     return None

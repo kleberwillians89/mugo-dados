@@ -62,8 +62,9 @@ ERRORS = {
     "MATRIX_SAVE_FAILED": (502, "Não foi possível salvar a matriz. Tente de novo."),
     "MATRIX_NOTHING_SELECTED": (409, "Selecione pelo menos uma oportunidade para enviar ao Calendário."),
     "MATRIX_BRIEF_INVALID": (422, "O briefing selecionado não está disponível para este cliente."),
+    "COMMENT_REQUIRED": (422, "Descreva o ajuste necessário."),
     "MATRIX_REVIEW_CHANGED": (409, "A versão da matriz mudou. Atualize a fila antes de decidir."),
-    "MATRIX_NOT_IN_REVIEW": (409, "A matriz não está aguardando aprovação interna."),
+    "MATRIX_NOT_IN_REVIEW": (409, "A matriz não está aguardando decisão nesta etapa."),
     "MATRIX_PERIOD_EXPORTED": (409, "O período não pode ser alterado depois da exportação. Ajuste as datas no Calendário."),
     "MATRIX_PERIOD_HAS_CONTENT": (409, "O período escolhido deixaria pautas existentes fora da matriz."),
     "OPPORTUNITY_NOT_FOUND": (404, "Oportunidade não encontrada."),
@@ -735,6 +736,68 @@ async def decide_matrix_approval(client_id: str, matrix_id: UUID, body: MatrixAp
         return {"matrix": await matrix.decide_approval(cid, str(matrix_id), decision=body.decision,
                                                          comment=body.comment, actor_id=uid,
                                                          actor_name=_matrix_actor(authorization, uid), expected_version=body.version)}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+class MatrixFinalForwardInput(BaseModel):
+    version: int = Field(ge=1)
+
+
+@router.post("/matrix/{matrix_id}/approval/forward-final")
+async def forward_matrix_final(client_id: str, matrix_id: UUID, body: MatrixFinalForwardInput,
+                               authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_role(client_id, authorization, allowed_roles=SOCIAL_MEDIA)
+    await _matrix_approver(cid, authorization)
+    uid = await require_user_id(authorization)
+    try:
+        return {"matrix": await matrix.forward_final(cid, str(matrix_id), actor_id=uid,
+                    actor_name=_matrix_actor(authorization, uid), expected_version=body.version)}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+async def _final_matrix_access(cid: str, authorization: Optional[str], *, edit: bool = False) -> None:
+    if not await is_agency_user(authorization, cid):
+        from services.team_access import member_access
+        access = await member_access(cid, await require_user_id(authorization))
+        code = "final_approval.edit" if edit else "final_approval.view"
+        if not access or access.get("status") != "active" or code not in set(access.get("codes") or []):
+            raise HTTPException(status_code=403, detail="Sem permissão para esta aprovação final.")
+
+
+@router.get("/approvals/matrices")
+async def final_matrices(client_id: str, month: str, authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_read(client_id, authorization)
+    await _final_matrix_access(cid, authorization)
+    try:
+        return {"matrices": await matrix.final_queue(cid, month)}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.get("/approvals/matrices/{matrix_id}")
+async def read_final_matrix(client_id: str, matrix_id: UUID, authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_read(client_id, authorization)
+    await _final_matrix_access(cid, authorization)
+    try:
+        return {"matrix": await matrix.final_preview(cid, str(matrix_id))}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/approvals/matrices/{matrix_id}/decision")
+async def decide_final_matrix(client_id: str, matrix_id: UUID, body: MatrixApprovalDecisionInput,
+                              authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_role(client_id, authorization, allowed_roles=("agency_admin", "client_admin", "viewer"))
+    await _final_matrix_access(cid, authorization, edit=True)
+    if body.version is None:
+        raise HTTPException(status_code=422, detail="Informe a versão em aprovação.")
+    uid = await require_user_id(authorization)
+    try:
+        await matrix.decide_approval(cid, str(matrix_id), decision=body.decision, comment=body.comment,
+            actor_id=uid, actor_name=_matrix_actor(authorization, uid), expected_version=body.version, final=True)
+        return {"ok": True}
     except StudioError as exc:
         raise _http(exc) from None
 

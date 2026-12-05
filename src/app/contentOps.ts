@@ -159,11 +159,11 @@ export type Opportunity = {
 };
 export type MatrixSummary = { id: string; week_start: string; weeks?: number | null; platforms: Platform[]; pillars: { name: string; weight?: number }[];
   focus: string | null; brief_id?: string | null; brief_snapshot?: { id?: string; title?: string; summary?: string; objective?: string; audience?: string; deadline?: string; goal?: string; deliverables?: string[]; avoid?: string[] } | null;
-  target_count?: number; generated_count?: number; missing_count?: number; approval_status?: "rascunho" | "em_revisao" | "aprovada" | "ajuste_solicitado";
+  target_count?: number; generated_count?: number; missing_count?: number; approval_status?: "rascunho" | "em_revisao" | "aprovada" | "ajuste_solicitado" | "em_aprovacao_final" | "aprovada_final";
   approval_version?: number; summary: string | null; status: string; created_at: string };
 /** Quantas semanas a matriz cobre (antes eram sempre 4). */
 export const matrixWeeks = (m: Pick<MatrixSummary, "weeks"> | null | undefined) => Math.min(8, Math.max(1, Number(m?.weeks) || 4));
-export type MatrixApprovalEvent = { id: string; version: number; action: "enviada" | "comentario" | "aprovada" | "ajuste_solicitado";
+export type MatrixApprovalEvent = { id: string; version: number; action: "enviada" | "comentario" | "aprovada" | "ajuste_solicitado" | "enviada_final" | "aprovada_final" | "ajuste_final_solicitado";
   opportunity_id?: string | null; comment?: string | null; actor_name?: string | null; created_at: string; snapshot?: {matrix: Partial<MatrixSummary>; opportunities: Partial<Opportunity>[]} | null };
 export type ContentMatrix = MatrixSummary & { notes?: string[]; approval_events?: MatrixApprovalEvent[]; opportunities: Opportunity[] };
 export type MatrixRequest = { week_start: string; platforms: Platform[]; pillars: string[]; per_week: number; focus: string };
@@ -248,6 +248,21 @@ export function decideMatrixApproval(matrixId: string, decision: "aprovar" | "so
   return http<{ matrix: ContentMatrix }>(mx(`/${encodeURIComponent(matrixId)}/approval/decision`),
     { method: "POST", body: JSON.stringify({ decision, comment: comment || null, ...(version === undefined ? {} : {version}) }) }).then(taskChanged);
 }
+export function forwardMatrixFinal(matrixId:string,version:number) {
+  return http<{matrix:ContentMatrix}>(mx(`/${encodeURIComponent(matrixId)}/approval/forward-final`),{method:"POST",body:JSON.stringify({version})}).then(taskChanged);
+}
+const finalMatrixBase=(path="")=>clientClientPath("/studio/approvals/matrices"+path);
+export type MatrixApprovalSummary = Pick<MatrixSummary,"id"|"week_start"|"weeks"|"approval_status"|"approval_version">;
+export function listFinalMatrices(month:string) {
+  return http<{matrices:MatrixApprovalSummary[]}>(finalMatrixBase("?month="+encodeURIComponent(month)));
+}
+export function getFinalMatrix(id:string) {
+  return http<{matrix:MatrixApprovalSummary & {approval_events:MatrixApprovalEvent[]}}>(finalMatrixBase("/"+encodeURIComponent(id)));
+}
+export function decideFinalMatrix(id:string,decision:"aprovar"|"solicitar_ajuste",comment:string,version:number) {
+  return http<{ok:true}>(finalMatrixBase("/"+encodeURIComponent(id)+"/decision"),{method:"POST",body:JSON.stringify({decision,comment,version})}).then(taskChanged);
+}
+
 
 /* ------------------------------------------------------------------ Redação (editor de texto da marca) */
 

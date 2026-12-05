@@ -166,6 +166,16 @@ class AgencyOnlyTests(unittest.TestCase):
                 self.assertIn("allowed_roles=WEIGHT_EDITORS", route)
                 continue
             first = route.splitlines()[0]
+            if '"/approvals/matrices' in first:
+                # A dedicated final-approval endpoint exposes only the approved
+                # version, with explicit active-member permission check.
+                self.assertIn("_final_matrix_access",route,first)
+                if first.startswith("post"):
+                    self.assertIn("require_client_role",route)
+                    self.assertIn("edit=True",route)
+                else:
+                    self.assertIn("require_client_read",route)
+                continue
             if '"/campaigns' in first or '"/matrix' in first or '"/documents' in first:
                 self.assertIn("allowed_roles=SOCIAL_MEDIA", route, first)
                 social += 1

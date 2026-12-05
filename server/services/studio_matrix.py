@@ -25,7 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional
 import httpx
 
 from .brand_guard import check as brand_check
-from .ig_supabase import sb_delete, sb_insert, sb_insert_many, sb_select, sb_update
+from .ig_supabase import sb_delete, sb_insert, sb_insert_many, sb_select, sb_update, sb_rpc
 from .studio_calendar import (
     CHANNEL_LABELS, CHANNELS, FORMATS, SAO_PAULO, StudioError, _peak_hour_in_block, best_block_for,
     create_item, language_rule, load_profile,
@@ -601,19 +601,37 @@ def _matches_submitted_plan(snapshot: Dict[str, Any], matrix: Dict[str, Any]) ->
     return not before
 
 
+async def _transition_review(client_id: str, matrix: Dict[str, Any], action: str, *,
+                             actor_id: str, actor_name: str, comment: Optional[str] = None) -> Dict[str, Any]:
+    try:
+        result = await sb_rpc("transition_matrix_review", {
+            "p_client_id": client_id, "p_matrix_id": str(matrix["id"]),
+            "p_expected_status": matrix.get("approval_status") or "rascunho",
+            "p_expected_version": int(matrix.get("approval_version") or 0),
+            "p_action": action, "p_actor_id": actor_id, "p_actor_name": actor_name[:120],
+            "p_comment": comment,
+        })
+    except Exception as exc:
+        detail = str(exc)
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
+            try:
+                detail = str(exc.response.json().get("message") or "")
+            except (ValueError, AttributeError):
+                detail = ""
+        for code in ("MATRIX_NOT_FOUND", "MATRIX_REVIEW_CHANGED", "MATRIX_NOT_IN_REVIEW", "MATRIX_NOTHING_SELECTED", "COMMENT_REQUIRED"):
+            if code in detail:
+                raise StudioError(code) from None
+        raise
+    if not isinstance(result, dict) or not result.get("id"):
+        raise StudioError("CREATE_FAILED")
+    return await get_matrix(client_id, str(matrix["id"]))
+
+
 async def submit_approval(client_id: str, matrix_id: str, *, actor_id: str, actor_name: str) -> Dict[str, Any]:
     matrix = await get_matrix(client_id, matrix_id)
     if matrix.get("approval_status") == "em_revisao":
         return matrix
-    version = int(matrix.get("approval_version") or 0) + 1
-    rows = await sb_update(MATRICES, filters={"client_id": f"eq.{client_id}", "id": f"eq.{matrix_id}"},
-                           patch={"approval_status": "em_revisao", "approval_version": version, "updated_at": _now().isoformat()})
-    if not rows:
-        raise StudioError("MATRIX_NOT_FOUND")
-    await sb_insert(APPROVAL_EVENTS, {"client_id": client_id, "matrix_id": matrix_id, "version": version,
-                                      "action": "enviada", "snapshot": _approval_snapshot(matrix),
-                                      "actor_id": actor_id, "actor_name": actor_name[:120] or None})
-    return await get_matrix(client_id, matrix_id)
+    return await _transition_review(client_id, matrix, "submit", actor_id=actor_id, actor_name=actor_name)
 
 
 async def approval_comment(client_id: str, matrix_id: str, *, opportunity_id: Optional[str], comment: str,
@@ -630,30 +648,63 @@ async def approval_comment(client_id: str, matrix_id: str, *, opportunity_id: Op
     return await get_matrix(client_id, matrix_id)
 
 
-async def decide_approval(client_id: str, matrix_id: str, *, decision: str, comment: Optional[str],
-                          actor_id: str, actor_name: str, expected_version: Optional[int] = None) -> Dict[str, Any]:
-    matrix = await get_matrix(client_id, matrix_id)
-    if matrix.get("approval_status") != "em_revisao":
-        raise StudioError("MATRIX_NOT_IN_REVIEW")
-    version = int(matrix.get("approval_version") or 1)
-    if expected_version is not None:
-        if version != expected_version:
-            raise StudioError("MATRIX_REVIEW_CHANGED")
-        sent = next((e for e in reversed(matrix.get("approval_events") or []) if e.get("action") == "enviada" and e.get("version") == version), None)
-        if not sent or not _matches_submitted_plan(sent.get("snapshot"), matrix):
-            raise StudioError("MATRIX_REVIEW_CHANGED")
-    action = "aprovada" if decision == "aprovar" else "ajuste_solicitado"
-    status = "aprovada" if decision == "aprovar" else "ajuste_solicitado"
-    decided = await sb_update(MATRICES, filters={"client_id": f"eq.{client_id}", "id": f"eq.{matrix_id}",
-                              "approval_status": "eq.em_revisao", "approval_version": f"eq.{version}"},
-                    patch={"approval_status": status, "updated_at": _now().isoformat()})
-    if not decided:
+def _submitted(matrix: Dict[str, Any]) -> Dict[str, Any]:
+    version = matrix.get("approval_version")
+    event = next((e for e in reversed(matrix.get("approval_events") or [])
+                  if e.get("action") == "enviada" and e.get("version") == version), None)
+    if not event or not _matches_submitted_plan(event.get("snapshot"), matrix):
         raise StudioError("MATRIX_REVIEW_CHANGED")
-    await sb_insert(APPROVAL_EVENTS, {"client_id": client_id, "matrix_id": matrix_id,
-                                      "version": int(matrix.get("approval_version") or 1), "action": action,
-                                      "comment": _clip(comment, 2000) if comment else None,
-                                      "actor_id": actor_id, "actor_name": actor_name[:120] or None})
-    return await get_matrix(client_id, matrix_id)
+    return event
+
+
+async def decide_approval(client_id: str, matrix_id: str, *, decision: str, comment: Optional[str],
+                          actor_id: str, actor_name: str, expected_version: Optional[int] = None,
+                          final: bool = False) -> Dict[str, Any]:
+    matrix = await get_matrix(client_id, matrix_id)
+    if matrix.get("approval_status") != ("em_aprovacao_final" if final else "em_revisao"):
+        raise StudioError("MATRIX_NOT_IN_REVIEW")
+    if expected_version is not None and matrix.get("approval_version") != expected_version:
+        raise StudioError("MATRIX_REVIEW_CHANGED")
+    _submitted(matrix)
+    if decision not in ("aprovar", "solicitar_ajuste"):
+        raise StudioError("ACTION_INVALID")
+    action = ("final_" if final else "internal_") + ("approve" if decision == "aprovar" else "changes")
+    return await _transition_review(client_id, matrix, action, actor_id=actor_id, actor_name=actor_name, comment=comment)
+
+
+async def forward_final(client_id: str, matrix_id: str, *, actor_id: str, actor_name: str, expected_version: int) -> Dict[str, Any]:
+    matrix = await get_matrix(client_id, matrix_id)
+    if matrix.get("approval_status") != "aprovada" or matrix.get("approval_version") != expected_version:
+        raise StudioError("MATRIX_REVIEW_CHANGED")
+    _submitted(matrix)
+    return await _transition_review(client_id, matrix, "forward_final", actor_id=actor_id, actor_name=actor_name)
+
+
+def _final_summary(matrix: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: matrix.get(k) for k in ("id", "week_start", "weeks", "approval_status", "approval_version")}
+
+
+async def final_queue(client_id: str, month: str) -> List[Dict[str, Any]]:
+    return [_final_summary(m) for m in await list_matrices(client_id, month=month)
+            if m.get("approval_status") == "em_aprovacao_final"]
+
+
+async def final_preview(client_id: str, matrix_id: str) -> Dict[str, Any]:
+    matrix = await get_matrix(client_id, matrix_id)
+    if matrix.get("status") != "ativa" or matrix.get("approval_status") != "em_aprovacao_final":
+        raise StudioError("MATRIX_NOT_FOUND")
+    event = _submitted(matrix)
+    if not any(e.get("action") == "aprovada" and e.get("version") == matrix.get("approval_version")
+               for e in matrix.get("approval_events") or []):
+        raise StudioError("MATRIX_REVIEW_CHANGED")
+    # The final reviewer sees the submitted themes only; never internal brief,
+    # notes, directions, actor IDs, captions, or unsubmitted working data.
+    snapshot = event["snapshot"]
+    safe = {"matrix": {k: snapshot["matrix"].get(k) for k in ("week_start", "weeks")},
+            "opportunities": [{k: o.get(k) for k in ("id", "platform", "pillar", "format", "title", "week", "weekday", "status")}
+                              for o in snapshot["opportunities"] if o.get("status") != "descartada"]}
+    return {**_final_summary(matrix), "approval_events": [{**{k: event.get(k) for k in ("id", "version", "action", "created_at")},
+                                                             "snapshot": safe}]}
 
 
 # ---------------------------------------------------------------- edição
