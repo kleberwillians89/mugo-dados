@@ -17,8 +17,8 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
             calls.append((fn, payload))
             if fn == "enqueue_studio_task_sync":
                 return {"id": "outbox-1", "status": "pending", "attempts": 0}
-            result = "created" if status == "rejeitado" and not existing else "updated"
-            task_id = "task-1" if existing or status == "rejeitado" else None
+            result = "created" if status in ("rejeitado","aprovado") and not existing else "updated"
+            task_id = "task-1" if existing or status in ("rejeitado","aprovado") else None
             return {"id": "outbox-1", "task_id": task_id, "result": result}
         with patch.object(st, "sb_rpc", side_effect=rpc), patch.object(st, "sb_update", AsyncMock()):
             out = await st.sync_calendar_item("ruah", {**POST, "status": status}, **kw)
@@ -33,10 +33,17 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((payload["comment"], payload["actor_name"], payload["by_client"]), ("Trocar a foto", "Gabi", True))
 
     async def test_post_without_adjustment_does_not_create_task(self):
-        for status in ("em_revisao", "aprovado", "rascunho", "publicado"):
+        for status in ("em_revisao", "rascunho", "publicado"):
             out, calls = await self.run_sync(status)
             self.assertIsNone(out)
             self.assertEqual([call[0] for call in calls], ["enqueue_studio_task_sync", "process_calendar_task_sync"])
+
+    async def test_approved_without_adjustment_creates_one_completed_card(self):
+        out, calls = await self.run_sync("aprovado", by_client=True)
+        self.assertEqual(out,"created")
+        self.assertEqual(calls[0][1]["p_payload"]["target"],"completed")
+        self.assertEqual(calls[0][1]["p_payload"]["item_id"],POST["id"])
+        self.assertEqual(calls[1][0],"process_calendar_task_sync")
 
     async def test_linked_task_follows_the_post(self):
         existing = [{"id": "task-1", "status": "changes", "approval_round": 1}]
