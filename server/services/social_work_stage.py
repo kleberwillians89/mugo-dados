@@ -119,8 +119,16 @@ async def stage_for_task(client_id, task):
     posts = await _by_ids("studio_calendar_items", client_id, "id,status", "id", post_ids, {"deleted_at": "is.null"})
     reviewing = {str(p["id"]) for p in posts if p.get("status") == "em_revisao"}
     post_stages = set()
-    if any(p.get("status") == "rejeitado" for p in posts):
-        post_stages.add("changes")
+    rejected = {str(p["id"]) for p in posts if p.get("status") == "rejeitado"}
+    if rejected:
+        # A dedicated calendar adjustment already represents this piece in
+        # the Kanban. Do not also move its monthly briefing task to Ajustes.
+        adjustment_tasks = await _by_ids("studio_tasks", client_id, "id,calendar_item_id,status",
+                                         "calendar_item_id", rejected,
+                                         {"status":"eq.changes"})
+        represented = {str(t["calendar_item_id"]) for t in adjustment_tasks}
+        if rejected - represented:
+            post_stages.add("changes")
     if reviewing:
         requests = await _all("studio_approval_requests", client_id, "id,item_ids", {
             "status": "eq.aberto", "expires_at": f"gte.{datetime.now(timezone.utc).isoformat()}"})
@@ -129,10 +137,12 @@ async def stage_for_task(client_id, task):
             post_stages.add("internal_review")
         if reviewing & with_client:
             post_stages.add("client_review")
-    # No "completed" inferred from one approved matrix or post.
+    # While planning is under decision, its own stage takes precedence.
+    # After final approval, follow the actual remaining calendar work.
     for stage in ("changes", "internal_review", "client_review"):
         if stage in matrix_stages:
             return {"status": stage, "source": "matrix"}
+    for stage in ("changes", "internal_review", "client_review"):
         if stage in post_stages:
             return {"status": stage, "source": "calendar"}
     if active_matrices or posts:

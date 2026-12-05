@@ -14,7 +14,8 @@ vi.mock("../app/studio", async (o) => {
   const month = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-01`;
   const item = { id: "i1", client_id: "c1", month, scheduled_at: next.toISOString(), format: "reels", title: "Bastidores", caption: "", status: "rascunho", origin: "manual" };
   return { ...real,
-    getCalendar: () => Promise.resolve({ items: s.batchItems || [item] }), getBrandProfile: () => Promise.resolve({ profile: null }),
+    getCalendar: () => Promise.resolve({ items: s.batchItems || [item] }),
+    getPipeline: () => Promise.resolve({ items: (s.batchItems || [item]).map(i=>({...i,stage: "stage" in i ? i.stage : i.status==="em_revisao"?"revisao_interna":i.status==="rejeitado"?"ajuste":i.status})) }), getBrandProfile: () => Promise.resolve({ profile: null }),
     getProfileSuggestion: () => Promise.resolve({ suggestion: null }),
     listContacts: () => Promise.resolve({ contacts: s.contacts, whatsapp_channel: "mugozap" }),
     createContact: s.createContact, sendForApproval: s.sendForApproval, updateCalendarItem: s.updateItem };
@@ -84,7 +85,26 @@ test("envia rascunhos do mês inclusive sem arte à revisão interna, sem enviar
     expect(s.updateItem).toHaveBeenCalledWith("ready",{status:"em_revisao",expected_review_revision:row.updated_at});
     expect(s.sendForApproval).not.toHaveBeenCalled();
     expect(s.createContact).not.toHaveBeenCalled();
-    expect(node.textContent).toContain("3 peça(s) enviada(s)");
+    expect(node.textContent).toContain("4 em Aprovação Interna (3 encaminhadas agora, 1 já em revisão)");
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("calendário completo"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("(6 peças)"));
     expect(node.textContent).toContain("1 não confirmada(s)");
+  }finally{confirm.mockRestore();}
+});
+
+test("calendário completo inclui 14 peças já em revisão e reenvia só o ajuste pendente",async()=>{
+  const now=new Date(), month=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-01";
+  const row={client_id:"c1",month,scheduled_at:new Date(now.getFullYear(),now.getMonth(),15,12).toISOString(),format:"imagem",title:"Tema",updated_at:"2026-12-05T12:00:00Z"};
+  s.batchItems=[...Array.from({length:14},(_,n)=>({...row,id:"r"+n,status:"em_revisao"})),{...row,id:"adjustment",status:"rejeitado"}];
+  s.updateItem.mockResolvedValue({item:{...row,id:"adjustment",status:"em_revisao"}});
+  const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+  try{
+    await act(async()=>root.render(<Calendar canManage isAgency embedded compact/>));
+    await act(async()=>btn("Enviar para Aprovação Interna").click());
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("(15 peças)"));
+    expect(s.updateItem).toHaveBeenCalledTimes(1);
+    expect(s.updateItem).toHaveBeenCalledWith("adjustment",{status:"em_revisao",expected_review_revision:row.updated_at});
+    expect(node.textContent).toContain("15 em Aprovação Interna (1 encaminhadas agora, 14 já em revisão)");
+    expect(s.sendForApproval).not.toHaveBeenCalled();
   }finally{confirm.mockRestore();}
 });
