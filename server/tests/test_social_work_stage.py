@@ -82,6 +82,34 @@ class StageTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(s,"_all",side_effect=read),patch.object(s,"_by_ids",side_effect=by_ids):
             self.assertEqual((await s.stage_for_task("a",TASK))["status"],"client_review")
 
+    async def test_monthly_task_does_not_duplicate_individual_adjustment_and_tracks_matrix_final(self):
+        matrix={"id":M,"brief_id":B,"approval_status":"em_aprovacao_final","approval_version":3}
+        ops=[{"id":O,"matrix_id":M,"status":"exportada","calendar_item_id":P},
+             {"id":OTHER,"matrix_id":M,"status":"exportada","calendar_item_id":T}]
+        posts=[{"id":P,"status":"rejeitado"},{"id":T,"status":"em_revisao"}]
+        async def read(table,tenant,cols,filters):
+            self.assertEqual(tenant,"a")
+            if table=="studio_briefs": return [{"id":B,"tasks":[{"role":"social_media","task_id":T}]}]
+            return []
+        async def by_ids(table,tenant,cols,field,ids,extra=None):
+            self.assertEqual(tenant,"a")
+            if table=="studio_content_matrices" and field=="brief_id":return [matrix]
+            if table=="studio_matrix_opportunities":return ops
+            if table=="studio_matrix_approval_events":
+                return [{"matrix_id":M,"version":3,"action":"enviada","snapshot":{"opportunities":ops}},{"matrix_id":M,"version":3,"action":"aprovada"}]
+            if table=="studio_calendar_items":return posts
+            if table=="studio_tasks":
+                self.assertEqual(set(ids),{P})
+                return [{"id":OTHER,"calendar_item_id":P,"status":"changes"}]
+            return []
+        with patch.object(s,"_all",side_effect=read),patch.object(s,"_by_ids",side_effect=by_ids):
+            self.assertEqual(await s.stage_for_task("a",TASK),{"status":"client_review","source":"matrix"})
+            matrix["approval_status"]="aprovada_final"
+            self.assertEqual(await s.stage_for_task("a",TASK),{"status":"internal_review","source":"calendar"})
+            posts[1]["status"]="rascunho"
+            self.assertEqual(await s.stage_for_task("a",TASK),{"status":"in_progress","source":"social_media"})
+        self.assertEqual(TASK["status"],"pending")
+
     async def test_task_level_decision_cannot_bypass_actual_review(self):
         with patch.object(tasks,"_owned",AsyncMock(return_value=TASK)),patch.object(s,"stage_for_task",AsyncMock(return_value={"status":"internal_review","source":"matrix"})),patch.object(tasks,"sb_rpc",AsyncMock()) as rpc:
             with self.assertRaises(tasks.StudioError) as err:
