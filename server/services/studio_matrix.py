@@ -601,14 +601,24 @@ async def approval_comment(client_id: str, matrix_id: str, *, opportunity_id: Op
 
 
 async def decide_approval(client_id: str, matrix_id: str, *, decision: str, comment: Optional[str],
-                          actor_id: str, actor_name: str) -> Dict[str, Any]:
+                          actor_id: str, actor_name: str, expected_version: Optional[int] = None) -> Dict[str, Any]:
     matrix = await get_matrix(client_id, matrix_id)
     if matrix.get("approval_status") != "em_revisao":
         raise StudioError("MATRIX_NOT_IN_REVIEW")
+    version = int(matrix.get("approval_version") or 1)
+    if expected_version is not None:
+        if version != expected_version:
+            raise StudioError("MATRIX_REVIEW_CHANGED")
+        sent = next((e for e in reversed(matrix.get("approval_events") or []) if e.get("action") == "enviada" and e.get("version") == version), None)
+        if not sent or sent.get("snapshot") != _approval_snapshot(matrix):
+            raise StudioError("MATRIX_REVIEW_CHANGED")
     action = "aprovada" if decision == "aprovar" else "ajuste_solicitado"
     status = "aprovada" if decision == "aprovar" else "ajuste_solicitado"
-    await sb_update(MATRICES, filters={"client_id": f"eq.{client_id}", "id": f"eq.{matrix_id}"},
+    decided = await sb_update(MATRICES, filters={"client_id": f"eq.{client_id}", "id": f"eq.{matrix_id}",
+                              "approval_status": "eq.em_revisao", "approval_version": f"eq.{version}"},
                     patch={"approval_status": status, "updated_at": _now().isoformat()})
+    if not decided:
+        raise StudioError("MATRIX_REVIEW_CHANGED")
     await sb_insert(APPROVAL_EVENTS, {"client_id": client_id, "matrix_id": matrix_id,
                                       "version": int(matrix.get("approval_version") or 1), "action": action,
                                       "comment": _clip(comment, 2000) if comment else None,

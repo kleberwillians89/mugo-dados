@@ -137,7 +137,7 @@ const opp = (id: string, extra: Record<string, unknown> = {}) => ({ id, matrix_i
 const matrix = (ops: ReturnType<typeof opp>[]) => ({ id: "m1", week_start: "2026-11-16", platforms: ["instagram", "tiktok"], pillars: [{ name: "Produto" }, { name: "Bastidores" }],
   focus: null, summary: "Mês do lançamento.", status: "ativa", created_at: "x", notes: [], opportunities: ops });
 const byText = (text: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text)!;
-const sendSelected = () => [...host.querySelectorAll<HTMLButtonElement>(".matrixBar button")].find((b) => b.textContent?.startsWith("Enviar selecionadas"))!;
+
 
 describe("Social Media: Matriz de conteúdo", () => {
   it("cria matriz em branco sem IA e escreve diretamente em célula vazia", async () => {
@@ -233,24 +233,25 @@ describe("Social Media: Matriz de conteúdo", () => {
     expect(host.querySelectorAll(".matrixCard").length).toBe(4);
   });
 
-  it("envia a matriz inteira e permite decisão somente ao aprovador", async () => {
-    const draft = { ...matrix([opp("a")]), approval_status: "rascunho", approval_version: 0, approval_events: [] };
-    const review = { ...draft, approval_status: "em_revisao", approval_version: 1,
-      approval_events: [{ id: "e1", version: 1, action: "enviada", actor_name: "Ana", created_at: "x" }] };
-    const approved = { ...review, approval_status: "aprovada",
-      approval_events: [...review.approval_events, { id: "e2", version: 1, action: "aprovada", actor_name: "Bia", created_at: "y" }] };
-    api.listMatrices.mockResolvedValue({ matrices: [draft] }); api.getMatrix.mockResolvedValue({ matrix: draft });
-    api.submitMatrixApproval.mockResolvedValue({ matrix: review }); api.decideMatrixApproval.mockResolvedValue({ matrix: approved });
-    await show(<Campaigns canApproveMatrix />);
-    await act(async () => { byText("Enviar para Aprovação Interna").click(); }); await act(async () => {});
+  it("envia a matriz inteira pelo único botão abaixo da grade", async () => {
+    const draft={...matrix([opp("a")]),approval_status:"rascunho",approval_version:0};
+    const review={...draft,approval_status:"em_revisao",approval_version:1};
+    api.listMatrices.mockResolvedValue({matrices:[draft]});api.getMatrix.mockResolvedValue({matrix:draft});
+    api.submitMatrixApproval.mockResolvedValue({matrix:review});
+    await show(<Campaigns/>);
+    const button=byText("Enviar para Aprovação Interna");
+    expect(button.closest(".matrixWorkflowActions")).not.toBeNull();
+    expect(host.querySelector(".tacticalMatrix")!.compareDocumentPosition(button)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(byText("Abrir Calendário")).toBeUndefined();
+    expect(byText("Arquivar matriz")).toBeUndefined();
+    await act(async()=>button.click());
     expect(api.submitMatrixApproval).toHaveBeenCalledWith("m1");
-    expect(host.textContent).toContain("Em revisão");
-    await act(async () => { byText("Aprovar matriz").click(); }); await act(async () => {});
-    expect(api.decideMatrixApproval).toHaveBeenCalledWith("m1", "aprovar", undefined);
-    expect(host.textContent).toContain("Aprovada");
+    expect(host.textContent).toContain("Em aprovação interna");
+    expect(byText("Aprovar matriz")).toBeUndefined();
+    expect(api.decideMatrixApproval).not.toHaveBeenCalled();
   });
 
-  it("seleciona, descarta e envia ao Calendário sem reenviar o que já foi", async () => {
+  it("descarta e envia pauta individual ao Calendário sem reexportar", async () => {
     api.listMatrices.mockResolvedValue({ matrices: [matrix([])] });
     api.getMatrix.mockResolvedValue({ matrix: matrix([opp("a"), opp("b"), opp("c", { status: "exportada", calendar_item_id: "i1" })]) });
     api.updateOpportunity.mockImplementation(async (_m: string, id: string, patch: { status: string }) => ({ opportunity: opp(id, { status: patch.status }) }));
@@ -259,18 +260,14 @@ describe("Social Media: Matriz de conteúdo", () => {
     await show(<Campaigns />);
     const card = (id: string) => [...host.querySelectorAll(".matrixCard")].find((c) => c.getAttribute("aria-label") === `Pauta ${id}`)!;
     expect(card("c").textContent).toContain("No Calendário");
-    expect(card("c").querySelector('input[type="checkbox"]')).toBeNull(); // exportada não volta a ser selecionada
-    expect(sendSelected().disabled).toBe(true);
-    await act(async () => { card("a").querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); }); await act(async () => {});
-    expect(api.updateOpportunity).toHaveBeenCalledWith("m1", "a", { status: "selecionada" });
+    expect(card("a").querySelector('input[type="checkbox"]')).toBeNull();
+    expect(host.querySelector(".matrixBar")).toBeNull();
     const discard = [...card("b").querySelectorAll("button")].find((b) => b.textContent === "Descartar")!;
-    await act(async () => { discard.click(); }); await act(async () => {});
-    expect(card("b")).toBeUndefined(); // descartada some da grade
-    await act(async () => { sendSelected().click(); }); await act(async () => {});
+    await act(async () => { discard.click(); });
+    expect(card("b")).toBeUndefined();
+    await act(async () => { card("a").querySelector<HTMLButtonElement>('button[title="Enviar ao Calendário"]')!.click(); });
     expect(api.matrixToCalendar).toHaveBeenCalledWith("m1", ["a"]);
     expect(host.textContent).toContain("1 conteúdo(s) no Calendário como rascunho");
-    await act(async () => { byText("Abrir o Calendário").click(); }); await act(async () => {});
-    expect(scrollTargets).toContain("social-calendario");
   });
 
   it("acrescenta, edita e exclui oportunidade sem tocar nas exportadas", async () => {
@@ -312,7 +309,7 @@ describe("Social Media: Matriz de conteúdo", () => {
     api.getMatrix.mockResolvedValue({ matrix: matrix([opp("a")]) });
     await show(<Campaigns canManage={false} />);
     expect(byText("Gerar com IA")).toBeUndefined();
-    expect(sendSelected()).toBeUndefined();
+    expect(host.querySelector(".matrixBar")).toBeNull();
     expect(host.querySelector('.matrixCard input[type="checkbox"]')).toBeNull();
   });
 
@@ -476,21 +473,20 @@ describe("Matriz relê o Perfil da marca salvo em outra aba", () => {
   });
 });
 
-it("consulta matrizes arquivadas pelo mês e preserva o conteúdo após arquivar", async()=>{
+it("navega entre meses e mantém matrizes já arquivadas consultáveis", async()=>{
   const active=matrix([opp("a")]);
   const archived={...active,status:"arquivada"};
   api.listMatrices.mockResolvedValueOnce({matrices:[active]}).mockResolvedValue({matrices:[archived]});
   api.getMatrix.mockResolvedValueOnce({matrix:active}).mockResolvedValue({matrix:archived});
-  api.archiveMatrix.mockResolvedValue({ok:true});
-  const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
-  try {
-    await show(<Campaigns/>);
-    await act(async()=>{byText("Arquivar matriz").click();});
-    expect(host.textContent).toContain("Matriz arquivada. Continua disponível pelo mês.");
-    expect(host.querySelectorAll(".matrixCard")).toHaveLength(1);
-    const month=host.querySelector<HTMLInputElement>('input[aria-label="Mês da matriz"]')!;
-    await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(month,"2026-12");month.dispatchEvent(new Event("input",{bubbles:true}));month.dispatchEvent(new Event("change",{bubbles:true}));});
-    expect(api.listMatrices).toHaveBeenLastCalledWith({month:"2026-12",includeArchived:true});
-    expect(host.querySelectorAll(".matrixCard")).toHaveLength(1);
-  }finally{confirm.mockRestore();}
+  await show(<Campaigns/>);
+  const prev=host.querySelector<HTMLButtonElement>('button[aria-label="Mês anterior da matriz"]')!;
+  const initial=api.listMatrices.mock.calls[0][0].month;
+  const d=new Date(Number(initial.slice(0,4)),Number(initial.slice(5))-2,1);
+  const target=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
+  await act(async()=>prev.click());
+  expect(api.listMatrices).toHaveBeenLastCalledWith({month:target,includeArchived:true});
+  expect(host.textContent).toContain("Matriz arquivada");
+  expect(host.querySelectorAll(".matrixCard")).toHaveLength(1);
+  expect(byText("Arquivar matriz")).toBeUndefined();
+  expect(api.archiveMatrix).not.toHaveBeenCalled();
 });

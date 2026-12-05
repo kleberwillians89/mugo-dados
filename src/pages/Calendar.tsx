@@ -35,7 +35,7 @@ function firstOfThisMonth() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
 }
 
-export default function Calendar({ canManage, isAgency = false, embedded = false, openProfileRequest = 0, refreshRevision = 0, showBrandContext = true }: { canManage: boolean; isAgency?: boolean; embedded?: boolean; openProfileRequest?: number; refreshRevision?: number; showBrandContext?: boolean }) {
+export default function Calendar({ canManage, isAgency = false, embedded = false, compact = false, openProfileRequest = 0, refreshRevision = 0, showBrandContext = true }: { canManage: boolean; isAgency?: boolean; embedded?: boolean; compact?: boolean; openProfileRequest?: number; refreshRevision?: number; showBrandContext?: boolean }) {
   // Equipe Mugô: tudo. Cliente: vê o que está com ele/aprovado/publicado, edita texto e data, aprova ou pede ajuste.
   const team = canManage && isAgency;
   const clientId = getActiveClientId();
@@ -304,13 +304,13 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
   const common = { items: visible, canManage, canCreate: team, onOpen: openItem, onMove: (i: CalendarItem, d: string) => void move(i, d), onCreate: openNew };
 
   const content = <div className={embedded ? "studioEmbeddedPage" : "ds-page studioPage"}>
-    <PageHeader company={clientName} title="Calendário editorial" controls={team ? <div className="studioControls">
+    {!compact ? <PageHeader company={clientName} title="Calendário editorial" controls={team ? <div className="studioControls">
       <button type="button" className="ds-button" onClick={() => void openProfile()} disabled={Boolean(busy)}>Perfil da marca</button>
       <button type="button" className="ds-button" onClick={() => setImportOpen(true)} disabled={Boolean(busy)}>Importar calendário</button>
       <button type="button" className="ds-button" onClick={() => { setError(null); setChat((c) => ({ ...c, open: true })); }} disabled={Boolean(busy)}>Estratégia (IA)</button>
       <button type="button" className="ds-button is-primary" onClick={() => openNew(view === "mes" || view === "fluxo" ? (monthOf(todayKey()) === month ? todayKey() : cursor) : cursor)} disabled={Boolean(busy)}>+ Novo conteúdo</button>
       <button type="button" className="ds-button" onClick={() => openSend()} disabled={Boolean(busy) || !monthItems.some((i) => i.status !== "rejeitado")}>Enviar ao cliente</button>
-    </div> : undefined} />
+    </div> : undefined} /> : null}
     {!embedded ? <IntelDigest consumer="calendario" title="Pautas sugeridas pela inteligência" draftLabel="Mandar ao Calendário (rascunho)" canDraft={team} /> : null}
     {team && showBrandContext ? <BrandContextPanel clientId={clientId} /> : null}
     <div className="calToolbar">
@@ -324,14 +324,14 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
         {(["mes", "semana", "dia"] as const).map((v) => <button key={v} role="tab" aria-selected={view === v} className={view === v ? "is-active" : ""} onClick={() => setView(v)}>{v === "mes" ? "Mês" : v === "semana" ? "Semana" : "Dia"}</button>)}
       </div>
     </div>
-    {view !== "fluxo" ? <div className="studioTabs calStatus" role="tablist" aria-label="Filtrar por status">
+    {!compact && view !== "fluxo" ? <div className="studioTabs calStatus" role="tablist" aria-label="Filtrar por status">
       {(["todos", "rascunho", "em_revisao", "aprovado", "rejeitado", "publicado"] as const).filter((key) => isAgency || key !== "rascunho").map((key) => (
         <button key={key} role="tab" aria-selected={filter === key} className={`${filter === key ? "is-active" : ""} is-${key}`} onClick={() => setFilter(key)}>
           {key === "todos" ? "Todos" : STUDIO_STATUS[key]} <span>{counts[key] || 0}</span>
         </button>
       ))}
     </div> : null}
-    {view !== "fluxo" && pillarCounts.length ? <div className="calPillars" role="group" aria-label="Pilares da Matriz neste mês">
+    {!compact && view !== "fluxo" && pillarCounts.length ? <div className="calPillars" role="group" aria-label="Pilares da Matriz neste mês">
       <span>Pilares da Matriz</span>
       {pillarCounts.map(([name, n]) => <button key={name} type="button" aria-pressed={pillarFilter === name} className={pillarFilter === name ? "is-active" : ""}
         onClick={() => setPillarFilter(pillarFilter === name ? null : name)}>{name} <b>{n}</b></button>)}
@@ -340,14 +340,14 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
     {error && !modal ? <p role="alert" className="studioError">{error}</p> : null}
     {notes.length ? <ul className="studioNotes">{notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
     {loading && !items.length ? <p>Carregando calendário…</p> : null}
-    <ClientHub team={team} canManage={canManage} isAgency={isAgency} month={month}
+    {!compact ? <ClientHub team={team} canManage={canManage} isAgency={isAgency} month={month}
       posts={monthItems.map((i) => ({ id: i.id, title: i.title || "Post sem título", status: i.status }))}
-      onOpenItem={(id) => { const it = items.find((i) => i.id === id); if (it) openItem(it); }} onChanged={() => void load()} />
+      onOpenItem={(id) => { const it = items.find((i) => i.id === id); if (it) openItem(it); }} onChanged={() => void load()} /> : null}
     {!loading && !monthItems.length && !error && view === "mes" ? <div className="studioEmpty is-slim"><p>{team ? "Nenhuma pauta neste mês." : "Nenhum post para você neste mês ainda. Quando a Mugô mandar conteúdo para aprovar, ele aparece aqui."}</p>{team ? <p> crie o conteúdo na <b>Matriz</b> e envie para cá, ou use o <b>+</b> de um dia.</p> : null}</div> : null}
 
     {view === "mes" ? <MonthView month={month} {...common} onPickDay={(d) => { setCursor(d); setView("dia"); }} /> : null}
     {view === "semana" ? <WeekView weekStart={mondayOf(cursor)} {...common} onPickDay={(d) => { setCursor(d); setView("dia"); }} /> : null}
-    <MeetingsStrip month={month} clientId={clientId} />
+    {!compact ? <MeetingsStrip month={month} clientId={clientId} /> : null}
     {view === "dia" ? <DayView day={cursor} {...common} /> : null}
 
 

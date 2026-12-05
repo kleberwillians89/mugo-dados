@@ -229,6 +229,14 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
     try { const out = await taskHistory(task.id); setHistory({ id: task.id, events: out.events }); } catch { setHistory({ id: task.id, events: [] }); }
   }
 
+  function consumeTaskLink(id: string) {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("task") === id) {
+      url.searchParams.delete("task");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }
+
   // Aviso de tarefa clicado no Kanban: abre aqui mesmo, só se a tarefa estiver no que este quadro carregou.
   const tasksRef = useRef(tasks);
   useEffect(() => { tasksRef.current = tasks; }, [tasks]);
@@ -236,7 +244,7 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
     const onOpen = (event: Event) => {
       const id = (event as CustomEvent<{ taskId?: string }>).detail?.taskId;
       const task = id ? tasksRef.current.find((item) => item.id === id) : undefined;
-      if (task) { openedNotificationTask.current = id!; void openTask(task); }
+      if (task) { openedNotificationTask.current = id!; consumeTaskLink(id!); void openTask(task); }
     };
     window.addEventListener(OPEN_TASK_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_TASK_EVENT, onOpen);
@@ -248,6 +256,7 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
     const task = tasks.find((item) => item.id === requested);
     if (!task) return; // never fetch a task outside the viewer's authorized task scope
     openedNotificationTask.current = requested;
+    consumeTaskLink(requested);
     void openTask(task);
   }, [tasks]);
 

@@ -1103,6 +1103,7 @@ function PrivateApp() {
         <ApprovalWorkspace key={`${route}:${activeClientId}`} mode={route === "internal_approval" ? "internal" : "final"} isAgency={teamHere}
           canDeleteCalendarContent={teamHere && canEdit("calendar")}
           canDeleteTaskContent={teamHere || canEdit("tasks")}
+          canReviewMatrix={route==="internal_approval" && can("social_media.view") && can("tasks.approve")}
           onOpenCalendar={canView("calendar") ? () => openRoute("calendar") : undefined} />
       ) : route === "central" ? (
         <Central key={`central:${activeClientId}`} isAgency={teamHere} />
@@ -1111,7 +1112,7 @@ function PrivateApp() {
       ) : route === "calendar" || route === "approval" || route === "campaigns" ? (
         <Campaigns key={`social-media:${activeClientId}`} initialTab={route === "calendar" || route === "approval" ? "calendario" : undefined}
           isAgency={teamHere} canViewSocialPerformance={canView("process_social")} canViewSocial={can("social_media.view")} canManage={canEdit("social_media")}
-          canViewCalendar={can("calendar.view")} canManageCalendar={canEdit("calendar")} canApproveMatrix={can("tasks.approve")} canViewInternalApproval={canView("internal_approval")} canViewFinalApproval={canView("final_approval")} />
+          canViewCalendar={can("calendar.view")} canManageCalendar={canEdit("calendar")} />
       ) : route === "redacao" ? (
         <RedacaoPage key={`redacao:${activeClientId}`} canManage={canEdit("social_media")} />
       ) : route === "media" ? (

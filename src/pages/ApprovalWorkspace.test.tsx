@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ApprovalWorkspace from "./ApprovalWorkspace";
 
+const matrices=vi.hoisted(()=>({listMatrices:vi.fn(),getMatrix:vi.fn(),decideMatrixApproval:vi.fn()}));
+vi.mock("../app/contentOps",async original=>({...await original<typeof import("../app/contentOps")>(),...matrices}));
 const studio = vi.hoisted(() => ({
   getPipeline: vi.fn(), decideCalendarItem: vi.fn(), updateCalendarItem: vi.fn(), sendForApproval: vi.fn(), getItemHistory: vi.fn(),
   deleteApprovalContent: vi.fn(),
@@ -55,6 +57,21 @@ describe("ApprovalWorkspace", () => {
     await act(async () => root.render(<ApprovalWorkspace mode={mode} isAgency={isAgency} canDeleteCalendarContent={canDeleteCalendarContent} canDeleteTaskContent={canDeleteTaskContent} onOpenCalendar={vi.fn()} />));
     await act(async () => { await Promise.resolve(); });
   }
+
+  it("revisa a versão inteira da matriz apenas na aprovação interna autorizada",async()=>{
+    const summary={id:"m1",approval_status:"em_revisao",approval_version:2,week_start:"2026-12-01"};
+    matrices.listMatrices.mockResolvedValueOnce({matrices:[summary]}).mockResolvedValue({matrices:[]});
+    matrices.getMatrix.mockResolvedValue({matrix:{...summary,approval_events:[{id:"e1",version:2,action:"enviada",created_at:"2026-12-05",snapshot:{matrix:{summary:"Direção submetida"},opportunities:[{id:"p1",title:"Pauta da versão",platform:"instagram",pillar:"Marca",format:"imagem"}]}}]}});
+    studio.getPipeline.mockResolvedValue({items:[]});
+    await act(async()=>root.render(<ApprovalWorkspace mode="internal" isAgency canReviewMatrix canDeleteCalendarContent={false} canDeleteTaskContent={false}/>));
+    expect(host.textContent).toContain("Pauta da versão");
+    const approve=[...host.querySelectorAll("button")].find(b=>b.textContent==="Aprovar agora")!;
+    expect(approve.disabled).toBe(false);
+    await act(async()=>approve.click());
+    expect(matrices.decideMatrixApproval).toHaveBeenCalledWith("m1","aprovar","",2);
+    expect(host.textContent).toContain("Matriz aprovada internamente");
+    expect(studio.sendForApproval).not.toHaveBeenCalled();
+  });
 
   it("mostra somente pendências da etapa e não oferece Abrir Editável", async () => {
     await render("internal");
