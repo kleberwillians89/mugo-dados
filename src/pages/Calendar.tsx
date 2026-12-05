@@ -5,7 +5,7 @@ import BrandContextPanel from "../components/studio/BrandContextPanel";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
   STUDIO_STATUS, createCalendarItem, getPublisher, deleteCalendarItem, getBrandProfile,
-  BRAND_PROFILE_SAVED, decideCalendarItem, getCalendar, getPipeline, localParts, saveBrandProfile, sendForApproval, toSaoPauloIso, updateCalendarItem,
+  BRAND_PROFILE_SAVED, decideCalendarItem, getCalendar, localParts, saveBrandProfile, sendForApproval, toSaoPauloIso, updateCalendarItem,
   basedOnText, cleanDirection, confirmSchedule, createContact, listContacts, retryPublish, strategyChat, suggestBrandProfile, getProfileSuggestion, resolveProfileSuggestion, sourcesText,
   type ApprovalCreated, type BasedOn, type ChatTurn, type ClientContact,
   type BrandProfile, type CalendarItem, type PendingProfileSuggestion, type ProfileSuggestionResult, type StudioStatus, type WhatsappChannel,
@@ -16,6 +16,7 @@ import Drawer from "../components/Drawer";
 import BrandProfileFields from "../components/studio/BrandProfileFields";
 import ClientHub from "../components/studio/ClientHub";
 import ImportCalendar from "../components/studio/ImportCalendar";
+import CalendarPlanAction from "../components/studio/CalendarPlanAction";
 import PostModal from "../components/studio/PostModal";
 import MeetingsStrip from "../components/studio/MeetingsStrip";
 import ApprovalDelivery from "../components/studio/ApprovalDelivery";
@@ -27,11 +28,6 @@ import "../styles/studio.css";
 const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 const monthOf = (dayKey: string) => dayKey.slice(0, 7);
 const MONTH_NAMES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-// Internal review can inspect a saved draft even without final art or caption.
-const readyForInternalReview = (item: CalendarItem) =>
-  ["rascunho","rejeitado"].includes(item.status) && Boolean(item.updated_at)
-  && !item.published_at && !["publicando","publicado"].includes(item.publish_status || "")
-  && Boolean(item.title?.trim());
 const dayLabel = (key: string) => fromKey(key).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" });
 
 /** Abre sempre no mês de hoje (no celular, na semana de hoje). */
@@ -60,7 +56,6 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
-  const [internalNotice,setInternalNotice]=useState<string|null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [modal, setModal] = useState<{ item: CalendarItem | null; draft: PostDraft } | null>(null);
   const [profile, setProfile] = useState<BrandProfile | null>(null);
@@ -145,7 +140,6 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
   const replace = (item: CalendarItem) => setItems((all) => all.map((i) => (i.id === item.id ? item : i)));
 
   function step(direction: -1 | 1) {
-    setInternalNotice(null);
     if (view === "mes" || view === "fluxo") { const d = fromKey(`${month}-01`); d.setMonth(d.getMonth() + direction); setCursor(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`); }
     else setCursor(addDays(cursor, view === "semana" ? 7 * direction : direction));
   }
@@ -229,41 +223,6 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
       // Com o WhatsApp da Mugô ligado, o padrão é enviar por ele (contato cadastrado ou digitado na hora).
       setSending((cur) => cur && { ...cur, contact_id: main?.id || "", send_whatsapp: d.whatsapp_channel === "mugozap" });
     }).catch(() => undefined);
-  }
-
-  const ready = monthItems.filter(readyForInternalReview);
-  const underReview = monthItems.filter(i=>i.status==="em_revisao").length;
-
-  async function sendInternalMonth() {
-    if (!team || !compact || busy || loading || modal || !monthItems.length || getActiveClientId()!==clientId) return;
-    setInternalNotice(null);
-    const result = await run("internal-month", async () => {
-      // Read the current entire month from the same pipeline used by the
-      // approval workspace. No selection or visible-week filter applies.
-      const pipeline = await getPipeline(month);
-      if(getActiveClientId()!==clientId)return null;
-      const all = pipeline.items.filter(i=>i.month.startsWith(month));
-      const existing = all.filter(i=>i.stage==="revisao_interna").length;
-      const candidates = all.filter(i=>["rascunho","ajuste"].includes(i.stage)&&readyForInternalReview(i));
-      const protectedCount = all.length - existing - candidates.length;
-      if (!all.length) return {total:0,sent:0,existing:0,protectedCount:0,failed:0};
-      const label=MONTH_NAMES[Number(month.slice(5))-1];
-      if (!window.confirm(`Enviar o calendário completo de ${label} (${all.length} peças) para Aprovação Interna? ${existing} já estão em revisão interna e serão mantidas. ${candidates.length} serão encaminhadas agora.${protectedCount?` ${protectedCount} não serão reenviadas por já estarem em etapa posterior ou indisponíveis.`:""} Nenhuma será enviada diretamente ao cliente.`)) return null;
-      let sent = 0, failed = 0;
-      for (const item of candidates) {
-        if (getActiveClientId()!==clientId) break;
-        try {
-          const result = await updateCalendarItem(item.id,{status:"em_revisao",expected_review_revision:item.updated_at!});
-          if (result.item.status==="em_revisao"){replace(result.item);sent++;}
-          else failed++;
-        } catch { failed++; }
-      }
-      return {total:all.length,sent,existing,protectedCount,failed};
-    }, "Não foi possível enviar o calendário para revisão.");
-    if (result && getActiveClientId()===clientId) {
-      await load();
-      setInternalNotice(`Calendário do mês: ${result.total} peças. ${result.sent+result.existing} em Aprovação Interna (${result.sent} encaminhadas agora, ${result.existing} já em revisão).${result.protectedCount?` ${result.protectedCount} preservadas na etapa atual.`:""}${result.failed ? ` ${result.failed} não confirmada(s); confira o Calendário e tente novamente.` : ""}`);
-    }
   }
 
   async function submitSend(event: FormEvent) {
@@ -391,11 +350,10 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
     {view === "semana" ? <WeekView weekStart={mondayOf(cursor)} {...common} onPickDay={(d) => { setCursor(d); setView("dia"); }} /> : null}
     {!compact ? <MeetingsStrip month={month} clientId={clientId} /> : null}
     {view === "dia" ? <DayView day={cursor} {...common} /> : null}
-    {compact && team ? <div className="calendarReviewActions">
-      <small>Calendário completo · {monthItems.length} peças no mês{underReview ? ` · ${underReview} em revisão/aprovação` : ""}{ready.length ? ` · ${ready.length} a encaminhar` : ""}</small>
-      <button type="button" className="ds-button is-primary" disabled={Boolean(busy)||loading||Boolean(error)||Boolean(modal)||!monthItems.length} onClick={()=>void sendInternalMonth()}>{busy==="internal-month"?"Enviando…":"Enviar para Aprovação Interna"}</button>
-      {internalNotice?<p role="status">{internalNotice}</p>:null}
-    </div> : null}
+    {team ? <CalendarPlanAction start={view==="semana"?mondayOf(cursor):month+"-01"}
+      end={view==="semana"?addDays(mondayOf(cursor),7):addDays(month+"-01",31).slice(0,7)+"-01"}
+      revision={items.map(i=>[i.id,i.title,i.scheduled_at,i.channel,i.format,i.pillar].join("|")).sort().join(";")}
+      disabled={Boolean(busy)||loading||Boolean(modal)}/> : null}
 
 
     {modal ? <PostModal key={modal.item ? `${modal.item.id}:${modal.item.updated_at || ""}:${modal.item.status}` : "new"} item={modal.item} initial={modal.draft} handle={handle} pillars={(profile?.pillars || []).map((p) => p.name)}

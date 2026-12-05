@@ -20,10 +20,13 @@ vi.mock("../app/studio", async (o) => {
     listContacts: () => Promise.resolve({ contacts: s.contacts, whatsapp_channel: "mugozap" }),
     createContact: s.createContact, sendForApproval: s.sendForApproval, updateCalendarItem: s.updateItem };
 });
+const plans=vi.hoisted(()=>({getCalendarPlan:vi.fn(),actCalendarPlan:vi.fn()}));
+vi.mock("../app/calendarPlan",async original=>({...await original<typeof import("../app/calendarPlan")>(),...plans}));
 import Calendar from "./Calendar";
 
 let root: ReturnType<typeof createRoot>, node: HTMLDivElement;
 beforeEach(() => {
+  plans.getCalendarPlan.mockReset();plans.actCalendarPlan.mockReset();plans.getCalendarPlan.mockResolvedValue({review:null,changed:false,count:15});
   s.batchItems=null; s.contacts = []; s.createContact.mockReset(); s.sendForApproval.mockReset(); s.updateItem.mockReset();
   s.createContact.mockResolvedValue({ contact: { id: "new", name: "Kleber", phone: "5511972769605", role: null, receives: ["conteudo"], is_primary: true } });
   s.sendForApproval.mockResolvedValue({ request_id: "r1", link: "https://x/aprovar/t", whatsapp_url: "https://wa.me/x", whatsapp_text: "oi", whatsapp: { status: "enviado", text: "oi" } });
@@ -71,40 +74,34 @@ test("abre pauta pelo link direto e permite salvar plataforma e formato", async 
   expect(s.updateItem).toHaveBeenCalledWith("i1", expect.objectContaining({ channel: "linkedin", format: "carrossel" }));
 });
 
-test("envia rascunhos do mês inclusive sem arte à revisão interna, sem enviar ao cliente", async()=>{
-  const now=new Date();const month=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-01";
-  const row={client_id:"c1",month,scheduled_at:new Date(now.getFullYear(),now.getMonth(),15,12).toISOString(),format:"imagem",title:"Peça",status:"rascunho",art_url:"https://example.test/arte.jpg",caption_draft:"Legenda",updated_at:"2026-12-05T12:00:00Z"};
-  s.batchItems=[{...row,id:"ready"},{...row,id:"incomplete",art_url:""},{...row,id:"approved",status:"aprovado"},{...row,id:"review",status:"em_revisao"},{...row,id:"story",format:"stories",caption_draft:""},{...row,id:"old",month:"2020-01-01"},{...row,id:"changed",status:"rejeitado"}];
-  s.updateItem.mockImplementation(async(id:string)=>{if(id==="changed")throw new Error("conflito");return {item:{...row,id,status:"em_revisao"}}});
-  const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
-  try{
-    await act(async()=>root.render(<Calendar canManage isAgency embedded compact/>));
-    expect(btn("Enviar para Aprovação Interna").disabled).toBe(false);
-    await act(async()=>btn("Enviar para Aprovação Interna").click());
-    expect(s.updateItem.mock.calls.map(c=>c[0])).toEqual(["ready","incomplete","story","changed"]);
-    expect(s.updateItem).toHaveBeenCalledWith("ready",{status:"em_revisao",expected_review_revision:row.updated_at});
-    expect(s.sendForApproval).not.toHaveBeenCalled();
-    expect(s.createContact).not.toHaveBeenCalled();
-    expect(node.textContent).toContain("4 em Aprovação Interna (3 encaminhadas agora, 1 já em revisão)");
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("calendário completo"));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("(6 peças)"));
-    expect(node.textContent).toContain("1 não confirmada(s)");
-  }finally{confirm.mockRestore();}
+test("encaminha o calendário como uma única versão, sem mudar nenhuma peça",async()=>{
+  plans.actCalendarPlan.mockResolvedValue({review:{id:"p1",version:1,status:"internal_review",history:[]},count:15,changed:false});
+  await act(async()=>root.render(<Calendar canManage isAgency embedded compact/>));
+  await act(async()=>btn("Enviar para Aprovação Interna").click());
+  expect(plans.actCalendarPlan).toHaveBeenCalledTimes(1);
+  expect(plans.actCalendarPlan).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-01$/),expect.stringMatching(/^\d{4}-\d{2}-01$/),0,"submit");
+  expect(s.updateItem).not.toHaveBeenCalled();
+  expect(s.sendForApproval).not.toHaveBeenCalled();
+  expect(node.textContent).toContain("As peças não foram alteradas.");
 });
 
-test("calendário completo inclui 14 peças já em revisão e reenvia só o ajuste pendente",async()=>{
-  const now=new Date(), month=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-01";
-  const row={client_id:"c1",month,scheduled_at:new Date(now.getFullYear(),now.getMonth(),15,12).toISOString(),format:"imagem",title:"Tema",updated_at:"2026-12-05T12:00:00Z"};
-  s.batchItems=[...Array.from({length:14},(_,n)=>({...row,id:"r"+n,status:"em_revisao"})),{...row,id:"adjustment",status:"rejeitado"}];
-  s.updateItem.mockResolvedValue({item:{...row,id:"adjustment",status:"em_revisao"}});
-  const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
-  try{
-    await act(async()=>root.render(<Calendar canManage isAgency embedded compact/>));
-    await act(async()=>btn("Enviar para Aprovação Interna").click());
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("(15 peças)"));
-    expect(s.updateItem).toHaveBeenCalledTimes(1);
-    expect(s.updateItem).toHaveBeenCalledWith("adjustment",{status:"em_revisao",expected_review_revision:row.updated_at});
-    expect(node.textContent).toContain("15 em Aprovação Interna (1 encaminhadas agora, 14 já em revisão)");
-    expect(s.sendForApproval).not.toHaveBeenCalled();
-  }finally{confirm.mockRestore();}
+test("após aprovação interna, encaminha explicitamente a mesma versão à etapa final",async()=>{
+  plans.getCalendarPlan.mockResolvedValue({review:{id:"p1",version:2,status:"internal_approved",history:[]},count:15,changed:false});
+  plans.actCalendarPlan.mockResolvedValue({review:{id:"p1",version:2,status:"final_review",history:[]},count:15,changed:false});
+  await act(async()=>root.render(<Calendar canManage isAgency embedded compact/>));
+  await act(async()=>btn("Enviar para Aprovação Final").click());
+  expect(plans.actCalendarPlan).toHaveBeenCalledWith(expect.any(String),expect.any(String),2,"forward");
+  expect(s.updateItem).not.toHaveBeenCalled();expect(s.sendForApproval).not.toHaveBeenCalled();
+});
+
+test("semana é submetida de segunda a domingo e alteração exige nova aprovação interna",async()=>{
+  plans.getCalendarPlan.mockResolvedValue({review:{id:"p1",version:2,status:"internal_approved",history:[]},count:15,changed:true});
+  plans.actCalendarPlan.mockResolvedValue({review:{id:"p1",version:3,status:"internal_review",history:[]},count:15,changed:false});
+  await act(async()=>root.render(<Calendar canManage isAgency embedded compact/>));
+  await act(async()=>btn("Semana").click());
+  await act(async()=>btn("Enviar para Aprovação Interna").click());
+  const [start,end,version,action]=plans.actCalendarPlan.mock.calls[0];
+  expect(new Date(start+"T12:00:00").getDay()).toBe(1);
+  expect((Date.parse(end)-Date.parse(start))/86400000).toBe(7);
+  expect([version,action]).toEqual([2,"submit"]);
 });

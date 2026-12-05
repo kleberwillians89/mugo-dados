@@ -110,6 +110,26 @@ class StageTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await s.stage_for_task("a",TASK),{"status":"in_progress","source":"social_media"})
         self.assertEqual(TASK["status"],"pending")
 
+    async def test_calendar_plan_tracks_monthly_task_without_changing_posts(self):
+        matrix={"id":M,"brief_id":B,"approval_status":"aprovada_final","approval_version":3}
+        plan={"id":OTHER,"status":"internal_review","snapshot":[{"id":P}]}
+        async def read(table,tenant,cols,filters):
+            self.assertEqual(tenant,"a")
+            if table=="studio_briefs":return [{"id":B,"tasks":[{"role":"social_media","task_id":T}]}]
+            if table=="studio_calendar_plan_reviews":return [plan] if plan["status"]!="approved" else []
+            return []
+        async def by_ids(table,tenant,cols,field,ids,extra=None):
+            if table=="studio_content_matrices" and field=="brief_id":return [matrix]
+            if table=="studio_matrix_opportunities":return [{"id":O,"matrix_id":M,"status":"exportada","calendar_item_id":P}]
+            if table=="studio_calendar_items":return [{"id":P,"status":"rascunho"}]
+            return []
+        with patch.object(s,"_all",side_effect=read),patch.object(s,"_by_ids",side_effect=by_ids):
+            for state,stage in (("internal_review","internal_review"),("internal_approved","in_progress"),("final_review","client_review"),("changes","changes")):
+                plan["status"]=state
+                self.assertEqual(await s.stage_for_task("a",TASK),{"status":stage,"source":"calendar_plan"})
+            plan["status"]="approved"
+            self.assertEqual(await s.stage_for_task("a",TASK),{"status":"in_progress","source":"social_media"})
+
     async def test_task_level_decision_cannot_bypass_actual_review(self):
         with patch.object(tasks,"_owned",AsyncMock(return_value=TASK)),patch.object(s,"stage_for_task",AsyncMock(return_value={"status":"internal_review","source":"matrix"})),patch.object(tasks,"sb_rpc",AsyncMock()) as rpc:
             with self.assertRaises(tasks.StudioError) as err:

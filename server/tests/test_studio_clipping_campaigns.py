@@ -166,7 +166,14 @@ class AgencyOnlyTests(unittest.TestCase):
                 self.assertIn("allowed_roles=WEIGHT_EDITORS", route)
                 continue
             first = route.splitlines()[0]
-            if '"/approvals/matrices' in first:
+            if '"/calendar/plan-reviews' in first:
+                if first.startswith("post"):
+                    self.assertIn("require_client_role",route)
+                    self.assertIn("_matrix_approver",route)
+                else:
+                    self.assertIn("require_client_read",route)
+                continue
+            if '"/approvals/matrices' in first or '"/approvals/calendar-plans' in first:
                 # A dedicated final-approval endpoint exposes only the approved
                 # version, with explicit active-member permission check.
                 self.assertIn("_final_matrix_access",route,first)

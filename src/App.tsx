@@ -1105,6 +1105,7 @@ function PrivateApp() {
           canDeleteTaskContent={teamHere || canEdit("tasks")}
           canReviewMatrix={route==="internal_approval" ? can("social_media.view") && can("tasks.approve") : can("final_approval.view")}
           canDecideFinalMatrix={can("final_approval.edit")}
+          canReviewCalendarPlan={route==="internal_approval"?can("calendar.view")&&can("tasks.approve"):can("final_approval.view")}
           onOpenCalendar={canView("calendar") ? () => openRoute("calendar") : undefined} />
       ) : route === "central" ? (
         <Central key={`central:${activeClientId}`} isAgency={teamHere} />
