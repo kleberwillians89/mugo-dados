@@ -402,6 +402,14 @@ class MatrixApprovalTests(unittest.IsolatedAsyncioTestCase):
                 await mx.decide_approval("tenant-a", "m1", decision="aprovar", comment=None, actor_id="u", actor_name="A", expected_version=2)
             write.assert_not_awaited()
 
+    def test_exported_status_does_not_change_submitted_editorial_plan(self):
+        snapshot=mx._approval_snapshot(self.MATRIX)
+        exported={**self.MATRIX,"opportunities":[{**self.MATRIX["opportunities"][0],"status":"exportada","calendar_item_id":"i1"}]}
+        self.assertTrue(mx._matches_submitted_plan(snapshot,exported))
+        self.assertFalse(mx._matches_submitted_plan(snapshot,{**exported,"opportunities":[{**exported["opportunities"][0],"title":"Alteração"}]}))
+        self.assertFalse(mx._matches_submitted_plan(snapshot,{**exported,"opportunities":[{**exported["opportunities"][0],"calendar_item_id":None}]}))
+
+
 
 class MatrixApprovalPermissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_internal_approver_is_allowed(self):
@@ -476,12 +484,20 @@ class EditTests(unittest.IsolatedAsyncioTestCase):
     async def test_edit_marks_edited_and_switching_platform_fixes_format(self):
         update = AsyncMock(return_value=[{"id": "o1"}])
         with patch.object(mx, "_opportunity", AsyncMock(return_value=self.CURRENT)), patch.object(mx, "sb_update", update), \
-             patch.object(mx, "_mark_changed", AsyncMock()):
+             patch.object(mx, "_mark_changed", AsyncMock()), patch.object(mx,"get_matrix",AsyncMock(return_value={"status":"ativa","platforms":["instagram","tiktok"],"weeks":4})):
             await mx.update_opportunity("ruah", "o1", {"platform": "tiktok", "title": "Novo", "status": "selecionada"})
         filters, patch_ = update.await_args.kwargs["filters"], update.await_args.kwargs["patch"]
         self.assertEqual(filters["client_id"], "eq.ruah")
         self.assertEqual(filters["status"], "neq.exportada")
         self.assertEqual((patch_["format"], patch_["status"], patch_["edited"]), ("video", "selecionada", True))
+
+    async def test_move_rejects_destination_outside_matrix_period_or_platforms(self):
+        parent={"status":"ativa","platforms":["instagram"],"pillars":[{"name":"Marca"}],"weeks":2}
+        with patch.object(mx,"_opportunity",AsyncMock(return_value=self.CURRENT)), patch.object(mx,"get_matrix",AsyncMock(return_value=parent)), patch.object(mx,"sb_update",AsyncMock()) as write:
+            for change in ({"platform":"tiktok"},{"week":3},{"pillar":"Outro"}):
+                with self.assertRaises(StudioError):
+                    await mx.update_opportunity("ruah","o1",change)
+            write.assert_not_awaited()
 
     async def test_exported_cannot_be_edited_beyond_the_text(self):
         with patch.object(mx, "_opportunity", AsyncMock(return_value={**self.CURRENT, "status": "exportada"})):
@@ -509,7 +525,7 @@ class EditTests(unittest.IsolatedAsyncioTestCase):
                 await mx.create_content("ruah", "o1")
 
     async def test_wrong_format_for_platform_is_refused(self):
-        with patch.object(mx, "_opportunity", AsyncMock(return_value=self.CURRENT)):
+        with patch.object(mx, "_opportunity", AsyncMock(return_value=self.CURRENT)), patch.object(mx,"get_matrix",AsyncMock(return_value={"status":"ativa","platforms":["instagram","tiktok"],"weeks":4})):
             with self.assertRaises(StudioError) as ctx:
                 await mx.update_opportunity("ruah", "o1", {"platform": "tiktok", "format": "carrossel"})
         self.assertEqual(ctx.exception.code, "FORMAT_INVALID")
