@@ -61,17 +61,30 @@ describe("ApprovalWorkspace", () => {
     await act(async () => { await Promise.resolve(); });
   }
 
-  it("aprova uma versão do calendário sem encaminhar nem alterar peças",async()=>{
+  it("aprova e encaminha a mesma versão do calendário sem alterar peças",async()=>{
     const plan={id:"p1",period_start:"2026-12-01",period_end:"2027-01-01",version:2,status:"internal_review",history:[],snapshot:[{id:"i1",day:"2026-12-07",time:"19:00",channel:"instagram",format:"imagem",title:"Tema da versão"}]};
     plans.listCalendarPlans.mockResolvedValueOnce({reviews:[plan]}).mockResolvedValue({reviews:[]});
-    plans.actCalendarPlan.mockResolvedValue({review:{...plan,status:"internal_approved"}});
+    plans.actCalendarPlan.mockResolvedValueOnce({review:{...plan,status:"internal_approved"}}).mockResolvedValueOnce({review:{...plan,status:"final_review"}});
     await act(async()=>root.render(<ApprovalWorkspace mode="internal" isAgency canReviewCalendarPlan canDeleteCalendarContent={false} canDeleteTaskContent={false}/>));
     expect(host.querySelector(".calendarPlanGrid")?.textContent).toContain("Tema da versão");
-    await act(async()=>[...host.querySelectorAll("button")].find(b=>b.textContent==="Aprovar Calendário")!.click());
+    await act(async()=>[...host.querySelectorAll("button")].find(b=>b.textContent==="Aprovar e encaminhar")!.click());
     expect(plans.actCalendarPlan).toHaveBeenCalledWith("2026-12-01","2027-01-01",2,"internal_approve","");
     expect(studio.updateCalendarItem).not.toHaveBeenCalled();
     expect(studio.sendForApproval).not.toHaveBeenCalled();
-    expect(host.textContent).toContain("pode encaminhar esta versão");
+    expect(plans.actCalendarPlan).toHaveBeenNthCalledWith(2,"2026-12-01","2027-01-01",2,"forward");
+    expect(host.textContent).toContain("encaminhado à Aprovação Final");
+  });
+
+  it("recupera versão já aprovada internamente e encaminha na própria fila",async()=>{
+    const plan={id:"p1",period_start:"2026-12-01",period_end:"2027-01-01",version:1,status:"internal_approved",history:[],snapshot:[]};
+    plans.listCalendarPlans.mockResolvedValueOnce({reviews:[plan]}).mockResolvedValue({reviews:[]});
+    plans.actCalendarPlan.mockResolvedValue({review:{...plan,status:"final_review"}});
+    await act(async()=>root.render(<ApprovalWorkspace mode="internal" isAgency canReviewCalendarPlan canDeleteCalendarContent={false} canDeleteTaskContent={false}/>));
+    expect(host.textContent).toContain("Aguardando encaminhamento");
+    await act(async()=>[...host.querySelectorAll("button")].find(b=>b.textContent==="Enviar para Aprovação Final")!.click());
+    expect(plans.actCalendarPlan).toHaveBeenCalledTimes(1);
+    expect(plans.actCalendarPlan).toHaveBeenCalledWith("2026-12-01","2027-01-01",1,"forward");
+    expect(studio.sendForApproval).not.toHaveBeenCalled();
   });
 
   it("cliente vê apenas a versão encaminhada e decide o planejamento final",async()=>{

@@ -39,7 +39,7 @@ export default function ClientTasks({ isAgency, clientId, standalone = false }: 
     return () => { alive = false; };
   }, [clientId, loadTasks]);
 
-  /** Tarefa na "Aprovação do cliente": o cliente aprova ou pede ajuste (a equipe Mugô é avisada). */
+  /** Tarefa na "Aprovação Final": o cliente aprova ou pede ajuste (a equipe Mugô é avisada). */
   async function decideTask(task: ClientTask, action: "client_approve" | "client_changes") {
     if (action === "client_changes" && !askNote.trim()) { setTaskError("Escreva o que precisa mudar."); return; }
     setBusy(true); setTaskError(null); setNotice(null);

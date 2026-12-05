@@ -12,7 +12,7 @@ export const CRM_UNAVAILABLE_TEXT: Record<CrmUnavailable["reason"], string> = {
 };
 
 export const TASK_STATUS = {
-  pending: "Pendente", in_progress: "Em produção", internal_review: "Aprovação interna", client_review: "Aprovação do cliente",
+  pending: "Pendente", in_progress: "Em produção", internal_review: "Aprovação interna", client_review: "Aprovação Final",
   changes: "Ajustes", completed: "Aprovada / concluída", cancelled: "Cancelada",
 } as const;
 export type TaskStatus = keyof typeof TASK_STATUS;

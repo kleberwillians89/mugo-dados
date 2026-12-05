@@ -107,6 +107,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
     ...(mode === "internal" ? reviews.map((review) => ({ key: `redacao:${review.id}`, kind: "redacao" as const, review })) : []),
   ], [emails, reviews, isAgency, items, mode, stage, tasks,matrices,canReviewMatrix,plans,canReviewCalendarPlan]);
   const selected = pending.find((entry) => entry.key === selectedId) || pending[0] || null;
+  const awaitingForward=mode==="internal"&&selected?.kind==="calendar_plan"&&selected.plan.status==="internal_approved";
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -199,6 +200,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
 
   async function requestChanges() {
     if (!selected || busy || (selected.kind==="calendar_plan"&&mode==="final"&&!canDecideFinalMatrix) || (selected.kind==="matrix" && (matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))) return;
+    if(awaitingForward)return;
     const text = note.trim();
     if (!text) { setError("Descreva o ajuste necessário antes de enviar."); return; }
     setBusy(true); setError(null); setNotice(null);
@@ -225,8 +227,27 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
     setBusy(true); setError(null); setNotice(null); setApprovalLink(null);
     try {
       if(selected.kind==="calendar_plan"){
-        const p=selected.plan;await actCalendarPlan(p.period_start,p.period_end,p.version,mode==="internal"?"internal_approve":"final_approve",note.trim());
-        setNotice(mode==="internal"?"Calendário aprovado internamente. A equipe pode encaminhar esta versão à Aprovação Final pelo Calendário.":"Calendário aprovado na etapa final. As peças mantêm seus próprios estados.");
+        const p=selected.plan;
+        if(mode==="final"){
+          await actCalendarPlan(p.period_start,p.period_end,p.version,"final_approve",note.trim());
+          setNotice("Calendário aprovado na etapa final. As peças mantêm seus próprios estados.");
+        }else if(awaitingForward){
+          if(!isAgency)return;
+          await actCalendarPlan(p.period_start,p.period_end,p.version,"forward");
+          setNotice("Calendário encaminhado à Aprovação Final. O cliente poderá decidir naquela área.");
+        }else{
+          await actCalendarPlan(p.period_start,p.period_end,p.version,"internal_approve",note.trim());
+          if(isAgency){
+            try{
+              await actCalendarPlan(p.period_start,p.period_end,p.version,"forward");
+              setNotice("Calendário aprovado internamente e encaminhado à Aprovação Final. As peças não foram alteradas.");
+            }catch(cause){
+              await load();
+              setError(message(cause,"A aprovação interna foi salva, mas o encaminhamento falhou. Tente novamente nesta fila."));
+              return;
+            }
+          }else setNotice("Calendário aprovado internamente. A equipe Mugô pode encaminhar a versão nesta fila.");
+        }
       }else if(selected.kind==="matrix"){
         if(mode==="internal"){
           await decideMatrixApproval(selected.matrix.id,"aprovar",note.trim(),matrixVersion!.event.version);
@@ -306,7 +327,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
           return <li key={entry.key}><button type="button" className={selected?.key === entry.key ? "is-active" : ""} onClick={() => { setSelectedId(entry.key); setNotice(null); setApprovalLink(null); }}>
             <small>{entry.kind === "calendar" ? `${entry.item.channel || "social"} · ${STUDIO_FORMATS[entry.item.format]}` : entry.kind === "email" ? `E-mail Marketing · Versão ${entry.email.version}` : entry.kind === "redacao" ? `Redação · Versão ${entry.review.version}` : entry.kind==="calendar_plan"?`Calendário · Versão ${entry.plan.version}`:entry.kind==="matrix"?`Matriz Tática · Versão ${entry.matrix.approval_version}` : `Job · ${entry.task.category || "Tarefa"}`}</small>
             <strong>{entry.kind === "calendar" ? entry.item.title : entry.kind === "email" ? entry.email.name : entry.kind === "redacao" ? entry.review.snapshot.title : entry.kind==="calendar_plan"?"Calendário de Postagens":entry.kind==="matrix"? "Matriz Tática de Conteúdo":entry.task.title}</strong>
-            <span>{calendarWhen ? `${calendarWhen.label} · ${calendarWhen.time}` : entry.kind==="calendar_plan"?entry.plan.period_start:entry.kind==="matrix"?entry.matrix.week_start:taskDue?.label}</span>
+            <span>{calendarWhen ? `${calendarWhen.label} · ${calendarWhen.time}` : entry.kind==="calendar_plan"?(entry.plan.period_start+(entry.plan.status==="internal_approved"?" · Aguardando encaminhamento":"")):entry.kind==="matrix"?entry.matrix.week_start:taskDue?.label}</span>
           </button></li>;
         })}</ol>
       </aside>
@@ -335,7 +356,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
         <header><span>Notas e comentários</span></header>
         {selected ? <>
           {selected.kind === "calendar" && selected.item.review_note ? <div className="approvalLastNote"><small>Último pedido de ajuste</small><p>{selected.item.review_note}</p></div> : null}
-          <label><span>Observação da decisão</span><textarea rows={5} maxLength={1000} value={note} onChange={(event) => { setNote(event.target.value); setError(null); }} placeholder="Registre sua orientação para este conteúdo" /></label>
+          {awaitingForward?<p>Versão aprovada internamente, aguardando encaminhamento à Aprovação Final.</p>:<label><span>Observação da decisão</span><textarea rows={5} maxLength={1000} value={note} onChange={(event) => { setNote(event.target.value); setError(null); }} placeholder="Registre sua orientação para este conteúdo" /></label>}
           {selected.kind === "calendar" ? <PostComments key={selected.item.id} itemId={selected.item.id} clientMode={!isAgency} /> : null}
           {(isAgency || selected.kind === "task" || selected.kind === "redacao" || selected.kind==="matrix" || selected.kind==="calendar_plan") && history.length ? <details className="approvalHistory"><summary>Histórico ({history.length})</summary><ol>{[...history].reverse().map((event) => <li key={event.id}><b>{event.actor_name || (event.actor_side === "cliente" ? "Cliente" : "Equipe Mugô")}</b> {event.action}<small>{new Date(event.created_at).toLocaleString("pt-BR")}</small>{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol></details> : null}
         </> : <p className="approvalQueueEmpty">As notas da peça selecionada aparecem aqui.</p>}
@@ -344,8 +365,8 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
     {selected ? <footer className="approvalDecisionBar">
       {(selected.kind === "calendar" ? canDeleteCalendarContent : selected.kind === "task" && canDeleteTaskContent)
         ? <button type="button" className="ds-button" disabled={busy} onClick={() => void remove()}>Excluir conteúdo</button> : null}
-      <button type="button" className="ds-button" disabled={busy||(selected.kind==="calendar_plan"&&mode==="final"&&!canDecideFinalMatrix)||(selected.kind==="matrix"&&(matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))} onClick={() => void requestChanges()}>{selected.kind === "email" ? "Solicitar ajustes" : "Solicitar ajuste"}</button>
-      <button type="button" className="ds-button is-primary" disabled={busy||(selected.kind==="calendar_plan"&&mode==="final"&&!canDecideFinalMatrix)||(selected.kind==="matrix"&&(matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))} onClick={() => void approve()}>{busy ? "Salvando…" : selected.kind==="calendar_plan"?"Aprovar Calendário":"Aprovar agora"}</button>
+      {!awaitingForward?<button type="button" className="ds-button" disabled={busy||(selected.kind==="calendar_plan"&&mode==="final"&&!canDecideFinalMatrix)||(selected.kind==="matrix"&&(matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))} onClick={() => void requestChanges()}>{selected.kind === "email" ? "Solicitar ajustes" : "Solicitar ajuste"}</button>:null}
+      <button type="button" className="ds-button is-primary" disabled={busy||(awaitingForward&&!isAgency)||(selected.kind==="calendar_plan"&&mode==="final"&&!canDecideFinalMatrix)||(selected.kind==="matrix"&&(matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))} onClick={() => void approve()}>{busy ? "Salvando…" : selected.kind==="calendar_plan"?(awaitingForward?"Enviar para Aprovação Final":mode==="internal"&&isAgency?"Aprovar e encaminhar":"Aprovar Calendário"):"Aprovar agora"}</button>
     </footer> : null}
   </div></Shell>;
 }

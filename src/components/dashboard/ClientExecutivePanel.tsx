@@ -37,7 +37,7 @@ export default function ClientExecutivePanel({ view, healthStart, healthEnd, sho
       const when = localParts(post.scheduled_at);
       return { key: `post:${post.id}`, day: when.date, label: when.label, title: post.title, detail: `${STUDIO_FORMATS[post.format]} · ${STAGES[post.stage as keyof typeof STAGES] || post.stage}` };
     }),
-    ...(tasks?.next || []).map((task, index) => ({ key: `task:${index}:${task.title}`, day: task.due_date || "9999", label: task.due_date ? `${task.due_date.slice(8, 10)}/${task.due_date.slice(5, 7)}` : "—", title: task.title, detail: `Tarefa · ${{ pending: "Pendente", in_progress: "Em produção", internal_review: "Aprovação interna", client_review: "Aprovação do cliente", changes: "Ajustes" }[task.status as "pending"] || task.status}` })),
+    ...(tasks?.next || []).map((task, index) => ({ key: `task:${index}:${task.title}`, day: task.due_date || "9999", label: task.due_date ? `${task.due_date.slice(8, 10)}/${task.due_date.slice(5, 7)}` : "—", title: task.title, detail: `Tarefa · ${{ pending: "Pendente", in_progress: "Em produção", internal_review: "Aprovação interna", client_review: "Aprovação Final", changes: "Ajustes" }[task.status as "pending"] || task.status}` })),
   ].sort((a, b) => a.day.localeCompare(b.day));
   const history = view.approval_history?.months || [];
   const chartMax = Math.max(1, ...history.flatMap((item) => [item.approved, item.internal_changes, item.client_changes]));
