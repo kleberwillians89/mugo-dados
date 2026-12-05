@@ -52,3 +52,20 @@
 @container (min-width:700px){.approvalBrowserPost{grid-template-columns:minmax(0,1fr) minmax(220px,300px)}.approvalBrowserSide{border-top:0;border-left:1px solid var(--border-subtle);max-height:68vh;overflow:auto;border-radius:0 0 12px 0}}
 
 .matrixReviewPreview{padding:16px;overflow:auto}.matrixReviewPreview table{width:100%;border-collapse:collapse;font-size:13px}.matrixReviewPreview th,.matrixReviewPreview td{padding:8px;border:1px solid var(--border,#e7eceb);text-align:left;vertical-align:top}.matrixReviewPreview td p{white-space:pre-wrap;margin:6px 0}
+
+.calendarPlanPreview{padding:16px;min-width:0;width:100%}
+.calendarPlanScroll{overflow-x:auto;margin-top:12px}
+.calendarPlanGrid{display:grid;grid-template-columns:repeat(7,minmax(112px,1fr));min-width:784px;gap:1px;background:var(--border,#e7eceb);border:1px solid var(--border,#e7eceb)}
+.calendarPlanGrid>b{padding:8px;background:#e7eceb;color:#0c4160;text-align:center}
+.calendarPlanGrid>div{min-height:92px;padding:6px;background:var(--surface,#fff)}
+.calendarPlanGrid>div.is-outside{opacity:.4}
+.calendarPlanGrid article{display:grid;gap:4px;padding:6px;border-left:3px solid #b79830;background:#f9f5ef;color:#0c4160;border-radius:4px;margin:5px 0;overflow-wrap:anywhere;font-size:12px}
+.calendarPlanGrid small{font-size:10px}
+.calendarReviewActions details{flex-basis:100%;font-size:12px}
+
+@media(min-width:821px){
+  .approvalWorkspace.is-calendar-plan{grid-template-columns:minmax(200px,240px) minmax(0,1fr);grid-template-rows:auto auto}
+  .approvalWorkspace.is-calendar-plan .approvalQueue{grid-row:1/3}
+  .approvalWorkspace.is-calendar-plan .approvalNotes{grid-column:2;min-height:0;border-top:1px solid var(--border-subtle);border-left:0}
+  .approvalWorkspace.is-calendar-plan .approvalPreview{min-width:0;align-items:stretch}
+}

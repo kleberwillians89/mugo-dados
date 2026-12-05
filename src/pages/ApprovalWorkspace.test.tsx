@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ApprovalWorkspace from "./ApprovalWorkspace";
 
+const plans=vi.hoisted(()=>({listCalendarPlans:vi.fn(),actCalendarPlan:vi.fn()}));
+vi.mock("../app/calendarPlan",async original=>({...await original<typeof import("../app/calendarPlan")>(),...plans}));
 const matrices=vi.hoisted(()=>({listMatrices:vi.fn(),getMatrix:vi.fn(),decideMatrixApproval:vi.fn(),listFinalMatrices:vi.fn(),getFinalMatrix:vi.fn(),decideFinalMatrix:vi.fn()}));
 vi.mock("../app/contentOps",async original=>({...await original<typeof import("../app/contentOps")>(),...matrices}));
 const studio = vi.hoisted(() => ({
@@ -41,6 +43,7 @@ describe("ApprovalWorkspace", () => {
   let host: HTMLDivElement; let root: ReturnType<typeof createRoot>;
   beforeEach(() => {
     host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+    plans.listCalendarPlans.mockResolvedValue({reviews:[]});
     email.listEmailReviews.mockResolvedValue({ campaigns: [] });
     redacao.listRedacaoReviews.mockResolvedValue({ reviews: [] });
     studio.getPipeline.mockResolvedValue({ items: [item("i1", "revisao_interna", "Interna"), item("f1", "com_cliente", "Final")] });
@@ -57,6 +60,30 @@ describe("ApprovalWorkspace", () => {
     await act(async () => root.render(<ApprovalWorkspace mode={mode} isAgency={isAgency} canDeleteCalendarContent={canDeleteCalendarContent} canDeleteTaskContent={canDeleteTaskContent} onOpenCalendar={vi.fn()} />));
     await act(async () => { await Promise.resolve(); });
   }
+
+  it("aprova uma versão do calendário sem encaminhar nem alterar peças",async()=>{
+    const plan={id:"p1",period_start:"2026-12-01",period_end:"2027-01-01",version:2,status:"internal_review",history:[],snapshot:[{id:"i1",day:"2026-12-07",time:"19:00",channel:"instagram",format:"imagem",title:"Tema da versão"}]};
+    plans.listCalendarPlans.mockResolvedValueOnce({reviews:[plan]}).mockResolvedValue({reviews:[]});
+    plans.actCalendarPlan.mockResolvedValue({review:{...plan,status:"internal_approved"}});
+    await act(async()=>root.render(<ApprovalWorkspace mode="internal" isAgency canReviewCalendarPlan canDeleteCalendarContent={false} canDeleteTaskContent={false}/>));
+    expect(host.querySelector(".calendarPlanGrid")?.textContent).toContain("Tema da versão");
+    await act(async()=>[...host.querySelectorAll("button")].find(b=>b.textContent==="Aprovar Calendário")!.click());
+    expect(plans.actCalendarPlan).toHaveBeenCalledWith("2026-12-01","2027-01-01",2,"internal_approve","");
+    expect(studio.updateCalendarItem).not.toHaveBeenCalled();
+    expect(studio.sendForApproval).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("pode encaminhar esta versão");
+  });
+
+  it("cliente vê apenas a versão encaminhada e decide o planejamento final",async()=>{
+    const plan={id:"p1",period_start:"2026-12-07",period_end:"2026-12-14",version:1,status:"final_review",history:[],snapshot:[{id:"i1",day:"2026-12-07",time:"19:00",channel:"instagram",format:"imagem",title:"Pauta semanal"}]};
+    plans.listCalendarPlans.mockResolvedValueOnce({reviews:[plan]}).mockResolvedValue({reviews:[]});
+    plans.actCalendarPlan.mockResolvedValue({review:{...plan,status:"approved"}});
+    await act(async()=>root.render(<ApprovalWorkspace mode="final" isAgency={false} canReviewCalendarPlan canDecideFinalMatrix canDeleteCalendarContent={false} canDeleteTaskContent={false}/>));
+    expect(host.querySelector(".calendarPlanGrid")?.textContent).toContain("Pauta semanal");
+    await act(async()=>[...host.querySelectorAll("button")].find(b=>b.textContent==="Aprovar Calendário")!.click());
+    expect(plans.actCalendarPlan).toHaveBeenCalledWith("2026-12-07","2026-12-14",1,"final_approve","");
+    expect(studio.decideCalendarItem).not.toHaveBeenCalled();
+  });
 
   it("revisa a versão inteira da matriz e encaminha para a etapa final",async()=>{
     const summary={id:"m1",approval_status:"em_revisao",approval_version:2,week_start:"2026-12-01"};

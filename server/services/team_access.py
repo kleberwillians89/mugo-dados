@@ -313,7 +313,7 @@ def _final_approval_route(method: str, parts: List[str]) -> Optional[Tuple[str, 
         return None
     tail = parts[4:]
     read = method.upper() in ("GET", "HEAD", "OPTIONS")
-    if tail[:2] == ["approvals", "matrices"]:
+    if tail[:2] in (["approvals", "matrices"], ["approvals", "calendar-plans"]):
         return "final_approval", "final_approval.view" if read else "final_approval.edit"
     if tail[:2] == ["approvals", "pipeline"] and read:
         return "final_approval", "final_approval.view"

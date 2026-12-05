@@ -142,6 +142,23 @@ async def stage_for_task(client_id, task):
     for stage in ("changes", "internal_review", "client_review"):
         if stage in matrix_stages:
             return {"status": stage, "source": "matrix"}
+    # A month/week planning review is independent of the individual posts.
+    # Only an existing whole-matrix/brief task may follow this delivery.
+    whole_plan = bool(brief_matrix_ids or any(l.get("module")=="social_media" and
+                    not str(l.get("operation_key") or "").startswith("social-route:") for l in links))
+    if whole_plan and post_ids:
+        try:
+            plans = await _all("studio_calendar_plan_reviews",client_id,"id,status,snapshot",
+                               {"status":"in.(internal_review,internal_approved,final_review,changes)"})
+            stages = {r["status"] for r in plans if
+                      {str(o.get("id")) for o in r.get("snapshot",[])} & {str(i) for i in post_ids}}
+            for state, stage in (("changes","changes"),("internal_review","internal_review"),
+                                 ("final_review","client_review"),("internal_approved","in_progress")):
+                if state in stages:
+                    return {"status":stage,"source":"calendar_plan"}
+        except Exception as exc:
+            # Existing Kanban remains usable while migration is not yet installed.
+            print(f"[social_work_stage] plan_stage_unavailable {type(exc).__name__}")
     for stage in ("changes", "internal_review", "client_review"):
         if stage in post_stages:
             return {"status": stage, "source": "calendar"}

@@ -20,6 +20,7 @@ from services import studio_campaigns as campaigns
 from services import studio_clipping as clipping
 from services import studio_documents as documents
 from services import studio_matrix as matrix
+from services import calendar_plan_review as plan_review
 from services.studio_calendar import StudioError
 from services.tenant import is_agency_user, require_client_read, require_client_role, require_user_id
 
@@ -62,6 +63,11 @@ ERRORS = {
     "MATRIX_SAVE_FAILED": (502, "Não foi possível salvar a matriz. Tente de novo."),
     "MATRIX_NOTHING_SELECTED": (409, "Selecione pelo menos uma oportunidade para enviar ao Calendário."),
     "MATRIX_BRIEF_INVALID": (422, "O briefing selecionado não está disponível para este cliente."),
+    "PLAN_PERIOD_INVALID": (422, "Selecione um mês completo ou uma semana de segunda a domingo."),
+    "PLAN_CHANGED": (409, "O calendário ou a versão mudou. Atualize e envie uma nova versão para aprovação interna."),
+    "PLAN_EMPTY": (422, "O calendário está vazio neste período."),
+    "PLAN_TOO_LARGE": (422, "Selecione uma semana para revisar este calendário."),
+    "PLAN_STAGE_INVALID": (409, "O calendário não está aguardando esta decisão."),
     "COMMENT_REQUIRED": (422, "Descreva o ajuste necessário."),
     "MATRIX_REVIEW_CHANGED": (409, "A versão da matriz mudou. Atualize a fila antes de decidir."),
     "MATRIX_NOT_IN_REVIEW": (409, "A matriz não está aguardando decisão nesta etapa."),
@@ -799,6 +805,78 @@ async def decide_final_matrix(client_id: str, matrix_id: UUID, body: MatrixAppro
         await matrix.decide_approval(cid, str(matrix_id), decision=body.decision, comment=body.comment,
             actor_id=uid, actor_name=_matrix_actor(authorization, uid), expected_version=body.version, final=True)
         return {"ok": True}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+class CalendarPlanAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: date
+    end: date
+    version: int = Field(ge=0)
+    action: Literal["submit","forward","internal_approve","internal_changes","final_approve","final_changes"]
+    comment: Optional[str] = Field(default=None,max_length=1000)
+
+
+@router.get("/calendar/plan-reviews/state")
+async def calendar_plan_state(client_id: str, start: date, end: date, authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_read(client_id, authorization)
+    if not await is_agency_user(authorization,cid):
+        raise HTTPException(status_code=403,detail="Somente a equipe pode preparar o calendário.")
+    try:
+        return await plan_review.state(cid,start,end)
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.get("/calendar/plan-reviews")
+async def internal_calendar_plans(client_id: str, month: str, authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_read(client_id, authorization)
+    await _matrix_approver(cid,authorization)
+    try:
+        return {"reviews":await plan_review.queue(cid,month)}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/calendar/plan-reviews")
+async def internal_calendar_plan_action(client_id: str, body: CalendarPlanAction, authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_role(client_id,authorization,allowed_roles=("agency_admin","client_admin","viewer"))
+    if body.action in ("submit","forward"):
+        if not await is_agency_user(authorization,cid):
+            raise HTTPException(status_code=403,detail="Somente a equipe pode encaminhar o calendário.")
+    elif body.action in ("internal_approve","internal_changes"):
+        await _matrix_approver(cid,authorization)
+    else:
+        raise HTTPException(status_code=403,detail="A decisão final usa outra fila.")
+    uid=await require_user_id(authorization)
+    try:
+        return await plan_review.transition(cid,body.start,body.end,body.action,body.version,uid,
+                                            _matrix_actor(authorization,uid),body.comment)
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.get("/approvals/calendar-plans")
+async def final_calendar_plans(client_id: str,month: str,authorization: Optional[str] = Header(default=None)):
+    cid=await require_client_read(client_id,authorization)
+    await _final_matrix_access(cid,authorization)
+    try:
+        return {"reviews":await plan_review.queue(cid,month,final=True)}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/approvals/calendar-plans")
+async def final_calendar_plan_action(client_id: str,body: CalendarPlanAction,authorization: Optional[str] = Header(default=None)):
+    cid=await require_client_role(client_id,authorization,allowed_roles=("agency_admin","client_admin","viewer"))
+    await _final_matrix_access(cid,authorization,edit=True)
+    if body.action not in ("final_approve","final_changes"):
+        raise HTTPException(status_code=403,detail="A decisão deve corresponder à etapa final.")
+    uid=await require_user_id(authorization)
+    try:
+        return await plan_review.transition(cid,body.start,body.end,body.action,body.version,uid,
+                                            _matrix_actor(authorization,uid),body.comment)
     except StudioError as exc:
         raise _http(exc) from None
 

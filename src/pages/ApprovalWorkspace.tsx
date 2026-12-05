@@ -1,3 +1,5 @@
+import { actCalendarPlan,listCalendarPlans,PLAN_ACTION,type CalendarPlanReview } from "../app/calendarPlan";
+import CalendarPlanPreview from "../components/studio/CalendarPlanPreview";
 import { getMatrix, listMatrices, decideMatrixApproval, listFinalMatrices, getFinalMatrix, decideFinalMatrix, PLATFORM_LABEL, type MatrixApprovalSummary, type MatrixApprovalEvent } from "../app/contentOps";
 import { decideEmailReview, listEmailReviews, SEGMENT_LABEL, type EmailReviewEntry } from "../app/emailMarketing";
 import EmailPreview from "../components/email/EmailPreview";
@@ -43,7 +45,8 @@ type QueueEntry =
   | { key: string; kind: "task"; task: CrmTask }
   | { key: string; kind: "email"; email: EmailReviewEntry }
   | { key: string; kind: "redacao"; review: RedacaoReview }
-  | { key: string; kind: "matrix"; matrix: MatrixApprovalSummary };
+  | { key: string; kind: "matrix"; matrix: MatrixApprovalSummary }
+  | { key:string; kind:"calendar_plan"; plan:CalendarPlanReview };
 type HistoryEntry = { id: string; action: string; detail: string | null; actor_name: string | null; actor_side: "mugo" | "cliente" | "sistema"; created_at: string };
 
 const monthKey = (offset = 0) => {
@@ -65,14 +68,16 @@ type Props = {
   canDeleteTaskContent: boolean;
   canReviewMatrix?: boolean;
   canDecideFinalMatrix?: boolean;
+  canReviewCalendarPlan?: boolean;
   /** Sem acesso ao Calendário (perfil Cliente — Aprovação Final), o botão não aparece. */
   onOpenCalendar?: () => void;
 };
 
-export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarContent, canDeleteTaskContent, canReviewMatrix = false, canDecideFinalMatrix = false, onOpenCalendar }: Props) {
+export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarContent, canDeleteTaskContent, canReviewMatrix = false, canDecideFinalMatrix = false, canReviewCalendarPlan = false, onOpenCalendar }: Props) {
   const clientId = getActiveClientId();
   const clientName = getActiveClientName() || "marca";
   const [month, setMonth] = useState(monthKey);
+  const [plans,setPlans]=useState<CalendarPlanReview[]>([]);
   const [matrices,setMatrices]=useState<MatrixApprovalSummary[]>([]);
   const [matrixVersion,setMatrixVersion]=useState<{key:string; event:MatrixApprovalEvent}|null>(null);
   const [matrixError,setMatrixError]=useState<string|null>(null);
@@ -93,23 +98,25 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
   const stage = mode === "internal" ? "revisao_interna" : "com_cliente";
   const title = mode === "internal" ? "Aprovação Interna" : "Aprovação Final";
   const pending = useMemo<QueueEntry[]>(() => [
+    ...(canReviewCalendarPlan?plans.map(plan=>({key:"calendar-plan:"+plan.id+":"+plan.version,kind:"calendar_plan" as const,plan})):[]),
     ...(canReviewMatrix ? matrices.filter(m=>m.approval_status===(mode==="internal"?"em_revisao":"em_aprovacao_final")).map(m=>({key:"matrix:"+m.id+":"+m.approval_version,kind:"matrix" as const,matrix:m})) : []),
     ...items.filter((item) => item.stage === stage).map((item) => ({ key: `calendar:${item.id}`, kind: "calendar" as const, item })),
     ...tasks.filter((task) => task.status === (mode === "internal" ? "internal_review" : "client_review") && !task.calendar_item_id && !reviews.some((review) => review.task_id === task.id))
       .map((task) => ({ key: `task:${task.id}`, kind: "task" as const, task })),
     ...(mode === "internal" && isAgency ? emails.map((email) => ({ key: `email:${email.id}:${email.version}`, kind: "email" as const, email })) : []),
     ...(mode === "internal" ? reviews.map((review) => ({ key: `redacao:${review.id}`, kind: "redacao" as const, review })) : []),
-  ], [emails, reviews, isAgency, items, mode, stage, tasks,matrices,canReviewMatrix]);
+  ], [emails, reviews, isAgency, items, mode, stage, tasks,matrices,canReviewMatrix,plans,canReviewCalendarPlan]);
   const selected = pending.find((entry) => entry.key === selectedId) || pending[0] || null;
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
-    const [calendarResult, taskResult, emailResult, reviewResult,matrixResult] = await Promise.allSettled([
+    const [calendarResult, taskResult, emailResult, reviewResult,matrixResult,planResult] = await Promise.allSettled([
       getPipeline(month),
       listCrmTasks(mode === "internal" ? "internal_review" : "client_review"),
       mode === "internal" && isAgency ? listEmailReviews() : Promise.resolve(null),
       mode === "internal" ? listRedacaoReviews() : Promise.resolve(null),
       canReviewMatrix ? (mode==="internal" ? listMatrices({month,includeArchived:false}) : listFinalMatrices(month)) : Promise.resolve(null),
+      canReviewCalendarPlan?listCalendarPlans(month,mode==="final"):Promise.resolve(null),
     ]);
     if (getActiveClientId() !== clientId) return;
     const errors: string[] = [];
@@ -127,9 +134,11 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
     else { setReviews([]); errors.push(message(reviewResult.reason, "Não foi possível carregar os textos para aprovação.")); }
     if(matrixResult.status==="fulfilled")setMatrices(matrixResult.value?.matrices||[]);
     else{setMatrices([]);errors.push(message(matrixResult.reason,"Não foi possível carregar as matrizes em revisão."));}
+    if(planResult.status==="fulfilled")setPlans(planResult.value?.reviews||[]);
+    else{setPlans([]);errors.push(message(planResult.reason,"Não foi possível carregar os calendários em revisão."));}
     setError(errors.length ? errors.join(" ") : null);
     setLoading(false);
-  }, [clientId, isAgency, mode, month,canReviewMatrix]);
+  }, [clientId, isAgency, mode, month,canReviewMatrix,canReviewCalendarPlan]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -139,6 +148,10 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
     setNote(""); setHistory([]);
     setMatrixVersion(null);setMatrixError(null);
     if (!selected || (selected.kind === "calendar" && !isAgency)) return;
+    if(selected.kind==="calendar_plan"){
+      setHistory(selected.plan.history.map(e=>({id:e.id,action:"v"+e.version+" "+(PLAN_ACTION[e.action]||e.action),detail:e.comment||null,actor_name:e.actor_name||null,actor_side:e.action.startsWith("final_")?"cliente":"mugo",created_at:e.created_at})));
+      return;
+    }
     if(selected.kind==="matrix"){
       let alive=true;
       const entry=selected;
@@ -185,12 +198,14 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
   }, [isAgency, selected?.key,clientId,mode]);
 
   async function requestChanges() {
-    if (!selected || busy || (selected.kind==="matrix" && (matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))) return;
+    if (!selected || busy || (selected.kind==="calendar_plan"&&mode==="final"&&!canDecideFinalMatrix) || (selected.kind==="matrix" && (matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))) return;
     const text = note.trim();
     if (!text) { setError("Descreva o ajuste necessário antes de enviar."); return; }
     setBusy(true); setError(null); setNotice(null);
     try {
-      if (selected.kind === "matrix") {
+      if(selected.kind==="calendar_plan"){
+        const p=selected.plan;await actCalendarPlan(p.period_start,p.period_end,p.version,mode==="internal"?"internal_changes":"final_changes",text);
+      }else if (selected.kind === "matrix") {
         if(mode==="internal")await decideMatrixApproval(selected.matrix.id,"solicitar_ajuste",text,matrixVersion!.event.version);
         else await decideFinalMatrix(selected.matrix.id,"solicitar_ajuste",text,matrixVersion!.event.version);
       }
@@ -199,17 +214,20 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
       else if (selected.kind === "task") await taskApproval(selected.task.id, mode === "internal" ? "internal_changes" : "client_changes", text);
       else if (mode === "internal") await updateCalendarItem(selected.item.id, { status: "rejeitado", review_note: text });
       else await decideCalendarItem(selected.item.id, "rejeitado", text);
-      setNotice(`Ajuste solicitado. ${selected.kind === "email" ? "A campanha" : selected.kind === "task" ? "O job" : "A peça"} saiu desta fila.`); setNote("");
+      setNotice(`Ajuste solicitado. ${selected.kind === "email" ? "A campanha" : selected.kind === "task" ? "O job" : selected.kind==="calendar_plan"?"O calendário":"A peça"} saiu desta fila.`); setNote("");
       await load();
     } catch (cause) { setError(message(cause, "Não foi possível solicitar o ajuste.")); }
     finally { setBusy(false); }
   }
 
   async function approve() {
-    if (!selected || busy || (selected.kind==="matrix" && (matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))) return;
+    if (!selected || busy || (selected.kind==="calendar_plan"&&mode==="final"&&!canDecideFinalMatrix) || (selected.kind==="matrix" && (matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))) return;
     setBusy(true); setError(null); setNotice(null); setApprovalLink(null);
     try {
-      if(selected.kind==="matrix"){
+      if(selected.kind==="calendar_plan"){
+        const p=selected.plan;await actCalendarPlan(p.period_start,p.period_end,p.version,mode==="internal"?"internal_approve":"final_approve",note.trim());
+        setNotice(mode==="internal"?"Calendário aprovado internamente. A equipe pode encaminhar esta versão à Aprovação Final pelo Calendário.":"Calendário aprovado na etapa final. As peças mantêm seus próprios estados.");
+      }else if(selected.kind==="matrix"){
         if(mode==="internal"){
           await decideMatrixApproval(selected.matrix.id,"aprovar",note.trim(),matrixVersion!.event.version);
           setNotice("Matriz aprovada internamente e encaminhada para Aprovação Final. As peças continuam no fluxo do Calendário.");
@@ -243,7 +261,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
   }
 
   async function remove() {
-    if (!selected || selected.kind === "email" || selected.kind === "redacao" || selected.kind==="matrix" || busy) return;
+    if (!selected || selected.kind === "email" || selected.kind === "redacao" || selected.kind==="matrix" || selected.kind==="calendar_plan" || busy) return;
     const allowed = selected.kind === "calendar" ? canDeleteCalendarContent : canDeleteTaskContent;
     if (!allowed) return;
     const title = selected.kind === "calendar" ? selected.item.title : selected.task.title;
@@ -277,7 +295,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
     </div>
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     {notice ? <p role="status" className="studioOk">{notice}{approvalLink ? <> <a href={approvalLink} target="_blank" rel="noreferrer noopener">Abrir link da aprovação final ↗</a></> : null}</p> : null}
-    <div className="approvalWorkspace">
+    <div className={"approvalWorkspace"+(selected?.kind==="calendar_plan"?" is-calendar-plan":"")}>
       <aside className="approvalQueue" aria-label="Peças na fila">
         <header><span>Peças na Fila</span><b>{pending.length}</b></header>
         {loading ? <p className="approvalQueueEmpty">Carregando…</p> : null}
@@ -286,18 +304,18 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
           const calendarWhen = entry.kind === "calendar" ? localParts(entry.item.scheduled_at) : null;
           const taskDue = entry.kind === "task" ? dueInfo(entry.task.due_date) : null;
           return <li key={entry.key}><button type="button" className={selected?.key === entry.key ? "is-active" : ""} onClick={() => { setSelectedId(entry.key); setNotice(null); setApprovalLink(null); }}>
-            <small>{entry.kind === "calendar" ? `${entry.item.channel || "social"} · ${STUDIO_FORMATS[entry.item.format]}` : entry.kind === "email" ? `E-mail Marketing · Versão ${entry.email.version}` : entry.kind === "redacao" ? `Redação · Versão ${entry.review.version}` : entry.kind==="matrix"?`Matriz Tática · Versão ${entry.matrix.approval_version}` : `Job · ${entry.task.category || "Tarefa"}`}</small>
-            <strong>{entry.kind === "calendar" ? entry.item.title : entry.kind === "email" ? entry.email.name : entry.kind === "redacao" ? entry.review.snapshot.title : entry.kind==="matrix"? "Matriz Tática de Conteúdo":entry.task.title}</strong>
-            <span>{calendarWhen ? `${calendarWhen.label} · ${calendarWhen.time}` : entry.kind==="matrix"?entry.matrix.week_start:taskDue?.label}</span>
+            <small>{entry.kind === "calendar" ? `${entry.item.channel || "social"} · ${STUDIO_FORMATS[entry.item.format]}` : entry.kind === "email" ? `E-mail Marketing · Versão ${entry.email.version}` : entry.kind === "redacao" ? `Redação · Versão ${entry.review.version}` : entry.kind==="calendar_plan"?`Calendário · Versão ${entry.plan.version}`:entry.kind==="matrix"?`Matriz Tática · Versão ${entry.matrix.approval_version}` : `Job · ${entry.task.category || "Tarefa"}`}</small>
+            <strong>{entry.kind === "calendar" ? entry.item.title : entry.kind === "email" ? entry.email.name : entry.kind === "redacao" ? entry.review.snapshot.title : entry.kind==="calendar_plan"?"Calendário de Postagens":entry.kind==="matrix"? "Matriz Tática de Conteúdo":entry.task.title}</strong>
+            <span>{calendarWhen ? `${calendarWhen.label} · ${calendarWhen.time}` : entry.kind==="calendar_plan"?entry.plan.period_start:entry.kind==="matrix"?entry.matrix.week_start:taskDue?.label}</span>
           </button></li>;
         })}</ol>
       </aside>
 
       <main className="approvalPreview" aria-label="Visualização da peça">
-        <div className="approvalPreviewToolbar" role="group" aria-label="Modo de visualização">
+        {selected?.kind!=="calendar_plan"?<div className="approvalPreviewToolbar" role="group" aria-label="Modo de visualização">
           <button type="button" className={preview === "desktop" ? "is-active" : ""} aria-pressed={preview === "desktop"} onClick={() => setPreview("desktop")}><Monitor size={15} aria-hidden="true" /> Desktop</button>
           <button type="button" className={preview === "mobile" ? "is-active" : ""} aria-pressed={preview === "mobile"} onClick={() => setPreview("mobile")}><Smartphone size={15} aria-hidden="true" /> Mobile</button>
-        </div>
+        </div>:null}
         {selected ? (selected.kind === "calendar" ? <ContentPreview item={selected.item} mode={preview} /> : selected.kind === "email" ? (
           <section className="emCard" key={selected.key}>
             <h3>{selected.email.name}</h3>
@@ -309,7 +327,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
           </section>
         ) : selected.kind === "redacao" ? <article className={`approvalDevice is-${preview}`}><header><small>Redação · Versão {selected.review.version}</small><strong>{selected.review.snapshot.title}</strong></header>
           <iframe title="Versão submetida da Redação" sandbox="" srcDoc={selected.review.snapshot.content_html} style={{ width: "100%", minHeight: 400, border: 0 }} /></article>
-          : selected.kind==="matrix" ? <section className="matrixReviewPreview"><h3>Matriz Tática de Conteúdo · v{selected.matrix.approval_version}</h3>{mode==="final"?<p>Aprovação do planejamento editorial, não das peças finais.</p>:null}{matrixError?<p role="alert">{matrixError}</p>:matrixVersion?.key!==selected.key?<p>Carregando versão enviada…</p>:<><p>{matrixVersion.event.snapshot?.matrix.summary}</p><table><thead><tr><th>Canal</th><th>Pilar</th><th>Formato</th><th>Pauta</th></tr></thead><tbody>{matrixVersion.event.snapshot?.opportunities.filter(o=>o.status!=="descartada").map(o=><tr key={o.id}><td>{o.platform?PLATFORM_LABEL[o.platform]:"—"}</td><td>{o.pillar}</td><td>{o.format?STUDIO_FORMATS[o.format]:"—"}</td><td><strong>{o.title}</strong>{o.hook?<p>{o.hook}</p>:null}{o.caption_draft?<p>{o.caption_draft}</p>:null}{o.script?<p>{o.script}</p>:null}{o.visual_idea?<p>{o.visual_idea}</p>:null}</td></tr>)}</tbody></table></>}</section> : <TaskPreview task={selected.task} mode={preview} />)
+          : selected.kind==="matrix" ? <section className="matrixReviewPreview"><h3>Matriz Tática de Conteúdo · v{selected.matrix.approval_version}</h3>{mode==="final"?<p>Aprovação do planejamento editorial, não das peças finais.</p>:null}{matrixError?<p role="alert">{matrixError}</p>:matrixVersion?.key!==selected.key?<p>Carregando versão enviada…</p>:<><p>{matrixVersion.event.snapshot?.matrix.summary}</p><table><thead><tr><th>Canal</th><th>Pilar</th><th>Formato</th><th>Pauta</th></tr></thead><tbody>{matrixVersion.event.snapshot?.opportunities.filter(o=>o.status!=="descartada").map(o=><tr key={o.id}><td>{o.platform?PLATFORM_LABEL[o.platform]:"—"}</td><td>{o.pillar}</td><td>{o.format?STUDIO_FORMATS[o.format]:"—"}</td><td><strong>{o.title}</strong>{o.hook?<p>{o.hook}</p>:null}{o.caption_draft?<p>{o.caption_draft}</p>:null}{o.script?<p>{o.script}</p>:null}{o.visual_idea?<p>{o.visual_idea}</p>:null}</td></tr>)}</tbody></table></>}</section> : selected.kind==="calendar_plan"?<CalendarPlanPreview key={selected.key} review={selected.plan}/>:<TaskPreview task={selected.task} mode={preview} />)
           : <div className="approvalPreviewEmpty"><p>Selecione um conteúdo pendente para revisar.</p></div>}
       </main>
 
@@ -319,15 +337,15 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
           {selected.kind === "calendar" && selected.item.review_note ? <div className="approvalLastNote"><small>Último pedido de ajuste</small><p>{selected.item.review_note}</p></div> : null}
           <label><span>Observação da decisão</span><textarea rows={5} maxLength={1000} value={note} onChange={(event) => { setNote(event.target.value); setError(null); }} placeholder="Registre sua orientação para este conteúdo" /></label>
           {selected.kind === "calendar" ? <PostComments key={selected.item.id} itemId={selected.item.id} clientMode={!isAgency} /> : null}
-          {(isAgency || selected.kind === "task" || selected.kind === "redacao" || selected.kind==="matrix") && history.length ? <details className="approvalHistory"><summary>Histórico ({history.length})</summary><ol>{[...history].reverse().map((event) => <li key={event.id}><b>{event.actor_name || (event.actor_side === "cliente" ? "Cliente" : "Equipe Mugô")}</b> {event.action}<small>{new Date(event.created_at).toLocaleString("pt-BR")}</small>{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol></details> : null}
+          {(isAgency || selected.kind === "task" || selected.kind === "redacao" || selected.kind==="matrix" || selected.kind==="calendar_plan") && history.length ? <details className="approvalHistory"><summary>Histórico ({history.length})</summary><ol>{[...history].reverse().map((event) => <li key={event.id}><b>{event.actor_name || (event.actor_side === "cliente" ? "Cliente" : "Equipe Mugô")}</b> {event.action}<small>{new Date(event.created_at).toLocaleString("pt-BR")}</small>{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol></details> : null}
         </> : <p className="approvalQueueEmpty">As notas da peça selecionada aparecem aqui.</p>}
       </aside>
     </div>
     {selected ? <footer className="approvalDecisionBar">
       {(selected.kind === "calendar" ? canDeleteCalendarContent : selected.kind === "task" && canDeleteTaskContent)
         ? <button type="button" className="ds-button" disabled={busy} onClick={() => void remove()}>Excluir conteúdo</button> : null}
-      <button type="button" className="ds-button" disabled={busy||(selected.kind==="matrix"&&(matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))} onClick={() => void requestChanges()}>{selected.kind === "email" ? "Solicitar ajustes" : "Solicitar ajuste"}</button>
-      <button type="button" className="ds-button is-primary" disabled={busy||(selected.kind==="matrix"&&(matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))} onClick={() => void approve()}>{busy ? "Salvando…" : "Aprovar agora"}</button>
+      <button type="button" className="ds-button" disabled={busy||(selected.kind==="calendar_plan"&&mode==="final"&&!canDecideFinalMatrix)||(selected.kind==="matrix"&&(matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))} onClick={() => void requestChanges()}>{selected.kind === "email" ? "Solicitar ajustes" : "Solicitar ajuste"}</button>
+      <button type="button" className="ds-button is-primary" disabled={busy||(selected.kind==="calendar_plan"&&mode==="final"&&!canDecideFinalMatrix)||(selected.kind==="matrix"&&(matrixVersion?.key!==selected.key||(mode==="final"&&!canDecideFinalMatrix)))} onClick={() => void approve()}>{busy ? "Salvando…" : selected.kind==="calendar_plan"?"Aprovar Calendário":"Aprovar agora"}</button>
     </footer> : null}
   </div></Shell>;
 }
