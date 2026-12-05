@@ -1,6 +1,7 @@
+import CampaignProposalReview from "./CampaignProposalReview";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { getActiveClientId } from "../../app/activeClient";
-import { importMetaCampaign, deleteAdDraft, duplicateAdDraft, generateAdDraft, getBuilderCatalog, getBuilderOptions, listAdDrafts, publishAdDraft, saveAdDraft, metaPublicationPreflight, readMetaCampaignOverview, type BuilderOptions, type MetaCatalog, type MetaStructure, type MetaOverviewCampaign, type MetaPublicationPreflight, type AdDraft, type AdPayload, type AdCreative, MAX_ADS, normalizeAdFormats } from "../../app/metaAds";
+import { importMetaCampaign, deleteAdDraft, duplicateAdDraft, generateAdDraft, getBuilderCatalog, getBuilderOptions, listAdDrafts, publishAdDraft, reconcileAdDraft, saveAdDraft, metaPublicationPreflight, readMetaCampaignOverview, type BuilderOptions, type MetaCatalog, type MetaStructure, type MetaOverviewCampaign, type MetaPublicationPreflight, type AdDraft, type AdPayload, type AdCreative, MAX_ADS, normalizeAdFormats } from "../../app/metaAds";
 import type { TaskContext } from "../../app/taskWork";
 import KanbanTaskStart from "../work/KanbanTaskStart";
 import MetaCampaignLevel from "./MetaCampaignLevel";
@@ -147,6 +148,12 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request, revi
     const r = await run("save", () => saveAdDraft(editing.draft.id, editing.payload), "Não foi possível salvar.");
     if (r) { upsert(r.draft); setEditing({ draft: r.draft, payload: r.draft.payload }); }
     return r;
+  }
+
+  async function reconcile(draft: AdDraft) {
+    const result = await run("reconcile", () => reconcileAdDraft(draft.id), "Não foi possível confirmar o registro local.");
+    if (result) { upsert(result.draft); setNotice("Registro local recuperado. Confira a situação atual no Gerenciador; nenhum anúncio foi recriado."); }
+    await load();
   }
 
   async function publish() {
@@ -340,7 +347,7 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request, revi
             <span>{budgetText(metaOf(d.payload))}</span>
             <span>{d.payload.start_date.slice(8, 10)}/{d.payload.start_date.slice(5, 7)}{metaOf(d.payload).has_end_date ? ` a ${d.payload.end_date.slice(8, 10)}/${d.payload.end_date.slice(5, 7)}` : " em diante"}</span>
           </div>
-          {d.status === "erro" && d.error ? <p className="studioError" role="alert">{d.error}</p> : null}
+          {(d.status === "erro" || d.status === "publicando") && d.error ? <p className="studioError" role="alert">{d.error}</p> : null}
           {d.status === "rascunho" && d.missing.length ? <p className="ds-caption">Antes de publicar: {d.missing.join(" · ")}</p> : null}
           {d.meta_ids?.adset_id && needsEvent(metaOf(d.payload)) ? <MetaPixelSwitch draftId={d.id} /> : null}
           {d.status === "publicada" && d.meta_ids?.campaign_id ? <MetaLiveCampaign draft={d}
@@ -360,11 +367,15 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request, revi
             {d.status === "publicada" && d.meta_ids?.adset_id ? <button type="button" className="ds-button" disabled={Boolean(busy)}
               title="Abre o Estúdio de Criativos com a verba e o público do conjunto vinculado"
               onClick={() => void openCampaignCreatives(d).catch((cause) => setError(message(cause, "Não foi possível abrir os criativos.")))}>{busy === `duplicate-ad:${d.id}` ? "Abrindo…" : "Adicionar criativos nesta campanha"}</button> : null}
-            <button type="button" className="ds-button" disabled={Boolean(busy)}
+            {d.status === "publicando" && d.proposal_required ? <p className="ds-caption">
+              {d.recovery_available ? "O provedor confirmou a criação; falta concluir o registro local." : "Criação em andamento ou resultado incerto. Não recrie a campanha."}
+            </p> : null}
+            {d.recovery_available ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => void reconcile(d)}>Recuperar registro local</button> : null}
+            <button type="button" className="ds-button" disabled={Boolean(busy) || (d.status === "publicando" && d.proposal_required)}
               title="Cria outra campanha, com verba própria"
               onClick={() => void duplicate(d)}>{busy === `duplicate:${d.id}` ? "Duplicando…" : "Duplicar campanha"}</button>
             {d.ads_manager_url ? <a className="ds-button" href={d.ads_manager_url} target="_blank" rel="noreferrer">Abrir no Gerenciador</a> : null}
-            <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void remove(d)}>
+            <button type="button" className="ds-link is-quiet" disabled={Boolean(busy) || (d.status === "publicando" && d.proposal_required)} onClick={() => void remove(d)}>
               {d.status === "publicada" ? "Tirar da lista" : "Excluir"}
             </button>
           </div>
@@ -547,8 +558,19 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request, revi
           <p className="ds-caption">A campanha, o conjunto e {(editing.payload.ad.extra_ads || []).length ? "os anúncios" : "o anúncio"} serão criados PAUSADOS no Meta. A ativação posterior é feita no Gerenciador.</p>
           {!locked && metaStepIssues(editing.payload, 3).length ? <p role="alert" className="metaAdsMissing">{metaStepIssues(editing.payload, 3).join(" ")}</p> : null}
         </section> : null}
+        {!locked && step === 3 && !editing.draft.joined ? <CampaignProposalReview<AdDraft>
+          key={`${clientId}:${editing.draft.id}`} platform="meta" draftId={editing.draft.id}
+          disabled={Boolean(busy) || !audienceApproved} beforeReview={() => save()}
+          onEnrolled={() => setEditing((current) => current && current.draft.id === editing.draft.id
+            ? { ...current, draft: { ...current.draft, proposal_required: true } } : current)}
+          onPublicationError={() => { void load(); }}
+          onPublished={(draft) => {
+            upsert(draft);
+            setEditing(null);
+            setNotice("Campanha aprovada criada pausada. A ativação é uma ação separada.");
+          }} /> : null}
         {stepIssue ? <p className="ds-caption metaAdsMissing" role="alert">{stepIssue}</p> : null}
-        {editing.draft.status === "erro" && editing.draft.error ? <div className="ds-notice is-negative"><p className="ds-noticeTitle">{editing.draft.error}</p></div> : null}
+        {(editing.draft.status === "erro" || editing.draft.status === "publicando") && editing.draft.error ? <div className="ds-notice is-negative"><p className="ds-noticeTitle">{editing.draft.error}</p></div> : null}
         <div className="metaAdsFormActions">
           {editing.draft.ads_manager_url ? <a className="ds-link" href={editing.draft.ads_manager_url} target="_blank" rel="noreferrer">Abrir no Gerenciador de Anúncios</a> : <span />}
           <span className="metaAdsButtons">
@@ -557,7 +579,7 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request, revi
             {!locked ? <button type="submit" className="ds-button" disabled={Boolean(busy)}>{busy === "save" ? "Salvando…" : "Salvar rascunho"}</button> : null}
             {!locked && step < 3 ? <button type="button" className="ds-button is-primary" disabled={Boolean(busy)}
               onClick={advance}>{step === 0 ? "Avançar: conjunto de anúncios" : step === 1 ? "Avançar: anúncio" : "Revisar campanha"}</button> : null}
-            {!locked && step === 3 ? <button type="button" className="ds-button is-primary"
+            {!locked && step === 3 && !editing.draft.proposal_required ? <button type="button" className="ds-button"
               disabled={Boolean(busy) || preflightBusy || !metaPreflight?.ready || !audienceApproved || metaStepIssues(editing.payload, 3).length > 0}
               onClick={() => void publish()}>{busy === "publish" ? "Criando no Meta…" : halfway ? "Terminar de criar no Meta (pausada)" : "Criar no Meta Ads (pausada)"}</button> : null}
           </span>

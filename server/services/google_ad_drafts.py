@@ -96,6 +96,7 @@ def clean_payload(value: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def view(row: Dict[str, Any]) -> Dict[str, Any]:
+    from .media_proposals import recovery_available
     payload = row.get("payload") or {}
     ids = row.get("meta_ids") or {}
     campaign_id = str(ids.get("campaign_id") or "")
@@ -106,6 +107,8 @@ def view(row: Dict[str, Any]) -> Dict[str, Any]:
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
         "publication_available": True,
+        "proposal_required": row.get("proposal_reviews") is not None,
+        "recovery_available": recovery_available(row),
         "external_ids": ids,
         "error": row.get("error"),
         "published_at": row.get("published_at"),
@@ -118,7 +121,7 @@ def view(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def list_drafts(client_id: str) -> List[Dict[str, Any]]:
-    rows = await sb_select(TABLE, select="id,client_id,payload,created_at,updated_at",
+    rows = await sb_select(TABLE,
                            filters={"client_id": f"eq.{client_id}"}, order="created_at.desc", limit=200)
     return [view(row) for row in rows if (row.get("payload") or {}).get("platform") == PLATFORM]
 
@@ -142,11 +145,14 @@ async def create(client_id: str, user_id: str, data: Dict[str, Any]) -> Dict[str
 async def duplicate(client_id: str, draft_id: str, user_id: str) -> Dict[str, Any]:
     """Copy planning without reusing published campaign IDs or delivery state."""
     previous = await owned(client_id, draft_id)
+    if previous.get("status") == "publicando" and previous.get("proposal_reviews") is not None:
+        raise StudioError("AD_PUBLICATION_IN_PROGRESS")
     payload = clean_payload(previous.get("payload") or {})
     payload["name"] = (payload["name"][:112] + " · cópia")[:120]
     created = await sb_insert(TABLE, {
         "client_id": client_id, "payload": payload,
         "status": "rascunho", "created_by": user_id,
+        **({"proposal_reviews": []} if previous.get("proposal_reviews") is not None else {}),
     })
     if not created:
         raise StudioError("AD_SAVE_FAILED")
@@ -158,7 +164,8 @@ async def update(client_id: str, draft_id: str, data: Dict[str, Any]) -> Dict[st
     if row.get("status") in {"publicando", "publicada"}:
         raise StudioError("AD_DRAFT_LOCKED")
     payload = clean_payload(data)
-    rows = await sb_update(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{draft_id}"},
+    from .media_proposals import draft_filters
+    rows = await sb_update(TABLE, filters=draft_filters(client_id, draft_id, row),
                            patch={"payload": payload, "updated_at": datetime.now(timezone.utc).isoformat()})
     if not rows:
         raise StudioError("AD_DRAFT_NOT_FOUND")
@@ -169,4 +176,5 @@ async def delete(client_id: str, draft_id: str) -> None:
     row = await owned(client_id, draft_id)
     if row.get("status") in {"publicando", "publicada"}:
         raise StudioError("AD_DRAFT_LOCKED")
-    await sb_delete(TABLE, filters={"client_id": f"eq.{client_id}", "id": f"eq.{draft_id}"}, returning="minimal")
+    from .media_proposals import draft_filters
+    await sb_delete(TABLE, filters=draft_filters(client_id, draft_id, row), returning="minimal")

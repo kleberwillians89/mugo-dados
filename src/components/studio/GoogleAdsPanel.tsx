@@ -1,9 +1,10 @@
+import CampaignProposalReview from "./CampaignProposalReview";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Brief } from "../../app/briefs";
 import { getActiveClientId } from "../../app/activeClient";
 import {
   createGoogleCampaignDraft, deleteGoogleCampaignDraft, duplicateGoogleCampaignDraft, listGoogleCampaignDrafts,
-  getGoogleCampaignPublicationContext, publishGoogleCampaignDraft, updateGoogleCampaignDraft,
+  getGoogleCampaignPublicationContext, publishGoogleCampaignDraft, reconcileGoogleCampaignDraft, updateGoogleCampaignDraft,
   type GoogleCampaignDraft, type GoogleCampaignPayload,
 } from "../../app/googleCampaignDrafts";
 import Drawer from "../Drawer";
@@ -107,6 +108,17 @@ export default function GoogleAdsPanel({ request = null }: { request?: GooglePre
     } catch (cause) { setError(friendlyError(cause)); }
     finally { setBusy(false); }
   }
+  async function reconcile(draft: GoogleCampaignDraft) {
+    if (busy) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const { draft: recovered } = await reconcileGoogleCampaignDraft(draft.id);
+      if (getActiveClientId() !== clientId) return;
+      setDrafts(list => list.map(item => item.id === recovered.id ? recovered : item));
+      setNotice("Registro local recuperado. Confira a situação atual no Google Ads; nenhum anúncio foi recriado.");
+    } catch (cause) { if (getActiveClientId() === clientId) setError(friendlyError(cause)); }
+    finally { setBusy(false); }
+  }
   async function publish(draft: GoogleCampaignDraft) {
     if (busy || draft.status === "publicando" || draft.status === "publicada") return;
     setBusy(true); setError(null); setNotice(null);
@@ -143,12 +155,25 @@ export default function GoogleAdsPanel({ request = null }: { request?: GooglePre
       {drafts.map((draft) => <article className="googleCampaignCard" key={draft.id}>
         <div><strong>{draft.payload.name}</strong><small>{draft.payload.objective} · Pesquisa · R$ {draft.payload.daily_budget.toLocaleString("pt-BR")}/dia · {draft.status}</small>
           {draft.error ? <small className="studioError">{draft.error}</small> : null}</div>
+        {draft.status === "rascunho" || draft.status === "erro" ? <CampaignProposalReview<GoogleCampaignDraft>
+          key={`${clientId}:${draft.id}`} platform="google_ads" draftId={draft.id} disabled={busy}
+          onEnrolled={() => setDrafts((list) => list.map((item) => item.id === draft.id
+            ? { ...item, proposal_required: true } : item))}
+          onPublicationError={() => { void load(); }}
+          onPublished={(published) => {
+            setDrafts((list) => list.map((item) => item.id === published.id ? published : item));
+            setNotice("Campanha aprovada criada pausada. A ativação é uma ação separada.");
+          }} /> : null}
         <div className="googleCampaignCardActions">
           {draft.status === "publicada" && draft.ads_manager_url
             ? <a className="ds-button" href={draft.ads_manager_url} target="_blank" rel="noreferrer">Abrir no Google Ads</a>
-            : <button type="button" className="ds-button is-primary" disabled={busy || draft.status === "publicando"} onClick={() => void publish(draft)}>
-              {draft.status === "publicando" ? "Publicando…" : "Criar pausada no Google"}</button>}
-          <button type="button" className="ds-button" disabled={busy} onClick={() => void duplicate(draft)}>Duplicar campanha</button>
+            : !draft.proposal_required || draft.status === "publicando" ? <button type="button" className="ds-button" disabled={busy || draft.status === "publicando"} onClick={() => void publish(draft)}>
+              {draft.status === "publicando" ? "Publicando…" : "Criar pausada no Google"}</button> : null}
+          {draft.status === "publicando" && draft.proposal_required ? <p className="ds-caption">
+            {draft.recovery_available ? "O provedor confirmou a criação; falta concluir o registro local." : "Criação em andamento ou resultado incerto. Não recrie a campanha."}
+          </p> : null}
+          {draft.recovery_available ? <button type="button" className="ds-button" disabled={busy} onClick={() => void reconcile(draft)}>Recuperar registro local</button> : null}
+          <button type="button" className="ds-button" disabled={busy || (draft.status === "publicando" && draft.proposal_required)} onClick={() => void duplicate(draft)}>Duplicar campanha</button>
           {draft.status !== "publicada" && draft.status !== "publicando" ? <>
             <button type="button" className="ds-button" disabled={busy} onClick={() => open(draft)}>Editar</button>
             <button type="button" className="ds-link" disabled={busy} onClick={() => void remove(draft)}>Excluir</button>
