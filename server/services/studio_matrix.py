@@ -571,6 +571,36 @@ def _approval_snapshot(matrix: Dict[str, Any]) -> Dict[str, Any]:
             "opportunities": [{k: op.get(k) for k in EDIT_FIELDS + ("id", "status")} for op in matrix.get("opportunities") or []]}
 
 
+def _matches_submitted_plan(snapshot: Dict[str, Any], matrix: Dict[str, Any]) -> bool:
+    """Compare the exact submitted plan, allowing only confirmed calendar export.
+    Order may change after a write, but the same IDs and every editorial field must match.
+    """
+    if not isinstance(snapshot, dict):
+        return False
+    current = _approval_snapshot(matrix)
+    if snapshot.get("matrix") != current["matrix"]:
+        return False
+    before_rows = snapshot.get("opportunities")
+    if not isinstance(before_rows, list) or len(before_rows) != len(current["opportunities"]):
+        return False
+    before = {op.get("id"): op for op in before_rows if isinstance(op, dict)}
+    if len(before) != len(before_rows):
+        return False
+    linked_ids = {op.get("id") for op in matrix.get("opportunities", []) if op.get("calendar_item_id")}
+    for op in current["opportunities"]:
+        original = before.pop(op.get("id"), None)
+        if original is None:
+            return False
+        if original == op:
+            continue
+        if (op.get("id") in linked_ids and op.get("status") == "exportada"
+                and original.get("status") in ("sugerida", "selecionada")
+                and {**op, "status": original["status"]} == original):
+            continue
+        return False
+    return not before
+
+
 async def submit_approval(client_id: str, matrix_id: str, *, actor_id: str, actor_name: str) -> Dict[str, Any]:
     matrix = await get_matrix(client_id, matrix_id)
     if matrix.get("approval_status") == "em_revisao":
@@ -610,7 +640,7 @@ async def decide_approval(client_id: str, matrix_id: str, *, decision: str, comm
         if version != expected_version:
             raise StudioError("MATRIX_REVIEW_CHANGED")
         sent = next((e for e in reversed(matrix.get("approval_events") or []) if e.get("action") == "enviada" and e.get("version") == version), None)
-        if not sent or sent.get("snapshot") != _approval_snapshot(matrix):
+        if not sent or not _matches_submitted_plan(sent.get("snapshot"), matrix):
             raise StudioError("MATRIX_REVIEW_CHANGED")
     action = "aprovada" if decision == "aprovar" else "ajuste_solicitado"
     status = "aprovada" if decision == "aprovar" else "ajuste_solicitado"
@@ -696,6 +726,16 @@ async def update_opportunity(client_id: str, opportunity_id: str, patch: Dict[st
         if status not in USER_STATUSES:
             raise StudioError("STATUS_INVALID")
         clean["status"] = status
+    if any(key in clean for key in ("platform", "pillar", "week", "weekday", "format")):
+        parent = await get_matrix(client_id, str(current["matrix_id"]))
+        if parent.get("status") != "ativa":
+            raise StudioError("MATRIX_NOT_FOUND")
+        if clean.get("platform", current.get("platform")) not in parent.get("platforms", []):
+            raise StudioError("CHANNEL_INVALID")
+        if "pillar" in clean and clean["pillar"] not in _pillar_names({"pillars": parent.get("pillars") or []}):
+            raise StudioError("OPPORTUNITY_INVALID")
+        if "week" in clean and int(clean["week"]) > int(parent.get("weeks") or WEEKS):
+            raise StudioError("OPPORTUNITY_INVALID")
     platform = clean.get("platform", current.get("platform"))
     fmt = clean.get("format", current.get("format"))
     if fmt not in PLATFORM_FORMATS.get(platform, FORMATS):
@@ -707,7 +747,7 @@ async def update_opportunity(client_id: str, opportunity_id: str, patch: Dict[st
     if any(k in clean for k in EDIT_FIELDS):
         clean["edited"] = True
     rows = await sb_update(OPPORTUNITIES, filters={"client_id": f"eq.{client_id}", "id": f"eq.{opportunity_id}",
-                                                   "status": "neq.exportada"},
+                                                   "status": "neq.exportada", "calendar_item_id": "is.null"},
                            patch={**clean, "updated_at": _now().isoformat()})
     if not rows:
         raise StudioError("OPPORTUNITY_EXPORTED")

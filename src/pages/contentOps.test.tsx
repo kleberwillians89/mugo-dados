@@ -273,31 +273,68 @@ describe("Social Media: Matriz de conteúdo", () => {
     expect(host.textContent).toContain("1 conteúdo(s) no Calendário como rascunho");
   });
 
-  it("acrescenta, edita e descarta oportunidade sem excluir dados", async () => {
-    api.listMatrices.mockResolvedValue({ matrices: [matrix([])] });
-    api.getMatrix.mockResolvedValue({ matrix: matrix([opp("a"), opp("x", { status: "exportada", calendar_item_id: "item-x" })]) });
-    api.addOpportunity.mockResolvedValue({ opportunity: opp("new-id", { title: "Pauta adicionada", edited: true }) });
-    api.updateOpportunity.mockResolvedValue({ opportunity: opp("new-id", { title: "Pauta adicionada",status:"descartada" }) });
-    await show(<Campaigns />);
-    await act(async () => { host.querySelector<HTMLButtonElement>('.matrixCellAdd[aria-label*="Reels / Vídeo em Instagram"]')!.click(); });
-    const title = document.querySelector<HTMLInputElement>('input[required][maxlength="200"]')!;
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, "Pauta adicionada"); title.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { byText("Salvar").click(); }); await act(async () => {});
-    expect(api.addOpportunity).toHaveBeenCalledWith("m1", expect.objectContaining({ title: "Pauta adicionada", platform: "instagram", format: "reels", week: 1 }));
-    expect(host.textContent).toContain("Pauta adicionada");
-    await act(async () => { [...host.querySelectorAll<HTMLElement>(".matrixCard")].find((card) => card.getAttribute("aria-label") === "Pauta adicionada")!.querySelector<HTMLButtonElement>('button[title="Editar pauta"]')!.click(); });
-    expect(byText("Excluir")).toBeUndefined();
-    await act(async()=>byText("Fechar").click());
-    const createdCard=[...host.querySelectorAll(".matrixCard")].find(c=>c.getAttribute("aria-label")==="Pauta adicionada")!;
+  it("adiciona pauta na própria célula e descarta sem excluir dados",async()=>{
+    api.listMatrices.mockResolvedValue({matrices:[matrix([])]});
+    api.getMatrix.mockResolvedValue({matrix:matrix([opp("a"),opp("x",{status:"exportada",calendar_item_id:"item-x"})])});
+    api.addOpportunity.mockResolvedValue({opportunity:opp("new-id",{title:"Pauta adicionada",edited:true})});
+    api.updateOpportunity.mockResolvedValue({opportunity:opp("new-id",{title:"Pauta adicionada",status:"descartada"})});
+    await show(<Campaigns/>);
+    await act(async()=>host.querySelector<HTMLButtonElement>('.matrixCellAdd[aria-label*="Reels / Vídeo em Instagram"]')!.click());
+    const title=host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Escrever pauta: Reels / Vídeo em Instagram, Produto"]')!;
+    await act(async()=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value")!.set!.call(title,"Pauta adicionada");title.dispatchEvent(new Event("input",{bubbles:true}));});
+    await act(async()=>title.dispatchEvent(new FocusEvent("focusout",{bubbles:true})));
+    expect(api.addOpportunity).toHaveBeenCalledWith("m1",expect.objectContaining({title:"Pauta adicionada",platform:"instagram",format:"reels",week:1}));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    const createdCard=host.querySelector('[aria-label="Pauta adicionada"]')!;
     await act(async()=>[...createdCard.querySelectorAll("button")].find(b=>b.textContent==="Descartar")!.click());
     expect(api.updateOpportunity).toHaveBeenCalledWith("m1","new-id",{status:"descartada"});
     expect(api.deleteOpportunity).not.toHaveBeenCalled();
-    expect(host.textContent).not.toContain("Pauta adicionada");
-    const exported = [...host.querySelectorAll(".matrixCard")].find((card) => card.getAttribute("aria-label") === "Pauta x")!;
-    await act(async () => { exported.querySelector<HTMLButtonElement>('button[title="Editar pauta"]')!.click(); });
-    expect(exported.querySelector('button[title="Enviar ao Calendário"]')).not.toBeNull();
-    expect(byText("Excluir")).toBeUndefined();
-    expect(host.textContent).toContain("edite por lá");
+  });
+
+  it("nova pauta oferece uma linha editável abaixo da matriz, sem abrir modal",async()=>{
+    api.listMatrices.mockResolvedValue({matrices:[matrix([])]});
+    api.getMatrix.mockResolvedValue({matrix:matrix([opp("a")])});
+    api.addOpportunity.mockResolvedValue({opportunity:opp("b",{title:"Tema da linha"})});
+    await show(<Campaigns/>);
+    await act(async()=>byText("+ Nova pauta").click());
+    const form=host.querySelector(".matrixInlineNew")!;
+    expect(form.querySelectorAll("select")).toHaveLength(3);
+    const title=form.querySelector<HTMLInputElement>('input[required]')!;
+    await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(title,"Tema da linha");title.dispatchEvent(new Event("input",{bubbles:true}));});
+    await act(async()=>byText("Adicionar").click());
+    expect(api.addOpportunity).toHaveBeenCalledWith("m1",expect.objectContaining({title:"Tema da linha",platform:"instagram",pillar:"Produto"}));
+    expect(host.querySelector(".matrixInlineNew")).toBeNull();
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("edita data diretamente e move a pauta por arraste ou seletor",async()=>{
+    api.listMatrices.mockResolvedValue({matrices:[matrix([])]});
+    api.getMatrix.mockResolvedValue({matrix:matrix([opp("a")])});
+    api.updateOpportunity.mockImplementation(async(_m:string,_id:string,patch:object)=>({opportunity:opp("a",patch)}));
+    await show(<Campaigns/>);
+    const date=host.querySelector<HTMLInputElement>('input[aria-label="Data da pauta Pauta a"]')!;
+    await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(date,"2026-11-20");date.dispatchEvent(new Event("input",{bubbles:true}));date.dispatchEvent(new Event("change",{bubbles:true}));});
+    expect(api.updateOpportunity).toHaveBeenCalledWith("m1","a",{week:1,weekday:4});
+    const handle=host.querySelector<HTMLButtonElement>('[aria-label="Arrastar pauta Pauta a"]')!;
+    const target=host.querySelector<HTMLElement>('[data-matrix-cell="m1:instagram:Bastidores:imagem"]')!;
+    const transfer={setData:vi.fn(),effectAllowed:"",dropEffect:""};
+    const ev=(name:string)=>{const e=new Event(name,{bubbles:true,cancelable:true});Object.defineProperty(e,"dataTransfer",{value:transfer});return e;};
+    await act(async()=>{handle.dispatchEvent(ev("dragstart"));target.dispatchEvent(ev("dragover"));target.dispatchEvent(ev("drop"));});
+    expect(api.updateOpportunity).toHaveBeenCalledWith("m1","a",{platform:"instagram",pillar:"Bastidores",format:"imagem"});
+    expect(target.querySelector('[aria-label="Pauta a"]')).not.toBeNull();
+  });
+
+  it("mantém ambos os botões visíveis durante revisão e explica quando não há pautas pendentes",async()=>{
+    const review={...matrix([opp("a")]),approval_status:"em_revisao",approval_version:1};
+    api.listMatrices.mockResolvedValue({matrices:[review]});api.getMatrix.mockResolvedValue({matrix:review});
+    api.matrixToCalendar.mockResolvedValue({created:1,already:0,matrix:{...review,opportunities:[opp("a",{status:"exportada",calendar_item_id:"i1"})]}});
+    await show(<Campaigns/>);
+    expect(byText("Enviar para Aprovação Interna").disabled).toBe(true);
+    expect(byText("Enviar para o Calendário").disabled).toBe(false);
+    await act(async()=>byText("Enviar para o Calendário").click());
+    expect(api.matrixToCalendar).toHaveBeenCalledWith("m1",["a"]);
+    expect(byText("Enviar para o Calendário").disabled).toBe(true);
+    expect(host.textContent).toContain("Não há pautas novas para enviar ao Calendário.");
   });
 
   it("copia somente o tema e remove produção e alertas da matriz, preservando os dados", async () => {
@@ -313,7 +350,7 @@ describe("Social Media: Matriz de conteúdo", () => {
     expect(card.textContent).not.toContain("Oferta não confirmada");
     expect(card.textContent).not.toContain("Legenda, roteiro");
     expect(byText("Criar conteúdo")).toBeUndefined();
-    await act(async()=>card.querySelector<HTMLButtonElement>('button[title="Editar pauta"]')!.click());
+    expect(card.querySelector('button[title="Editar pauta"]')).toBeNull();
     expect(document.body.textContent).not.toContain("Legenda antiga");
     expect(document.body.textContent).not.toContain("Criar o conteúdo com a IA");
     expect(api.createOpportunityContent).not.toHaveBeenCalled();
@@ -357,17 +394,16 @@ describe("Social Media: Matriz de conteúdo", () => {
     expect(byText("Gerar com IA").disabled).toBe(true);
   });
 
-  it("edita o texto de pauta já no Calendário direto no card, sem abrir o painel", async () => {
-    api.listMatrices.mockResolvedValue({ matrices: [matrix([])] });
-    api.getMatrix.mockResolvedValue({ matrix: matrix([opp("x", { status: "exportada", calendar_item_id: "item-x" })]) });
-    api.updateOpportunity.mockResolvedValue({ opportunity: opp("x", { title: "Texto novo", status: "exportada", calendar_item_id: "item-x" }) });
-    await show(<Campaigns />);
-    const editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Editar texto da pauta Pauta x"]')!;
-    await act(async () => { editor.click(); });
-    expect(document.querySelector(".drawer, [role='dialog']")).toBeNull();
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(editor, "Texto novo"); editor.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { editor.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); }); await act(async () => {});
-    expect(api.updateOpportunity).toHaveBeenCalledWith("m1", "x", { title: "Texto novo" });
+  it("protege tema e data de pauta já vinculada ao Calendário",async()=>{
+    api.listMatrices.mockResolvedValue({matrices:[matrix([])]});
+    api.getMatrix.mockResolvedValue({matrix:matrix([opp("x",{status:"exportada",calendar_item_id:"item-x"})])});
+    await show(<Campaigns/>);
+    const card=host.querySelector('[aria-label="Pauta x"]')!;
+    expect(card.querySelector("textarea")).toBeNull();
+    expect(card.querySelector('input[type="date"]')).toBeNull();
+    expect(card.querySelector(".matrixDragHandle")).toBeNull();
+    expect(card.textContent).toContain("No Calendário");
+    expect(api.updateOpportunity).not.toHaveBeenCalled();
   });
 
   it("salva a edição direta de uma célula sem alterar a geração", async () => {

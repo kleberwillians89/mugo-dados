@@ -2117,3 +2117,21 @@
 .matrixTopActions{flex-basis:100%}.matrixMonthNav{justify-content:flex-end}.matrixMonthNav strong{color:var(--text-primary,#162b32)}@media(max-width:640px){.matrixMonthNav{margin-left:0;justify-content:space-between;flex-basis:100%}}
 
 .matrixWorkflowActions .matrixSendCalendar{background:#b79830;border-color:#b79830;color:#182020;font-weight:600}.matrixWorkflowActions .matrixSendCalendar:not(:disabled):hover{background:#c79830;border-color:#c79830}.matrixWorkflowActions .matrixSendCalendar:disabled{opacity:.5}.matrixWorkflowActions .matrixHint{margin-right:auto}.calendarReviewActions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin:16px 0}.calendarReviewActions small{color:var(--text-secondary);margin-right:auto}
+
+.matrixPanel .tacticalGrid{--matrix-channel-width:150px;--matrix-pillar-width:140px}
+.matrixPanel .tacticalGrid .tacticalChannel,.matrixPanel .tacticalGrid thead th:first-child{background:#e7eceb;position:sticky;left:0;z-index:2}
+.matrixPanel .tacticalGrid .tacticalPillar,.matrixPanel .tacticalGrid thead th:nth-child(2){background:#f3e9d9;position:sticky;left:var(--matrix-channel-width);z-index:2}
+.matrixPanel .tacticalGrid thead th:first-child{width:var(--matrix-channel-width)}
+.matrixPanel .tacticalGrid thead th:nth-child(2){width:var(--matrix-pillar-width)}
+.matrixPanel .matrixCellEditor{min-height:40px;resize:none;overflow:hidden}
+.matrixPanel .matrixEmptyEditor{min-height:38px}
+.matrixDateInput{position:relative;display:inline-flex;align-items:center;min-width:64px;cursor:pointer}
+.matrixDateInput input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.matrixDateInput:focus-within{outline:2px solid #b79830;border-radius:4px}
+.matrixDragHandle:not(:disabled){cursor:grab}.matrixDragHandle:active{cursor:grabbing}
+.matrixInlineNew{display:flex;align-items:end;flex-wrap:wrap;gap:8px;width:100%;text-align:left}
+.matrixInlineNew label{display:grid;gap:4px;min-width:100px;flex:1;font-size:12px}
+.matrixInlineNew label:nth-child(5){flex:3;min-width:180px}
+.matrixInlineNew input,.matrixInlineNew select{max-width:100%;padding:8px;border:1px solid #d6dbda;border-radius:6px;font:inherit}
+.matrixActionHint{flex-basis:100%;text-align:right;color:var(--text-secondary)}
+.matrixActionHint:empty{display:none}

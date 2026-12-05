@@ -1,7 +1,6 @@
 import { uiMessage as message } from "../../app/uiMessage";
-import { Send } from "lucide-react";
+import { Send, GripVertical } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Drawer from "../Drawer";
 import { BRAND_PROFILE_SAVED, getBrandProfile, STUDIO_FORMATS, type BrandProfile, type StudioFormat } from "../../app/studio";
 import { useWork } from "../../app/WorkContext";
 import { getActiveClientId } from "../../app/activeClient";
@@ -15,7 +14,6 @@ import { listBriefs, type Brief } from "../../app/briefs";
 import { linkTaskWork, taskDirection } from "../../app/taskWork";
 import KanbanTaskStart from "../work/KanbanTaskStart";
 
-const NEW_OPPORTUNITY_ID = "__new_opportunity__";
 // Await in-flight writes when the same user returns to the same company.
 // Keep only promises, not copies of brand content, in browser memory.
 const matrixWrites = new Map<string,Set<Promise<unknown>>>();
@@ -46,7 +44,7 @@ function slotFromDate(weekStart: string, value: string, weeks = 4): { week: numb
   const start = new Date(`${weekStart.slice(0, 10)}T12:00:00`);
   const chosen = new Date(`${value}T12:00:00`);
   const days = Math.round((chosen.getTime() - start.getTime()) / 86_400_000);
-  if (days < 0 || days >= 7 * weeks) return null;
+  if (!Number.isFinite(days) || days < 0 || days >= 7 * weeks) return null;
   return { week: Math.floor(days / 7) + 1, weekday: days % 7 };
 }
 
@@ -107,7 +105,18 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
   const [notice, setNotice] = useState<string | null>(null);
   const [platform, setPlatform] = useState<Platform | "todas">("todas");
   const [showDiscarded, setShowDiscarded] = useState(false);
-  const [editing, setEditing] = useState<Opportunity | null>(null);
+  const [newCell,setNewCell] = useState<string|null>(null);
+  const [adding,setAdding] = useState(false);
+  const [highlight,setHighlight] = useState<string|null>(null);
+  const dragId=useRef<string|null>(null);
+  const editing=adding || Boolean(newCell);
+  useEffect(()=>{
+    if(!highlight)return;
+    const target=Array.from(document.querySelectorAll<HTMLElement>("[data-matrix-pauta]")).find(el=>el.dataset.matrixPauta===highlight);
+    target?.scrollIntoView?.({block:"nearest"});
+    target?.querySelector("textarea")?.focus();
+    setHighlight(null);
+  },[highlight,matrix?.id]);
   const [weeks, setWeeks] = useState(4);
   const [start, setStart] = useState("");
   const [briefs, setBriefs] = useState<Brief[]>([]);
@@ -155,7 +164,7 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
           window.history.replaceState(window.history.state,"",currentUrl);
         }
         const opportunity = opened.opportunities.find((item) => item.id === opportunityId);
-        if (opportunity) setEditing(opportunity);
+        if (opportunity) setHighlight(opportunity.id);
       } else { setMatrix(null); setMonth(reference); remember(reference); setStart(reference===isoDay(new Date()).slice(0,7)?"":reference+"-01"); }
     } catch (cause) { setError(message(cause, "Não foi possível carregar a matriz.")); }
     finally { setLoading(false); }
@@ -186,7 +195,7 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
     if (!value) return;
     const r=await run("month",()=>listMatrices({month:value,includeArchived:true}),"Não foi possível consultar o mês.");
     if (!r || getActiveClientId()!==clientId) return;
-    setMonth(value); setList(r.matrices||[]); setEditing(null);
+    setMonth(value); setList(r.matrices||[]); setAdding(false);setNewCell(null);
     const first=r.matrices?.find(m=>m.status!=="arquivada")||r.matrices?.[0];
     if(first) { remember(value,first.id); setMatrix(null); await open(first.id,value); }
     else {remember(value);setMatrix(null);setStart(value===isoDay(new Date()).slice(0,7)?"":value+"-01");setWeeks(4);setBriefMode("none");setBriefId("");setDirection("");setFromTask(null);}
@@ -242,13 +251,13 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
   }
 
   async function submitApproval() {
-    if (!matrix || hasPendingCells || editing) return;
+    if (!matrix || !canManage || busy || hasPendingCells || editing || matrix.approval_status==="em_revisao" || matrix.approval_status==="aprovada") return;
     const r = await run("approval", () => submitMatrixApproval(matrix.id), "Não foi possível enviar para aprovação interna.");
     if (r) { setMatrix(r.matrix); setNotice(`Matriz v${r.matrix.approval_version || 1} enviada para aprovação interna.`); }
   }
 
   async function setStatus(op: Opportunity, status: "sugerida" | "selecionada" | "descartada") {
-    if (hasPendingCells || busy || editing) return;
+    if (!canManage || hasPendingCells || busy || editing) return;
     if (status === "descartada" && linked(op) && !window.confirm("Descartar apenas da matriz? O conteúdo no Calendário será preservado.")) return;
     const r = await run(`s:${op.id}`, () => updateOpportunity(op.matrix_id, op.id, { status }), "Não foi possível atualizar.");
     if (r) replace(r.opportunity);
@@ -266,7 +275,7 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
   }, [matrix, platform, visible]);
   /** Envia ao Calendário como rascunho. Repetir não duplica (o servidor guarda a pauta de cada oportunidade). */
   async function exportIds(ids: string[], key = "export") {
-    if (!matrix || !ids.length || busy || hasPendingCells || editing || matrix.approval_status==="em_revisao") return;
+    if (!matrix || !canManage || !ids.length || busy || hasPendingCells || editing) return;
     const r = await run(key, () => matrixToCalendar(matrix.id, ids), "Não foi possível enviar ao Calendário.");
     if (r) {
       setMatrix(r.matrix);
@@ -280,7 +289,7 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
         : "Esses conteúdos já estavam no Calendário.");
     }
   }
-  const pending = (items: Opportunity[]) => items.filter((o) => o.status !== "descartada" && !linked(o)).map((o) => o.id);
+  const pending = (items: Opportunity[]) => items.filter((o) => o.status !== "descartada" && !linked(o) && o.title.trim()).map((o) => o.id);
   const pendingIds = pending(matrix?.opportunities || []);
 
   async function copyText(op: Opportunity) {
@@ -288,10 +297,30 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
     try { await navigator.clipboard.writeText(text); setNotice("Tema copiado."); } catch { /* segue na tela */ }
   }
 
-  const newOpportunity = (rowPlatform: Platform, pillar: string, format: StudioFormat): Opportunity | null => matrix ? {
-    id: NEW_OPPORTUNITY_ID, matrix_id: matrix.id, platform: rowPlatform, pillar, week: 1, weekday: 2,
-    format, title: "", hook: null, angle: null, caption_draft: null, rationale: null,
-    status: "sugerida", edited: true, position: matrix.opportunities.length, calendar_item_id: null, guard: [] } : null;
+  async function savePauta(op:Opportunity,patch:OpportunityPatch){
+    if(!matrix||!canManage||op.matrix_id!==matrix.id||getActiveClientId()!==clientId)return false;
+    const result=await run("e:"+op.id,()=>updateOpportunity(op.matrix_id,op.id,patch),"Não foi possível salvar a pauta.");
+    if(result){replace(result.opportunity);if(linked(op))onCalendarChanged?.();}
+    return Boolean(result);
+  }
+  async function addPauta(input:OpportunityCreate){
+    if(!matrix||!canManage||getActiveClientId()!==clientId)return false;
+    const id=matrix.id;
+    const result=await run("new-cell",()=>addOpportunity(id,input),"Não foi possível salvar a pauta.");
+    if(result){
+      setMatrix(current=>current?.id===id?{...current,approval_status:"rascunho",opportunities:[...current.opportunities,result.opportunity]}:current);
+      setNewCell(null);setAdding(false);
+    }
+    return Boolean(result);
+  }
+  async function movePauta(id:string,targetPlatform:Platform,pillar:string,formats:StudioFormat[]){
+    if(!canManage||busy||hasPendingCells||editing||!matrix)return;
+    const op=matrix.opportunities.find(item=>item.id===id);
+    if(!op||linked(op)||op.status==="descartada")return;
+    const format=formats.includes(op.format)?op.format:formats[0];
+    if(!format||(op.platform===targetPlatform&&op.pillar===pillar&&op.format===format))return;
+    await savePauta(op,{platform:targetPlatform,pillar,format});
+  }
 
   const counts = (p: Platform) => (matrix?.opportunities || []).filter((o) => o.platform === p && o.status !== "descartada").length;
   const pillars = (profile?.pillars || []).map((pillar) => pillar.name).filter(Boolean);
@@ -386,13 +415,13 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
 
       <section className="tacticalMatrix" aria-label="Matriz Tática de Conteúdo">
         <div className="tacticalPlatforms" role="tablist" aria-label="Plataforma">
-          <button type="button" role="tab" aria-selected={platform === "todas"} className={platform === "todas" ? "is-active" : ""} disabled={hasPendingCells||Boolean(busy)} onClick={() => setPlatform("todas")}>Todas</button>
+          <button type="button" role="tab" aria-selected={platform === "todas"} className={platform === "todas" ? "is-active" : ""} disabled={hasPendingCells||Boolean(busy)||editing} onClick={() => setPlatform("todas")}>Todas</button>
           {PLATFORM_ORDER.filter((p) => matrix.platforms.includes(p)).map((p) => <button key={p} type="button" role="tab" aria-selected={platform === p}
-            className={platform === p ? "is-active" : ""} disabled={hasPendingCells||Boolean(busy)} onClick={() => setPlatform(p)}>{PLATFORM_LABEL[p]}<span>{counts(p)}</span></button>)}
+            className={platform === p ? "is-active" : ""} disabled={hasPendingCells||Boolean(busy)||editing} onClick={() => setPlatform(p)}>{PLATFORM_LABEL[p]}<span>{counts(p)}</span></button>)}
           <label className="tacticalDiscarded"><input type="checkbox" checked={showDiscarded} onChange={(e) => setShowDiscarded(e.target.checked)} />Mostrar descartadas{discarded ? ` (${discarded})` : ""}</label>
         </div>
 
-        <p className="matrixHint">Escreva o tema diretamente na célula. Edite a pauta para ajustar canal, formato, pilar e data.</p>
+        <p className="matrixHint">Edite o tema e a data na célula. Arraste a pauta pela alça para mudar canal, pilar ou formato.</p>
         <div className="matrixGridWrap"><table className="matrixGrid tacticalGrid">
           <thead><tr><th scope="col">Canal</th><th scope="col">Pilar</th>
             {FORMAT_COLUMNS.map((col) => <th key={col.key} scope="col">{col.label}</th>)}</tr></thead>
@@ -409,72 +438,68 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
                 if (!supported.length) return <td key={col.key} className="is-unavailable" aria-label={`${PLATFORM_LABEL[row.platform]} não tem ${col.label}`}><span className="matrixNa">—</span></td>;
                 const cell = visible.filter((o) => o.platform === row.platform && o.pillar === row.pillar && col.formats.includes(o.format))
                   .sort((a, b) => a.week * 7 + a.weekday - (b.week * 7 + b.weekday));
-                return <td key={col.key}>{cell.map((op) =>
-                  <OpportunityCard key={op.id} op={op} weekStart={matrix.week_start} busy={busy} canManage={canManage} canSend={matrix.approval_status!=="em_revisao"&&!hasPendingCells&&!editing} onEdit={() => {if(!hasPendingCells&&!busy)setEditing(op);}} onPending={onCellPending} onStatus={(status) => void setStatus(op, status)}
-                    onCopy={() => void copyText(op)} onExport={() => {if(!hasPendingCells&&matrix.approval_status!=="em_revisao")void exportIds([op.id], `export:${op.id}`);}}
-                    onTitle={async (title) => { if(getActiveClientId()!==clientId)return false; const result = await run(`e:${op.id}`, () => updateOpportunity(op.matrix_id, op.id, { title }), "Não foi possível salvar a pauta."); if (result) replace(result.opportunity); return Boolean(result); }} />)}
-                  {canManage && !cell.length ? <NewCell key={matrix.id+":"+row.platform+":"+row.pillar+":"+col.key} cellKey={matrix.id+":"+row.platform+":"+row.pillar+":"+col.key} onPending={onCellPending} disabled={Boolean(busy)} label={`${col.label} em ${PLATFORM_LABEL[row.platform]}, ${row.pillar}`} onSave={async (title) => {
-                    if(getActiveClientId()!==clientId)return false;
-                    const draft = newOpportunity(row.platform, row.pillar, supported[0]);
-                    if (!draft) return false;
-                    const result = await run("new-cell", () => addOpportunity(draft.matrix_id, { platform: draft.platform, pillar: draft.pillar, format: draft.format, week: draft.week, weekday: draft.weekday, title, hook: null, angle: null, caption_draft: null, rationale: null }), "Não foi possível salvar a pauta.");
-                    if (result) setMatrix((current) => current?.id === draft.matrix_id ? { ...current, approval_status:"rascunho", opportunities: [...current.opportunities, result.opportunity] } : current);
-                    return Boolean(result);
-                  }} /> : null}
-                  {canManage ? <button type="button" className="matrixCellAdd" aria-label={`Adicionar ${col.label} em ${PLATFORM_LABEL[row.platform]}, ${row.pillar}`}
-                    disabled={hasPendingCells||Boolean(busy)} onClick={() => setEditing(newOpportunity(row.platform, row.pillar, supported[0]))}>+</button> : null}</td>;
+                const key=matrix.id+":"+row.platform+":"+row.pillar+":"+col.key;
+                const addInline=async(title:string)=>addPauta({platform:row.platform,pillar:row.pillar,format:supported[0],week:1,weekday:2,title,hook:null,angle:null,caption_draft:null,rationale:null});
+                return <td key={col.key} data-matrix-cell={key}
+                  onDragOver={e=>{if(dragId.current&&canManage&&!busy&&!hasPendingCells&&!editing){e.preventDefault();e.dataTransfer.dropEffect="move";}}}
+                  onDrop={e=>{e.preventDefault();const id=dragId.current;dragId.current=null;if(id)void movePauta(id,row.platform,row.pillar,supported);}}>
+                  {cell.map(op=><OpportunityCard key={op.id} op={op} weekStart={matrix.week_start} weeks={matrixWeeks(matrix)} busy={busy} canManage={canManage}
+                    canSend={!hasPendingCells&&!editing} canMove={!hasPendingCells&&!editing&&!busy}
+                    onDragStart={e=>{dragId.current=op.id;e.dataTransfer.setData("text/plain",op.id);e.dataTransfer.effectAllowed="move";}}
+                    onDragEnd={()=>{dragId.current=null;}} destinations={rows.flatMap(r=>FORMAT_COLUMNS.flatMap(c=>{const formats=c.formats.filter(f=>PLATFORM_FORMATS[r.platform].includes(f));return formats.length?[{platform:r.platform,pillar:r.pillar,formats,label:PLATFORM_LABEL[r.platform]+" · "+r.pillar+" · "+c.label}]:[]}))}
+                    onMove={dest=>void movePauta(op.id,dest.platform,dest.pillar,dest.formats)} onPending={onCellPending} onStatus={status=>void setStatus(op,status)}
+                    onCopy={()=>void copyText(op)} onExport={()=>void exportIds([op.id],"export:"+op.id)}
+                    onTitle={title=>savePauta(op,{title})} onDate={slot=>savePauta(op,slot)} />)}
+                  {canManage && (!cell.length || newCell===key) ? <NewCell key={key} cellKey={key} onPending={onCellPending} disabled={Boolean(busy)}
+                    autoFocus={newCell===key} label={col.label+" em "+PLATFORM_LABEL[row.platform]+", "+row.pillar} onSave={addInline} /> : null}
+                  {canManage ? <button type="button" className="matrixCellAdd" aria-label={"Adicionar "+col.label+" em "+PLATFORM_LABEL[row.platform]+", "+row.pillar}
+                    disabled={hasPendingCells||Boolean(busy)||adding} onClick={()=>{setNewCell(key);window.requestAnimationFrame(()=>Array.from(document.querySelectorAll<HTMLElement>("[data-matrix-cell]")).find(el=>el.dataset.matrixCell===key)?.querySelector<HTMLTextAreaElement>(".matrixEmptyEditor")?.focus());}}>+</button> : null}
+                  {newCell===key&&!hasPendingCells&&!busy ? <button type="button" className="ds-link" onClick={()=>setNewCell(null)}>Cancelar</button>:null}
+                </td>;
               })}
             </tr>)}</tbody>;
           })}
         </table></div>
-        {canManage && rows.length ? <div className="matrixAddRow"><button type="button" className="ds-button" disabled={Boolean(busy)||hasPendingCells} onClick={() => { const row = rows[0]; setEditing(newOpportunity(row.platform, row.pillar, PLATFORM_FORMATS[row.platform][0])); }}>+ Adicionar pauta</button></div> : null}
+        {canManage && rows.length ? <div className="matrixAddRow">
+          {adding ? <InlineNewPauta matrix={matrix} initialPlatform={rows[0].platform} initialPillar={rows[0].pillar} busy={Boolean(busy)} onSave={addPauta} onCancel={()=>setAdding(false)} />
+            : <button type="button" className="ds-button" disabled={Boolean(busy)||hasPendingCells||Boolean(newCell)} onClick={()=>setAdding(true)}>+ Nova pauta</button>}
+        </div> : null}
         {!rows.length ? <div className="studioEmpty is-slim"><p>Nenhuma oportunidade nesta plataforma.</p></div> : null}
       </section>
 
       <div className="matrixWorkflowActions" aria-live="polite">
         <span className="matrixHint">{archived ? "Matriz arquivada · consulta preservada" : hasPendingCells ? "Salvando edições…" : "Matriz salva no servidor"} · {matrix.approval_status==="em_revisao"?"Em aprovação interna":matrix.approval_status==="aprovada"?"Aprovada internamente":matrix.approval_status==="ajuste_solicitado"?"Ajuste solicitado":"Rascunho"}</span>
-        {canManage && matrix.approval_status!=="em_revisao" && matrix.approval_status!=="aprovada" ? <button type="button" className="ds-button is-primary" disabled={Boolean(busy)||hasPendingCells||Boolean(editing)||!activeCount} onClick={()=>void submitApproval()}>{busy==="approval"?"Enviando…":"Enviar para Aprovação Interna"}</button> : null}
-        {canManage ? <button type="button" className="ds-button matrixSendCalendar" disabled={Boolean(busy)||hasPendingCells||Boolean(editing)||matrix.approval_status==="em_revisao"||!pendingIds.length} onClick={()=>void exportIds(pendingIds)} title="Encaminha todas as pautas ainda não enviadas, inclusive de outros canais">{busy==="export"?"Enviando…":"Enviar para o Calendário"}</button> : null}
+        <button type="button" className="ds-button is-primary" disabled={!canManage||Boolean(busy)||hasPendingCells||editing||!activeCount||matrix.approval_status==="em_revisao"||matrix.approval_status==="aprovada"} onClick={()=>void submitApproval()}>{busy==="approval"?"Enviando…":"Enviar para Aprovação Interna"}</button>
+        <button type="button" className="ds-button matrixSendCalendar" disabled={!canManage||Boolean(busy)||hasPendingCells||editing||!pendingIds.length} onClick={()=>void exportIds(pendingIds)}>{busy==="export"?"Enviando…":"Enviar para o Calendário"}</button>
+        <small className="matrixActionHint">{!canManage?(archived?"Matriz arquivada: somente consulta.":"Sem permissão de edição nesta empresa."):hasPendingCells?"Conclua o salvamento das edições para encaminhar.":editing?"Conclua ou cancele a nova pauta.":matrix.approval_status==="em_revisao"?"A matriz já está em aprovação interna. ":matrix.approval_status==="aprovada"?"A matriz já foi aprovada internamente. ":""}{canManage&&!pendingIds.length?"Não há pautas novas para enviar ao Calendário.":null}</small>
       </div>
     </> : null}
 
-    <OpportunityDrawer key={editing?.id || "none"} op={editing} busy={busy} canManage={canManage} pillars={[...new Set([...(matrix?.pillars || []).map((p) => p.name), ...pillars])]}
-      platforms={matrix?.platforms || PLATFORM_ORDER} weekStart={matrix?.week_start || ""} weeks={matrixWeeks(matrix)} isNew={editing?.id === NEW_OPPORTUNITY_ID} onClose={() => setEditing(null)}
-      onSave={async (patch, close = true) => {
-        if (!editing || getActiveClientId()!==clientId) throw new Error("Empresa alterada.");
-        if (editing.id === NEW_OPPORTUNITY_ID) {
-          const draft = { ...editing, ...patch };
-          const input: OpportunityCreate = { platform: draft.platform, pillar: draft.pillar, week: draft.week, weekday: draft.weekday,
-            format: draft.format, title: draft.title, hook: draft.hook, angle: draft.angle,
-            caption_draft: draft.caption_draft, rationale: draft.rationale, script: draft.script || null, visual_idea: draft.visual_idea || null };
-          const r = await run(`e:${NEW_OPPORTUNITY_ID}`, () => addOpportunity(editing.matrix_id, input), "Não foi possível acrescentar a oportunidade.");
-          if (r) { setMatrix((current) => current?.id===editing.matrix_id ? { ...current, approval_status:"rascunho", opportunities: [...current.opportunities, r.opportunity] } : current); setEditing(close?null:r.opportunity); } else throw new Error("Não foi possível salvar.");
-        } else {
-          const r = await run(`e:${editing.id}`, () => updateOpportunity(editing.matrix_id, editing.id, patch), "Não foi possível salvar.");
-          if (r) { replace(r.opportunity); setEditing(close ? null : r.opportunity); } else throw new Error("Não foi possível salvar.");
-        }
-      }}
-      />
   </section>;
 }
 
-function OpportunityCard({ op, weekStart, busy, canManage, onEdit, onStatus, onTitle, onCopy, onExport, onPending, canSend }: {
-  op: Opportunity; weekStart: string; busy: string | null; canManage: boolean; canSend: boolean; onEdit: () => void; onStatus: (s: "sugerida" | "selecionada" | "descartada") => void;
+type Destination={platform:Platform;pillar:string;formats:StudioFormat[];label:string};
+function OpportunityCard({ op, weekStart, busy, canManage, onStatus, onTitle, onCopy, onExport, onPending, canSend, weeks, onDate, canMove, onDragStart, onDragEnd, destinations, onMove }: {
+  op: Opportunity; weekStart: string; busy: string | null; canManage: boolean; canSend: boolean; weeks:number; canMove:boolean; onDate:(slot:{week:number;weekday:number})=>Promise<boolean>; onDragStart:(e:React.DragEvent<HTMLButtonElement>)=>void;onDragEnd:()=>void; destinations:Destination[];onMove:(dest:Destination)=>void; onStatus: (s: "sugerida" | "selecionada" | "descartada") => void;
   onPending:(key:string,pending:boolean)=>void; onTitle: (title: string) => Promise<boolean>; onCopy: () => void; onExport: () => void;
 }) {
   const locked = linked(op);
-  return <article className={`matrixCard tacticalCell is-${op.status}`} aria-label={op.title}>
+  const [moving,setMoving]=useState(false);
+  return <article className={`matrixCard tacticalCell is-${op.status}`} aria-label={op.title} data-matrix-pauta={op.id}>
     <header>
-      <small className="matrixDate" title="Data sugerida para publicar">{shortDate(weekStart, op.week, op.weekday)}</small>
+      {canManage&&!locked&&op.status!=="descartada" ? <label className="matrixDateInput"><span className="matrixDate">{shortDate(weekStart,op.week,op.weekday)}</span><input type="date" aria-label={"Data da pauta "+op.title} value={opportunityDate(weekStart,op.week,op.weekday)}
+        min={weekStart.slice(0,10)} max={opportunityDate(weekStart,weeks,6)} disabled={Boolean(busy)||!canMove} onClick={e=>{try{e.currentTarget.showPicker?.();}catch{/* native picker */}}} onChange={e=>{const slot=slotFromDate(weekStart,e.target.value,weeks);if(slot)void onDate(slot);}}/></label>
+        : <small className="matrixDate" title="Data sugerida para publicar">{shortDate(weekStart,op.week,op.weekday)}</small>}
       {op.format === "video" ? <span className="studioChip">{STUDIO_FORMATS[op.format]}</span> : null}
       <span className="tacticalCellActions">
         <button type="button" title="Copiar" aria-label={`Copiar ${op.title}`} onClick={onCopy}>⧉</button>
-        <button type="button" title="Editar pauta" aria-label={`Editar pauta ${op.title}`} onClick={onEdit}>✎</button>
+        {canManage&&!locked&&op.status!=="descartada"?<button type="button" className="matrixDragHandle" aria-label={"Arrastar pauta "+op.title} title="Arraste ou clique para mover" onClick={()=>setMoving(v=>!v)} aria-expanded={moving} draggable={canMove} disabled={!canMove} onDragStart={onDragStart} onDragEnd={onDragEnd}><GripVertical size={14}/></button>:null}
         {canManage && op.status !== "descartada" ? <button type="button" title="Enviar ao Calendário" aria-label={`Enviar ${op.title} ao Calendário`}
           disabled={Boolean(busy)||!canSend} onClick={onExport}><Send className="uiGlyph" size={14} aria-hidden="true" /></button> : null}
       </span>
     </header>
-    {canManage && op.status!=="descartada" && (!linked(op) || op.status==="exportada") ? <InlineTitle key={op.title} op={op} disabled={Boolean(busy)} onSave={onTitle} onPending={onPending}/>
+    {moving&&canMove&&!locked?<select aria-label={"Mover pauta "+op.title} value="" onChange={e=>{const dest=destinations[Number(e.target.value)];if(dest){setMoving(false);onMove(dest);}}}><option value="">Mover para…</option>{destinations.map((dest,i)=><option key={i} value={i}>{dest.label}</option>)}</select>:null}
+    {canManage && op.status!=="descartada" && !linked(op) ? <InlineTitle key={op.title} op={op} disabled={Boolean(busy)} onSave={onTitle} onPending={onPending}/>
       : <p className="matrixCardText">{op.title}</p>}
     <footer>
       {locked ? <span className="studioChip is-on">✓ No Calendário</span> : null}
@@ -530,9 +555,9 @@ function useCellSave(key:string,initial:string,onSave:(value:string)=>Promise<bo
   },[key]);
   return {value,change,flush,failed};
 }
-function NewCell({ disabled,label,onSave,cellKey,onPending }: { disabled:boolean; label:string; onSave:(title:string)=>Promise<boolean>;cellKey:string;onPending:(key:string,pending:boolean)=>void }) {
+function NewCell({ disabled,label,onSave,cellKey,onPending,autoFocus=false }: { disabled:boolean; label:string; onSave:(title:string)=>Promise<boolean>;cellKey:string;onPending:(key:string,pending:boolean)=>void;autoFocus?:boolean }) {
   const {value,change,flush,failed}=useCellSave(cellKey,"",onSave,onPending,disabled);
-  return <><textarea className="matrixCellEditor matrixEmptyEditor" aria-label={`Escrever pauta: ${label}`} placeholder="—" rows={3} maxLength={200}
+  return <><textarea className="matrixCellEditor matrixEmptyEditor" aria-label={`Escrever pauta: ${label}`} placeholder="—" autoFocus={autoFocus} rows={2} maxLength={200}
     value={value} disabled={disabled} onChange={e=>change(e.target.value)} onBlur={()=>void flush()}
     onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();e.currentTarget.blur();}}}/>
     {failed?<button type="button" className="ds-link" onClick={()=>void flush()}>Tentar salvar novamente</button>:null}</>;
@@ -547,70 +572,26 @@ function InlineTitle({op,disabled,onSave,onPending}:{op:Opportunity;disabled:boo
     {failed?<button type="button" className="ds-link" onClick={()=>void flush()}>Tentar salvar novamente</button>:null}</>;
 }
 
-function OpportunityDrawer({ op, busy, canManage, pillars, platforms, weekStart, weeks = 4, isNew, onClose, onSave }: {
-  op: Opportunity | null; busy: string | null; canManage: boolean; pillars: string[]; platforms: Platform[];
-  weekStart: string; weeks?: number; isNew: boolean; onClose: () => void; onSave: (patch: OpportunityPatch, close?: boolean) => Promise<void>;
-}) {
-  // O componente é recriado (key) a cada oportunidade aberta ou refinada: o rascunho nasce dela.
-  const [draft, setDraft] = useState<Opportunity | null>(op);
-  const locked = !op || linked(op) || !canManage;
-  const formats = draft ? PLATFORM_FORMATS[draft.platform] : [];
-  const set = (patch: Partial<Opportunity>) => setDraft((d) => (d ? { ...d, ...patch } : d));
-  const changed: OpportunityPatch = {};
-  if (draft && op) (["platform", "pillar", "week", "weekday", "format", "title"] as const).forEach((k) => {
-    if (draft[k] !== op[k]) (changed as Record<string, unknown>)[k] = draft[k] ?? "";
-  });
-  const dirty = Object.keys(changed).length > 0;
-  const savingRef = useRef(false);
-  const [saveError,setSaveError] = useState(false);
-  useEffect(()=>{setDraft(op);setSaveError(false);},[op]);
-  useEffect(()=>{
-    if (!dirty || locked) return;
-    const guard=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue="";};
-    window.addEventListener("beforeunload",guard);
-    return ()=>window.removeEventListener("beforeunload",guard);
-  },[dirty,locked]);
-  async function saveDraft(close: boolean) {
-    if (savingRef.current || busy || locked || !draft?.title.trim()) return;
-    savingRef.current = true;
-    setSaveError(false);
-    try { await onSave(changed,close); } catch {setSaveError(true);} finally {savingRef.current=false;}
+function InlineNewPauta({matrix,initialPlatform,initialPillar,busy,onSave,onCancel}:{matrix:Matrix;initialPlatform:Platform;initialPillar:string;busy:boolean;onSave:(input:OpportunityCreate)=>Promise<boolean>;onCancel:()=>void}){
+  const [platform,setPlatform]=useState(initialPlatform);
+  const [pillar,setPillar]=useState(initialPillar);
+  const [format,setFormat]=useState<StudioFormat>(PLATFORM_FORMATS[initialPlatform][0]);
+  const [date,setDate]=useState(opportunityDate(matrix.week_start,1,2));
+  const [title,setTitle]=useState("");
+  const slot=slotFromDate(matrix.week_start,date,matrixWeeks(matrix));
+  useEffect(()=>{if(!title.trim())return;const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard);},[title]);
+  const saving=useRef(false);
+  async function save(){
+    if(saving.current||busy||!title.trim()||!slot)return;
+    saving.current=true;
+    try{await onSave({platform,pillar,format,...slot,title:title.trim(),hook:null,angle:null,caption_draft:null,rationale:null});}finally{saving.current=false;}
   }
-  const latest=useRef({dirty,locked,saveError,valid:false,saveDraft});
-  latest.current={dirty,locked,saveError,valid:Boolean(draft?.title.trim()),saveDraft};
-  useEffect(()=>()=>{const last=latest.current;if(last.dirty&&!last.locked&&!last.saveError&&last.valid)void last.saveDraft(false);},[]);
-  // Save both existing and new titled entries after typing stops.
-  useEffect(()=>{
-    if (!dirty || locked || busy || saveError || !draft?.title.trim()) return;
-    const timer=window.setTimeout(()=>void saveDraft(false),1200);
-    return ()=>window.clearTimeout(timer);
-  },[draft,op,dirty,locked,isNew,busy,saveError]);
-  if (!op || !draft) return <Drawer open={false} title="" onClose={onClose}><span /></Drawer>;
-  const closeDrawer=()=>{if(busy||savingRef.current)return;if(dirty&&!locked){if(draft.title.trim())void saveDraft(true);else if(window.confirm("Descartar pauta sem título?"))onClose();}else onClose();};
-  return <Drawer open title={isNew ? "Nova pauta" : locked && linked(op) ? "No Calendário" : "Pauta"} width="lg" onClose={closeDrawer}
-    description={linked(op) ? "Já virou post no Calendário: edite por lá (arte, aprovação e agendamento)." : "Defina o tema, formato, pilar e data da postagem. Produza o conteúdo no Calendário."}>
-    <form className="studioForm" onSubmit={(e) => { e.preventDefault(); if (dirty || isNew) void saveDraft(true); }}>
-      {!locked ? <p className="matrixHint" role="status">{saveError ? "Não foi possível salvar. Use Salvar para tentar novamente." : busy ? "Salvando…" : dirty ? "Alterações pendentes" : "Tudo salvo"}</p> : null}
-      <div className="studioRow">
-        <label>Plataforma<select value={draft.platform} disabled={locked || Boolean(busy)} onChange={(e) => {
-          const p = e.target.value as Platform; set({ platform: p, format: PLATFORM_FORMATS[p].includes(draft.format) ? draft.format : PLATFORM_FORMATS[p][0] });
-        }}>{PLATFORM_ORDER.filter((p) => platforms.includes(p) || p === draft.platform).map((p) => <option key={p} value={p}>{PLATFORM_LABEL[p]}</option>)}</select></label>
-        <label>Formato<select value={draft.format} disabled={locked || Boolean(busy)} onChange={(e) => set({ format: e.target.value as StudioFormat })}>
-          {formats.map((f) => <option key={f} value={f}>{STUDIO_FORMATS[f]}</option>)}</select></label>
-      </div>
-      <div className="studioRow">
-        <label>Pilar<select value={draft.pillar} disabled={locked || Boolean(busy)} onChange={(e) => set({ pillar: e.target.value })}>
-          {[...new Set([draft.pillar, ...pillars])].map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
-        <label>Data sugerida para publicar<input type="date" value={opportunityDate(weekStart, draft.week, draft.weekday)} disabled={locked || Boolean(busy)}
-          min={weekStart.slice(0, 10)} max={opportunityDate(weekStart, weeks, 6)} onChange={(e) => { const slot = slotFromDate(weekStart, e.target.value, weeks); if (slot) set(slot); }} /></label>
-      </div>
-      <label>Pauta<input required maxLength={200} value={draft.title} disabled={locked || Boolean(busy)} onChange={(e) => set({ title: e.target.value })} /></label>
-      {!locked ? <>
-        <div className="studioActions">
-          <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={closeDrawer}>Fechar</button>
-          <button className="ds-button is-primary" disabled={Boolean(busy) || !draft.title.trim() || (!dirty && !isNew)}>{busy === `e:${op.id}` ? "Salvando…" : "Salvar"}</button>
-        </div>
-      </> : null}
-    </form>
-  </Drawer>;
+  return <form className="matrixInlineNew" onSubmit={e=>{e.preventDefault();void save();}}>
+    <label>Canal<select disabled={busy} value={platform} onChange={e=>{const next=e.target.value as Platform;setPlatform(next);if(!PLATFORM_FORMATS[next].includes(format))setFormat(PLATFORM_FORMATS[next][0]);}}>{matrix.platforms.map(p=><option key={p} value={p}>{PLATFORM_LABEL[p]}</option>)}</select></label>
+    <label>Pilar<select disabled={busy} value={pillar} onChange={e=>setPillar(e.target.value)}>{matrix.pillars.map(p=><option key={p.name}>{p.name}</option>)}</select></label>
+    <label>Formato<select disabled={busy} value={format} onChange={e=>setFormat(e.target.value as StudioFormat)}>{PLATFORM_FORMATS[platform].map(f=><option key={f} value={f}>{STUDIO_FORMATS[f]}</option>)}</select></label>
+    <label>Data<input disabled={busy} type="date" value={date} min={matrix.week_start.slice(0,10)} max={opportunityDate(matrix.week_start,matrixWeeks(matrix),6)} onChange={e=>setDate(e.target.value)}/></label>
+    <label>Tema<input autoFocus required maxLength={200} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)}/></label>
+    <button className="ds-button is-primary" disabled={busy||!title.trim()||!slot}>Adicionar</button><button type="button" className="ds-link" disabled={busy} onClick={onCancel}>Cancelar</button>
+  </form>;
 }
