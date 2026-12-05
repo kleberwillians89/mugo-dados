@@ -109,6 +109,9 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
   const [adding,setAdding] = useState(false);
   const [highlight,setHighlight] = useState<string|null>(null);
   const dragId=useRef<string|null>(null);
+  const [dragging,setDragging]=useState<string|null>(null);
+  const [dropCell,setDropCell]=useState<string|null>(null);
+  function clearDrag(){dragId.current=null;setDragging(null);setDropCell(null);}
   const editing=adding || Boolean(newCell);
   useEffect(()=>{
     if(!highlight)return;
@@ -421,7 +424,7 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
           <label className="tacticalDiscarded"><input type="checkbox" checked={showDiscarded} onChange={(e) => setShowDiscarded(e.target.checked)} />Mostrar descartadas{discarded ? ` (${discarded})` : ""}</label>
         </div>
 
-        <p className="matrixHint">Edite o tema e a data na célula. Arraste a pauta pela alça para mudar canal, pilar ou formato.</p>
+        <p className="matrixHint">Edite o tema e a data na célula. Arraste a pauta para outra célula para mudar canal, pilar ou formato.</p>
         <div className="matrixGridWrap"><table className="matrixGrid tacticalGrid">
           <thead><tr><th scope="col">Canal</th><th scope="col">Pilar</th>
             {FORMAT_COLUMNS.map((col) => <th key={col.key} scope="col">{col.label}</th>)}</tr></thead>
@@ -440,14 +443,15 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
                   .sort((a, b) => a.week * 7 + a.weekday - (b.week * 7 + b.weekday));
                 const key=matrix.id+":"+row.platform+":"+row.pillar+":"+col.key;
                 const addInline=async(title:string)=>addPauta({platform:row.platform,pillar:row.pillar,format:supported[0],week:1,weekday:2,title,hook:null,angle:null,caption_draft:null,rationale:null});
-                return <td key={col.key} data-matrix-cell={key}
-                  onDragOver={e=>{if(dragId.current&&canManage&&!busy&&!hasPendingCells&&!editing){e.preventDefault();e.dataTransfer.dropEffect="move";}}}
-                  onDrop={e=>{e.preventDefault();const id=dragId.current;dragId.current=null;if(id)void movePauta(id,row.platform,row.pillar,supported);}}>
+                const acceptsDrop=Boolean(dragging&&canManage&&!busy&&!hasPendingCells&&!editing&&!cell.some(op=>op.id===dragging));
+                return <td key={col.key} data-matrix-cell={key} className={acceptsDrop&&dropCell===key?"matrixDropTarget":undefined}
+                  onDragOver={e=>{if(dragId.current&&canManage&&!busy&&!hasPendingCells&&!editing&&!cell.some(op=>op.id===dragId.current)){e.preventDefault();e.dataTransfer.dropEffect="move";setDropCell(key);}}}
+                  onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDropCell(old=>old===key?null:old);}}
+                  onDrop={e=>{const id=dragId.current;if(!id)return;e.preventDefault();clearDrag();if(!cell.some(op=>op.id===id))void movePauta(id,row.platform,row.pillar,supported);}}>
                   {cell.map(op=><OpportunityCard key={op.id} op={op} weekStart={matrix.week_start} weeks={matrixWeeks(matrix)} busy={busy} canManage={canManage}
-                    canSend={!hasPendingCells&&!editing} canMove={!hasPendingCells&&!editing&&!busy}
-                    onDragStart={e=>{dragId.current=op.id;e.dataTransfer.setData("text/plain",op.id);e.dataTransfer.effectAllowed="move";}}
-                    onDragEnd={()=>{dragId.current=null;}} destinations={rows.flatMap(r=>FORMAT_COLUMNS.flatMap(c=>{const formats=c.formats.filter(f=>PLATFORM_FORMATS[r.platform].includes(f));return formats.length?[{platform:r.platform,pillar:r.pillar,formats,label:PLATFORM_LABEL[r.platform]+" · "+r.pillar+" · "+c.label}]:[]}))}
-                    onMove={dest=>void movePauta(op.id,dest.platform,dest.pillar,dest.formats)} onPending={onCellPending} onStatus={status=>void setStatus(op,status)}
+                    canSend={!hasPendingCells&&!editing} canMove={!hasPendingCells&&!editing&&!busy} dragging={dragging===op.id}
+                    onDragStart={e=>{dragId.current=op.id;setDragging(op.id);e.dataTransfer.setData("text/plain",op.id);e.dataTransfer.effectAllowed="move";}}
+                    onDragEnd={clearDrag} onPending={onCellPending} onStatus={status=>void setStatus(op,status)}
                     onCopy={()=>void copyText(op)} onExport={()=>void exportIds([op.id],"export:"+op.id)}
                     onTitle={title=>savePauta(op,{title})} onDate={slot=>savePauta(op,slot)} />)}
                   {canManage && (!cell.length || newCell===key) ? <NewCell key={key} cellKey={key} onPending={onCellPending} disabled={Boolean(busy)}
@@ -478,14 +482,18 @@ export default function ContentMatrix({ canManage: permittedManage, onOpenBrandP
   </section>;
 }
 
-type Destination={platform:Platform;pillar:string;formats:StudioFormat[];label:string};
-function OpportunityCard({ op, weekStart, busy, canManage, onStatus, onTitle, onCopy, onExport, onPending, canSend, weeks, onDate, canMove, onDragStart, onDragEnd, destinations, onMove }: {
-  op: Opportunity; weekStart: string; busy: string | null; canManage: boolean; canSend: boolean; weeks:number; canMove:boolean; onDate:(slot:{week:number;weekday:number})=>Promise<boolean>; onDragStart:(e:React.DragEvent<HTMLButtonElement>)=>void;onDragEnd:()=>void; destinations:Destination[];onMove:(dest:Destination)=>void; onStatus: (s: "sugerida" | "selecionada" | "descartada") => void;
+function OpportunityCard({ op, weekStart, busy, canManage, onStatus, onTitle, onCopy, onExport, onPending, canSend, weeks, onDate, canMove, onDragStart, onDragEnd, dragging }: {
+  op: Opportunity; weekStart: string; busy: string | null; canManage: boolean; canSend: boolean; weeks:number; canMove:boolean; onDate:(slot:{week:number;weekday:number})=>Promise<boolean>; onDragStart:(e:React.DragEvent<HTMLElement>)=>void;onDragEnd:()=>void; dragging:boolean; onStatus: (s: "sugerida" | "selecionada" | "descartada") => void;
   onPending:(key:string,pending:boolean)=>void; onTitle: (title: string) => Promise<boolean>; onCopy: () => void; onExport: () => void;
 }) {
   const locked = linked(op);
-  const [moving,setMoving]=useState(false);
-  return <article className={`matrixCard tacticalCell is-${op.status}`} aria-label={op.title} data-matrix-pauta={op.id}>
+  const movable=canManage&&!locked&&op.status!=="descartada"&&canMove;
+  return <article className={`matrixCard tacticalCell is-${op.status}${movable?" is-movable":""}${dragging?" is-dragging":""}`} aria-label={op.title} data-matrix-pauta={op.id}
+    draggable={movable} onDragStart={e=>{
+      // Text selection and interactive controls retain their normal behavior.
+      if(!movable||(e.target instanceof Element&&e.target.closest("input,textarea,button,select"))){e.preventDefault();return;}
+      onDragStart(e);
+    }} onDragEnd={onDragEnd}>
     <header>
       {canManage&&!locked&&op.status!=="descartada" ? <label className="matrixDateInput"><span className="matrixDate">{shortDate(weekStart,op.week,op.weekday)}</span><input type="date" aria-label={"Data da pauta "+op.title} value={opportunityDate(weekStart,op.week,op.weekday)}
         min={weekStart.slice(0,10)} max={opportunityDate(weekStart,weeks,6)} disabled={Boolean(busy)||!canMove} onClick={e=>{try{e.currentTarget.showPicker?.();}catch{/* native picker */}}} onChange={e=>{const slot=slotFromDate(weekStart,e.target.value,weeks);if(slot)void onDate(slot);}}/></label>
@@ -493,12 +501,11 @@ function OpportunityCard({ op, weekStart, busy, canManage, onStatus, onTitle, on
       {op.format === "video" ? <span className="studioChip">{STUDIO_FORMATS[op.format]}</span> : null}
       <span className="tacticalCellActions">
         <button type="button" title="Copiar" aria-label={`Copiar ${op.title}`} onClick={onCopy}>⧉</button>
-        {canManage&&!locked&&op.status!=="descartada"?<button type="button" className="matrixDragHandle" aria-label={"Arrastar pauta "+op.title} title="Arraste ou clique para mover" onClick={()=>setMoving(v=>!v)} aria-expanded={moving} draggable={canMove} disabled={!canMove} onDragStart={onDragStart} onDragEnd={onDragEnd}><GripVertical size={14}/></button>:null}
+        {canManage&&!locked&&op.status!=="descartada"?<span className="matrixDragHandle" aria-hidden="true" title="Arraste a pauta para outra célula"><GripVertical size={14}/></span>:null}
         {canManage && op.status !== "descartada" ? <button type="button" title="Enviar ao Calendário" aria-label={`Enviar ${op.title} ao Calendário`}
           disabled={Boolean(busy)||!canSend} onClick={onExport}><Send className="uiGlyph" size={14} aria-hidden="true" /></button> : null}
       </span>
     </header>
-    {moving&&canMove&&!locked?<select aria-label={"Mover pauta "+op.title} value="" onChange={e=>{const dest=destinations[Number(e.target.value)];if(dest){setMoving(false);onMove(dest);}}}><option value="">Mover para…</option>{destinations.map((dest,i)=><option key={i} value={i}>{dest.label}</option>)}</select>:null}
     {canManage && op.status!=="descartada" && !linked(op) ? <InlineTitle key={op.title} op={op} disabled={Boolean(busy)} onSave={onTitle} onPending={onPending}/>
       : <p className="matrixCardText">{op.title}</p>}
     <footer>
