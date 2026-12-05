@@ -817,9 +817,7 @@ async def update_item(client_id: str, item_id: str, patch: Dict[str, Any], *, us
         if (before.get("status") not in ("rascunho", "rejeitado")
                 or before.get("publish_status") in ("publicando", "publicado")
                 or before.get("published_at")
-                or not str(before.get("title") or "").strip()
-                or not str(before.get("art_url") or "").strip()
-                or (before.get("format") != "stories" and not str(before.get("caption_draft") or "").strip())):
+                or not str(before.get("title") or "").strip()):
             raise StudioError("ITEM_REVIEW_NOT_READY")
         # em_revisao with an open final-approval link belongs to the client
         # stage. Never revive an existing client link via the internal CTA.

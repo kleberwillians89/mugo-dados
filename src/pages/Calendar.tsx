@@ -27,13 +27,11 @@ import "../styles/studio.css";
 const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 const monthOf = (dayKey: string) => dayKey.slice(0, 7);
 const MONTH_NAMES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-// A dated saved draft with media and text is a candidate, not a guarantee
-// of creative quality. The operator explicitly confirms the batch.
+// Internal review can inspect a saved draft even without final art or caption.
 const readyForInternalReview = (item: CalendarItem) =>
   ["rascunho","rejeitado"].includes(item.status) && Boolean(item.updated_at)
   && !item.published_at && !["publicando","publicado"].includes(item.publish_status || "")
-  && Boolean(item.title?.trim() && item.art_url?.trim()
-    && (item.format==="stories" || item.caption_draft?.trim()));
+  && Boolean(item.title?.trim());
 const dayLabel = (key: string) => fromKey(key).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" });
 
 /** Abre sempre no mês de hoje (no celular, na semana de hoje). */
@@ -234,12 +232,12 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
   }
 
   const ready = monthItems.filter(readyForInternalReview);
-  const incomplete = monthItems.filter(i=>["rascunho","rejeitado"].includes(i.status) && !readyForInternalReview(i)).length;
+  const incomplete = ready.filter(i=>!i.art_url?.trim() || (i.format!=="stories" && !i.caption_draft?.trim())).length;
 
   async function sendInternalMonth() {
     if (!team || !compact || busy || loading || modal || !ready.length || getActiveClientId()!==clientId) return;
     const candidates = [...ready];
-    if (!window.confirm(`Enviar ${candidates.length} peça(s) de ${MONTH_NAMES[Number(month.slice(5))-1]} para Aprovação Interna? Somente peças salvas com arte e legenda (Stories podem dispensar legenda). Rascunhos incompletos permanecem no Calendário.`)) return;
+    if (!window.confirm(`Enviar ${candidates.length} peça(s) de ${MONTH_NAMES[Number(month.slice(5))-1]} para Aprovação Interna? As peças podem estar em elaboração. Nenhuma é enviada diretamente ao cliente.`)) return;
     setInternalNotice(null);
     const result = await run("internal-month", async () => {
       let sent = 0, failed = 0;
@@ -385,7 +383,7 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
     {!compact ? <MeetingsStrip month={month} clientId={clientId} /> : null}
     {view === "dia" ? <DayView day={cursor} {...common} /> : null}
     {compact && team ? <div className="calendarReviewActions">
-      <small>{ready.length} peça(s) pronta(s) para revisar no mês{incomplete ? ` · ${incomplete} rascunho(s) incompleto(s)` : ""}</small>
+      <small>{ready.length} pauta(s) disponível(is) para revisão interna{incomplete ? ` · ${incomplete} sem arte ou legenda` : ""}</small>
       <button type="button" className="ds-button is-primary" disabled={Boolean(busy)||loading||Boolean(error)||Boolean(modal)||!ready.length} onClick={()=>void sendInternalMonth()}>{busy==="internal-month"?"Enviando…":"Enviar para Aprovação Interna"}</button>
       {internalNotice?<p role="status">{internalNotice}</p>:null}
     </div> : null}

@@ -70,7 +70,7 @@ test("abre pauta pelo link direto e permite salvar plataforma e formato", async 
   expect(s.updateItem).toHaveBeenCalledWith("i1", expect.objectContaining({ channel: "linkedin", format: "carrossel" }));
 });
 
-test("envia somente peças prontas do mês à revisão interna, sem enviar ao cliente", async()=>{
+test("envia rascunhos do mês inclusive sem arte à revisão interna, sem enviar ao cliente", async()=>{
   const now=new Date();const month=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-01";
   const row={client_id:"c1",month,scheduled_at:new Date(now.getFullYear(),now.getMonth(),15,12).toISOString(),format:"imagem",title:"Peça",status:"rascunho",art_url:"https://example.test/arte.jpg",caption_draft:"Legenda",updated_at:"2026-12-05T12:00:00Z"};
   s.batchItems=[{...row,id:"ready"},{...row,id:"incomplete",art_url:""},{...row,id:"approved",status:"aprovado"},{...row,id:"review",status:"em_revisao"},{...row,id:"story",format:"stories",caption_draft:""},{...row,id:"old",month:"2020-01-01"},{...row,id:"changed",status:"rejeitado"}];
@@ -80,11 +80,11 @@ test("envia somente peças prontas do mês à revisão interna, sem enviar ao cl
     await act(async()=>root.render(<Calendar canManage isAgency embedded compact/>));
     expect(btn("Enviar para Aprovação Interna").disabled).toBe(false);
     await act(async()=>btn("Enviar para Aprovação Interna").click());
-    expect(s.updateItem.mock.calls.map(c=>c[0])).toEqual(["ready","story","changed"]);
+    expect(s.updateItem.mock.calls.map(c=>c[0])).toEqual(["ready","incomplete","story","changed"]);
     expect(s.updateItem).toHaveBeenCalledWith("ready",{status:"em_revisao",expected_review_revision:row.updated_at});
     expect(s.sendForApproval).not.toHaveBeenCalled();
     expect(s.createContact).not.toHaveBeenCalled();
-    expect(node.textContent).toContain("2 peça(s) enviada(s)");
+    expect(node.textContent).toContain("3 peça(s) enviada(s)");
     expect(node.textContent).toContain("1 não confirmada(s)");
   }finally{confirm.mockRestore();}
 });

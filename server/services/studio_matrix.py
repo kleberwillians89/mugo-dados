@@ -604,7 +604,8 @@ def _matches_submitted_plan(snapshot: Dict[str, Any], matrix: Dict[str, Any]) ->
 async def _transition_review(client_id: str, matrix: Dict[str, Any], action: str, *,
                              actor_id: str, actor_name: str, comment: Optional[str] = None) -> Dict[str, Any]:
     try:
-        result = await sb_rpc("transition_matrix_review", {
+        rpc = "resubmit_legacy_matrix_review" if action == "submit" and matrix.get("approval_status") == "aprovada" else "transition_matrix_review"
+        result = await sb_rpc(rpc, {
             "p_client_id": client_id, "p_matrix_id": str(matrix["id"]),
             "p_expected_status": matrix.get("approval_status") or "rascunho",
             "p_expected_version": int(matrix.get("approval_version") or 0),
@@ -739,21 +740,6 @@ def _clean_patch(patch: Dict[str, Any]) -> Dict[str, Any]:
     return clean
 
 
-async def _retitle_exported(client_id: str, current: Dict[str, Any], title: Any) -> Dict[str, Any]:
-    """Texto da pauta editado direto no card, mesmo depois de ir ao Calendário: a pauta lá muda junto."""
-    clean = _clean_patch({"title": title})
-    now = _now().isoformat()
-    rows = await sb_update(OPPORTUNITIES, filters={"client_id": f"eq.{client_id}", "id": f"eq.{current['id']}"},
-                           patch={**clean, "edited": True, "updated_at": now})
-    if not rows:
-        raise StudioError("OPPORTUNITY_NOT_FOUND")
-    if current.get("calendar_item_id"):
-        await sb_update(ITEMS, filters={"client_id": f"eq.{client_id}", "id": f"eq.{current['calendar_item_id']}"},
-                        patch={"title": clean["title"], "updated_at": now})
-    await _mark_changed(client_id, str(current["matrix_id"]))
-    return rows[0]
-
-
 async def update_opportunity(client_id: str, opportunity_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
     """Equipe edita a oportunidade (texto, plataforma, pilar, semana) ou muda o status (selecionar/descartar)."""
     current = await _opportunity(client_id, opportunity_id)
@@ -767,9 +753,12 @@ async def update_opportunity(client_id: str, opportunity_id: str, patch: Dict[st
             raise StudioError("OPPORTUNITY_EXPORTED")
         await _mark_changed(client_id, str(current["matrix_id"]))
         return rows[0]
-    if current.get("status") == "exportada" or current.get("calendar_item_id"):
-        if current.get("status") == "exportada" and set(patch) == {"title"}:
-            return await _retitle_exported(client_id, current, patch["title"])
+    linked = bool(current.get("calendar_item_id"))
+    if current.get("status") == "exportada" and not linked:
+        raise StudioError("OPPORTUNITY_EXPORTED")
+    if linked and "calendar_pending_fields" not in current:
+        raise StudioError("MATRIX_SYNC_MIGRATION_REQUIRED")
+    if linked and (current.get("status") == "descartada" or not set(patch) <= {"title","platform","pillar","format","week","weekday"}):
         raise StudioError("OPPORTUNITY_EXPORTED")
     clean = _clean_patch(patch)
     status = patch.get("status")
@@ -777,7 +766,7 @@ async def update_opportunity(client_id: str, opportunity_id: str, patch: Dict[st
         if status not in USER_STATUSES:
             raise StudioError("STATUS_INVALID")
         clean["status"] = status
-    if any(key in clean for key in ("platform", "pillar", "week", "weekday", "format")):
+    if linked or any(key in clean for key in ("platform", "pillar", "week", "weekday", "format")):
         parent = await get_matrix(client_id, str(current["matrix_id"]))
         if parent.get("status") != "ativa":
             raise StudioError("MATRIX_NOT_FOUND")
@@ -797,9 +786,12 @@ async def update_opportunity(client_id: str, opportunity_id: str, patch: Dict[st
         raise StudioError("EMPTY_PATCH")
     if any(k in clean for k in EDIT_FIELDS):
         clean["edited"] = True
-    rows = await sb_update(OPPORTUNITIES, filters={"client_id": f"eq.{client_id}", "id": f"eq.{opportunity_id}",
-                                                   "status": "neq.exportada", "calendar_item_id": "is.null"},
-                           patch={**clean, "updated_at": _now().isoformat()})
+    filters = {"client_id": f"eq.{client_id}", "id": f"eq.{opportunity_id}",
+               **({"status": f"eq.{current['status']}", "calendar_item_id": f"eq.{current['calendar_item_id']}"}
+                  if linked else {"status": "neq.exportada", "calendar_item_id": "is.null"})}
+    if current.get("updated_at"):
+        filters["updated_at"] = f"eq.{current['updated_at']}"
+    rows = await sb_update(OPPORTUNITIES, filters=filters, patch={**clean, "updated_at": _now().isoformat()})
     if not rows:
         raise StudioError("OPPORTUNITY_EXPORTED")
     await _mark_changed(client_id, str(current["matrix_id"]))
@@ -1050,9 +1042,27 @@ async def export_to_calendar(client_id: str, matrix_id: str, *, user_id: str, id
     best = await _posting_times(client_id)
     created, already, item_ids, created_ids = 0, 0, [], []
     pending_links: List[str] = []
+    sync_blocked: List[str] = []
+    updated = 0
     for op in targets:
         item_id = op.get("calendar_item_id")
         if item_id:
+            if op.get("calendar_pending_fields"):
+                try:
+                    result = await sb_rpc("sync_matrix_calendar_plan", {
+                        "p_client_id": client_id, "p_matrix_id": matrix_id, "p_opportunity_id": op["id"]})
+                except httpx.HTTPStatusError as exc:
+                    try:
+                        code = exc.response.json().get("message")
+                    except (ValueError, AttributeError):
+                        code = None
+                    if code not in ("CALENDAR_SYNC_REVIEWED", "CALENDAR_SYNC_UNAVAILABLE"):
+                        raise
+                    sync_blocked.append(str(op["id"]))
+                    continue
+                if not isinstance(result, dict) or result.get("item_id") != item_id:
+                    raise StudioError("CREATE_FAILED")
+                updated += int(bool(result.get("updated")))
             already += 1
             item_ids.append(item_id)
             # Retentativas também reconstroem o vínculo se a exportação anterior
@@ -1082,7 +1092,7 @@ async def export_to_calendar(client_id: str, matrix_id: str, *, user_id: str, id
             pending_links.append(str(op["id"]))
         await sb_update(OPPORTUNITIES, filters={"client_id": f"eq.{client_id}", "id": f"eq.{op['id']}"},
                         patch={"status": "exportada", "calendar_item_id": found["id"], "updated_at": _now().isoformat()})
-    return {"created": created, "already": already, "calendar_item_ids": item_ids, "created_ids": [i for i in created_ids if i], "pending_links": pending_links,
+    return {"created": created, "already": already, "calendar_item_ids": item_ids, "created_ids": [i for i in created_ids if i], "pending_links": pending_links, "updated": updated, "sync_blocked": sync_blocked,
             "matrix": await get_matrix(client_id, matrix_id)}
 
 
