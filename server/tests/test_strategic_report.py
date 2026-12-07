@@ -75,7 +75,7 @@ class StrategicReportTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_denied_edit_never_generates_or_captures(self):
         from services import intelligence
-        with patch.object(studio,"require_client_role",AsyncMock(side_effect=HTTPException(403,"Sem edição"))),patch.object(intelligence,"generate_analysis",AsyncMock()) as generate,patch.object(s,"capture",AsyncMock()) as capture:
+        with patch.object(studio,"require_client_role",AsyncMock(side_effect=HTTPException(403,"Sem edição"))),patch.object(studio,"require_report_generation",AsyncMock(side_effect=HTTPException(403,"Sem geração"))),patch.object(intelligence,"generate_analysis",AsyncMock()) as generate,patch.object(s,"capture",AsyncMock()) as capture:
             with self.assertRaises(HTTPException): await studio.strategic_report_prepare("a",studio.StrategicPeriodInput(start="2026-11-01",end="2026-11-30"),"Bearer token")
             with self.assertRaises(HTTPException): await studio.strategic_report_capture("a",UUID(A),"Bearer token")
         generate.assert_not_awaited()
@@ -84,7 +84,7 @@ class StrategicReportTests(unittest.IsolatedAsyncioTestCase):
     def test_existing_module_codes_cover_strategic_routes(self):
         from services.team_access import route_module
         base="/api/clients/a/studio/social-report/strategic/"
-        for method, path, expected in [("GET","period","view"),("GET",A,"view"),("POST","prepare","edit"),("POST",A+"/capture","edit"),("PUT",A+"/note","edit")]:
+        for method, path, expected in [("GET","period","view"),("GET",A,"view"),("POST","prepare","generate"),("POST",A+"/capture","edit"),("PUT",A+"/note","edit")]:
             self.assertEqual(route_module(method,base+path),("social_report","social_report."+expected))
 
     def test_period_must_be_exact_and_closed(self):

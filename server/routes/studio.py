@@ -32,7 +32,7 @@ from services.studio_messages import (
 )
 from services.studio_client import CLIENT_STAGES, client_edit, client_items
 from services.studio_comments import add_comment, list_comments
-from services.tenant import is_agency_user, require_client_read, require_client_role, require_user_id
+from services.tenant import is_agency_user, require_client_read, require_client_role, require_report_generation, require_user_id
 
 router = APIRouter(prefix="/api/clients/{client_id}/studio", tags=["studio"])
 
@@ -1751,8 +1751,7 @@ async def strategic_report_prepare(client_id: str, body: StrategicPeriodInput, a
     from routes.intelligence import _ai_throttle, _raise_service_error
     from services.intelligence import generate_analysis
     from api_support import get_request_id
-    cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
-    await require_client_read(cid, authorization)  # edit must not bypass a revoked view permission
+    cid = await require_report_generation(client_id, authorization)
     uid = await require_user_id(authorization)
     try:
         start, end = sr._period({"period_start": body.start.isoformat(), "period_end": body.end.isoformat()})

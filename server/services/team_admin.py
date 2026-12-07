@@ -69,7 +69,8 @@ def _opt_in_guard(actor: Dict[str, Any], wanted: set, current: set) -> set:
     Quem é do cliente mantém o que o membro já tinha desses códigos, mesmo que a tela mande outra coisa."""
     if actor["team"]:
         return wanted
-    return (wanted - ta.OPT_IN_CODES) | (current & ta.OPT_IN_CODES)
+    restricted = ta.OPT_IN_CODES | (ta.EXPLICIT_ADMIN_CODES if not actor["access_total"] else set())
+    return (wanted - restricted) | (current & restricted)
 
 
 def _check_grant(actor: Dict[str, Any], *, access_total: bool, codes: set) -> None:
@@ -202,10 +203,14 @@ async def list_members(client_id: str, *, include_internal: bool = True) -> Dict
     return {"ok": True, "client_id": client_id, "items": items}
 
 
-async def _save_overrides(client_id: str, user_id: str, overrides: Iterable[tuple]) -> None:
-    await sb_delete("client_member_permissions", filters={"client_id": f"eq.{client_id}", "user_id": f"eq.{user_id}"},
-                    returning="minimal")
-    rows = [{"client_id": client_id, "user_id": user_id, "permission_code": c, "granted": g} for c, g in overrides]
+async def _save_overrides(client_id: str, user_id: str, overrides: Iterable[tuple], *, preserve_report_generation: bool = False) -> None:
+    filters = {"client_id": f"eq.{client_id}", "user_id": f"eq.{user_id}"}
+    if preserve_report_generation:
+        # Delegated managers must not delete or restore a paid grant, even from stale reads.
+        filters["permission_code"] = f"neq.{ta.REPORT_GENERATE}"
+    await sb_delete("client_member_permissions", filters=filters, returning="minimal")
+    rows = [{"client_id": client_id, "user_id": user_id, "permission_code": c, "granted": g}
+            for c, g in overrides if not (preserve_report_generation and c == ta.REPORT_GENERATE)]
     if rows:
         await sb_upsert("client_member_permissions", rows, on_conflict="client_id,user_id,permission_code")
 
@@ -296,20 +301,46 @@ async def _linked_team_row(client_id: str, actor: Dict[str, Any], user_id: str) 
 
 async def update_permissions(*, client_id: str, actor: Dict[str, Any], user_id: str, preset: Any, view_all: Any,
                              access_total: Any, codes: Optional[Iterable[str]]) -> Dict[str, Any]:
+    # The sole exception to self-edit: an existing full tenant administrator
+    # may explicitly authorize/revoke their own report consumption, nothing else.
+    if _text(user_id) == actor["user_id"] and not actor["team"] and actor["access_total"]:
+        current_access = await ta._member_access(client_id, _text(user_id), fresh=True)
+        if not current_access or current_access["status"] != "active" or not current_access["access_total"]:
+            raise AccessError("TEAM_SELF_EDIT", "Você não pode alterar o seu próprio acesso.", status_code=403)
+        current = set(current_access["codes"])
+        wanted = set(codes) if codes is not None else set()
+        if (preset != current_access["preset"] or bool(view_all) != current_access["view_all"]
+            or bool(access_total) != current_access["access_total"]
+            or wanted - ta.EXPLICIT_ADMIN_CODES != current - ta.EXPLICIT_ADMIN_CODES):
+            raise AccessError("TEAM_SELF_EDIT", "Só a autorização de geração do Relatório pode ser alterada no próprio acesso.", status_code=403)
+        if ta.REPORT_GENERATE in wanted:
+            await sb_upsert("client_member_permissions", [{"client_id": client_id, "user_id": user_id,
+                "permission_code": ta.REPORT_GENERATE, "granted": True}], on_conflict="client_id,user_id,permission_code")
+        else:
+            await sb_delete("client_member_permissions", filters={"client_id": f"eq.{client_id}",
+                "user_id": f"eq.{user_id}", "permission_code": f"eq.{ta.REPORT_GENERATE}"}, returning="minimal")
+        ta.invalidate(client_id, user_id)
+        return {"ok": True, "user_id": user_id, "codes": sorted(wanted)}
     await _target(client_id, actor, user_id)
     safe_preset = _preset(preset)
     total, see_all = bool(access_total), bool(view_all)
     current: set = set()
     if not actor["team"]:
-        current = set((await ta.member_access(client_id, _text(user_id)) or {}).get("codes") or set())
+        current_access = await ta.member_access(client_id, _text(user_id)) or {}
+        current = set(current_access.get("codes") or set())
+        current |= {c for c, granted in current_access.get("overrides", []) if granted and c in ta.EXPLICIT_ADMIN_CODES}
     wanted = _opt_in_guard(actor, set(codes) if codes is not None else ta.base_codes(safe_preset), current)
     overrides = ta.overrides_for(safe_preset, see_all, wanted)
     effective = ta.resolve_codes(status="active", preset=safe_preset, view_all=see_all, access_total=total, overrides=overrides)
-    # Os códigos liberados pela Mugô que ficaram foram preservados pelo guard, não concedidos por quem edita.
-    _check_grant(actor, access_total=total, codes=effective - (ta.OPT_IN_CODES if not actor["team"] else set()))
+    # Restricted codes preserved by the guard are not new grants.
+    restricted = set() if actor["team"] else ta.OPT_IN_CODES | (ta.EXPLICIT_ADMIN_CODES if not actor["access_total"] else set())
+    _check_grant(actor, access_total=total, codes=effective - restricted)
     await sb_update("client_memberships", filters={"client_id": f"eq.{client_id}", "user_id": f"eq.{user_id}"},
                     patch=_permission_fields(safe_preset, see_all, total))
-    await _save_overrides(client_id, user_id, overrides)
+    if actor["team"] or actor["access_total"]:
+        await _save_overrides(client_id, user_id, overrides)
+    else:
+        await _save_overrides(client_id, user_id, overrides, preserve_report_generation=True)
     ta.invalidate(client_id, user_id)
     print(f"[team][permissions] client_id={client_id} actor={actor['user_id']} preset={safe_preset} status=ok")
     return {"ok": True, "user_id": user_id, "codes": sorted(effective)}

@@ -47,7 +47,7 @@ MODULES: List[Tuple[str, str]] = [
     ("social_media", "Social Media"),
     ("brand_ai", "IA da marca"),
     ("media", "Mídia On"),
-    ("social_report", "Relatório social"),
+    ("social_report", "Relatório"),
     ("tasks", "Tarefas"),
     ("clipping", "Clipping"),
     ("creators", "Criadores"),
@@ -65,7 +65,7 @@ _EDIT_LABEL = {
     "social_media": "Gerar matriz de conteúdo e campanhas e enviar ao Calendário",
     "brand_ai": "Editar perfil e conhecimento da marca",
     "media": "Editar plano de mídia",
-    "social_report": "Gerar relatório social",
+    "social_report": "Comentar análises e registrar decisões",
     "tasks": "Gerenciar tarefas",
     "clipping": "Gerenciar clipping",
     "creators": "Analisar, selecionar e excluir criadores",
@@ -82,13 +82,16 @@ for _module, _label in MODULES:
 # "tasks.approve" faz a aprovação interna (equipe), liberado só pela Mugô.
 CATALOG.append({"code": "tasks.all", "module": "tasks", "label": "Ver e gerenciar as tarefas de todos"})
 CATALOG.append({"code": "tasks.approve", "module": "tasks", "label": "Aprovar internamente (equipe)"})
+REPORT_GENERATE = "social_report.generate"
+EXPLICIT_ADMIN_CODES = {REPORT_GENERATE}
+CATALOG.append({"code": REPORT_GENERATE, "module": "social_report", "label": "Gerar relatórios com IA (consome créditos)"})
 ALL_CODES: Set[str] = {entry["code"] for entry in CATALOG}
 # Liberados só pela equipe Mugô, código a código (custo de IA e trabalho da agência).
 OPT_IN_CODES: Set[str] = {"social_media.view", "social_media.edit", "tasks.approve"}
 for _entry in CATALOG:
     _entry["opt_in"] = _entry["code"] in OPT_IN_CODES  # type: ignore[assignment]
 # O que "acesso total" concede sozinho.
-TOTAL_CODES: Set[str] = ALL_CODES - OPT_IN_CODES
+TOTAL_CODES: Set[str] = ALL_CODES - OPT_IN_CODES - EXPLICIT_ADMIN_CODES
 VIEW_ALL_EXCLUDED = {"team.view"} | OPT_IN_CODES
 VIEW_CODES: Set[str] = {c for c in ALL_CODES if c.endswith(".view") and c not in VIEW_ALL_EXCLUDED}
 
@@ -138,6 +141,8 @@ def with_derived(codes: Set[str]) -> Set[str]:
     A Aprovação Final agora também pode ser dada sozinha, sem o Calendário (perfil Cliente — Aprovação Final)."""
     if "calendar.view" in codes:
         codes |= {"final_approval.view", "final_approval.edit"}
+    if "social_report.view" not in codes:
+        codes.discard(REPORT_GENERATE)
     return codes
 
 
@@ -154,7 +159,7 @@ def _resolve_codes(*, status: str, preset: Optional[str], view_all: bool, access
     if access_total:
         # Acesso total = tudo menos os módulos liberados pela Mugô, que só valem quando concedidos.
         codes = set(TOTAL_CODES)
-        codes |= {c for c, granted in overrides if granted and c in OPT_IN_CODES}
+        codes |= {c for c, granted in overrides if granted and c in (OPT_IN_CODES | EXPLICIT_ADMIN_CODES)}
         return codes
     codes = base_codes(preset)
     if view_all:
@@ -221,10 +226,10 @@ async def member_access(client_id: str, user_id: str, role: Optional[str] = None
         return _legacy_access(str(role).strip().lower())
 
 
-async def _member_access(client_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+async def _member_access(client_id: str, user_id: str, *, fresh: bool = False) -> Optional[Dict[str, Any]]:
     key = (client_id, user_id)
     hit = _cache.get(key)
-    if hit and hit[0] > time.monotonic():
+    if not fresh and hit and hit[0] > time.monotonic():
         return hit[1]
     filters = {"client_id": f"eq.{client_id}", "user_id": f"eq.{user_id}"}
     overrides: List[Tuple[str, bool]] = []
@@ -233,6 +238,8 @@ async def _member_access(client_id: str, user_id: str) -> Optional[Dict[str, Any
                                filters=filters, limit=1)
         modern = True
     except Exception:  # noqa: BLE001 — schema antigo
+        if fresh:
+            raise
         rows = await sb_select("client_memberships", select="role", filters=filters, limit=1)
         modern = False
     if not rows:
@@ -246,9 +253,21 @@ async def _member_access(client_id: str, user_id: str) -> Optional[Dict[str, Any
             perm_rows = await sb_select("client_member_permissions", select="permission_code,granted", filters=filters, limit=500)
             overrides = [(str(r.get("permission_code")), bool(r.get("granted"))) for r in perm_rows]
         except Exception:  # noqa: BLE001
+            if fresh:
+                raise
             overrides = []
     else:
         flags = legacy_flags(role)
+        if modern:
+            # Legacy memberships retain their other role defaults; only the new
+            # explicit grant may be read without a stored preset.
+            try:
+                perm_rows = await sb_select("client_member_permissions", select="permission_code,granted",
+                                            filters={**filters, "permission_code": f"eq.{REPORT_GENERATE}"}, limit=1)
+                overrides = [(REPORT_GENERATE, bool(r["granted"])) for r in perm_rows if r.get("permission_code") == REPORT_GENERATE]
+            except Exception:
+                if fresh:
+                    raise
     status = str(row.get("status") or "active") if modern else "active"
     access = {"role": role, "status": status, **flags, "overrides": overrides,
               "codes": resolve_codes(status=status, preset=flags["preset"], view_all=flags["view_all"],
@@ -331,6 +350,8 @@ def route_module(method: str, path: str) -> Optional[Tuple[str, str]]:
     parts = [p for p in (path or "").split("/") if p]
     if len(parts) < 2 or parts[0] != "api":
         return None
+    if method.upper() == "POST" and len(parts) == 7 and parts[1] == "clients" and parts[3:] == ["studio", "social-report", "strategic", "prepare"]:
+        return "social_report", REPORT_GENERATE
     special = _final_approval_route(method, parts)
     if special:
         return special
@@ -359,5 +380,7 @@ def current_requirement() -> Optional[Tuple[str, str]]:
 
 def denied_message(code: str) -> str:
     module = code.split(".", 1)[0]
+    if code == REPORT_GENERATE:
+        return "Seu usuário não tem autorização para gerar relatórios com IA nesta empresa. Fale com o administrador."
     action = "ver" if code.endswith(".view") else "alterar"
     return f"Seu usuário não tem permissão para {action} {MODULE_LABEL.get(module, module)} nesta empresa."

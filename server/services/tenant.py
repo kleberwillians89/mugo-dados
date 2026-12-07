@@ -220,6 +220,28 @@ async def _module_check(client_id: str, user_id: str, *, role: str, member_route
     return True
 
 
+async def require_report_generation(client_id: Optional[str], authorization: Optional[str]) -> str:
+    """Paid report generation requires a fresh explicit grant and view access."""
+    from .platform_admin import is_platform_admin
+    from .team_access import REPORT_GENERATE, _member_access, denied_message
+    uid = await require_user_id(authorization)
+    resolved = await resolve_client_id(client_id, authorization)
+    _REQUEST_CLIENT.set(resolved)
+    if await is_platform_admin(uid) or await _has_agency_admin_membership(uid):
+        return resolved
+    try:
+        access = await _member_access(resolved, uid, fresh=True)
+    except Exception as exc:
+        raise HTTPException(503, "Não foi possível verificar a autorização de geração.") from exc
+    if not access or access["status"] != "active":
+        raise HTTPException(403, denied_message(REPORT_GENERATE))
+    if access["role"] == ACCOUNT_MANAGER:
+        return resolved
+    if not {"social_report.view", REPORT_GENERATE}.issubset(access["codes"]):
+        raise HTTPException(403, denied_message(REPORT_GENERATE))
+    return resolved
+
+
 async def require_client_read(
     client_id: Optional[str],
     authorization: Optional[str],

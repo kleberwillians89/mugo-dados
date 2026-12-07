@@ -6,6 +6,7 @@ import {
   resetTeamMemberPassword, setTeamMemberStatus, updateTeamMember,
   type PermissionInput, type TeamCatalog, type TeamMember, type TeamPreset,
 } from "../app/team";
+import { REPORT_GENERATE } from "../app/teamRules";
 import Drawer from "../components/Drawer";
 import Shell from "../components/Shell";
 import StatusBadge from "../components/StatusBadge";
@@ -75,7 +76,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     const preset = presetOf(code);
     if (!editing || !preset) return;
     // Social Media (liberado pela Mugô) não faz parte de preset: trocar o perfil mantém o que já estava liberado.
-    const kept = editing.codes.filter((c) => OPT_IN_CODES.has(c));
+    const kept = editing.codes.filter((c) => OPT_IN_CODES.has(c) || c === REPORT_GENERATE);
     setEditing({ ...editing, preset: code, view_all: preset.view_all, access_total: preset.access_total,
       codes: code === "personalizado" ? editing.codes : [...new Set([...preset.codes, ...kept])] });
   }
@@ -86,9 +87,11 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     if (codes.has(code)) {
       codes.delete(code);
       if (code.endsWith(".view")) codes.delete(code.replace(/\.view$/, ".edit")); // sem ver, não altera
+        if (code === "social_report.view") codes.delete(REPORT_GENERATE);
     } else {
       codes.add(code);
       if (code.endsWith(".edit")) codes.add(code.replace(/\.edit$/, ".view"));
+      if (code === REPORT_GENERATE) codes.add("social_report.view");
     }
     setEditing({ ...editing, codes: [...codes] });
   }
@@ -154,8 +157,8 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   })).filter((g) => g.items.length), [catalog]);
   const optInItems = (catalog?.permissions || []).filter((p) => OPT_IN_CODES.has(p.code));
   const selected = new Set([
-    ...(editing?.access_total ? (catalog?.permissions || []).map((p) => p.code).filter((c) => !isOptIn(c)) : (editing?.codes || []).filter((c) => !isOptIn(c))),
-    ...(editing?.codes || []).filter(isOptIn),
+    ...(editing?.access_total ? (catalog?.permissions || []).map((p) => p.code).filter((c) => !isOptIn(c) && c !== REPORT_GENERATE) : (editing?.codes || []).filter((c) => !isOptIn(c))),
+    ...(editing?.codes || []).filter((c) => isOptIn(c) || c === REPORT_GENERATE),
   ]);
 
   return <Shell title="Usuários" variant="editorial"><div className="ds-page usersPage">
@@ -231,7 +234,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
           </select>
         </label>
         <label className="usersCheck"><input type="checkbox" checked={editing.access_total} disabled={!isTeam && !myAccessTotal}
-          onChange={(e) => setEditing({ ...editing, access_total: e.target.checked, preset: e.target.checked ? "administrador" : editing.preset === "administrador" ? "personalizado" : editing.preset })} /> Acesso total (pode tudo nesta empresa, inclusive integrações e usuários)</label>
+          onChange={(e) => setEditing({ ...editing, access_total: e.target.checked, preset: e.target.checked ? "administrador" : editing.preset === "administrador" ? "personalizado" : editing.preset })} /> Acesso total (inclusive integrações e usuários; geração de relatório com IA é autorizada à parte)</label>
         <label className="usersCheck"><input type="checkbox" checked={editing.view_all} disabled={editing.access_total}
           onChange={(e) => {
             const views = catalog.permissions.filter((p) => p.code.endsWith(".view") && p.code !== "team.view" && !isOptIn(p.code)).map((p) => p.code);
@@ -239,13 +242,13 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
             views.forEach((c) => (e.target.checked ? codes.add(c) : undefined));
             setEditing({ ...editing, view_all: e.target.checked, codes: [...codes] });
           }} /> Ver tudo (todas as telas, menos Usuários)</label>
-        <fieldset className="usersGrid" disabled={editing.access_total}>
+        <fieldset className="usersGrid">
           <legend>Permissões por tela</legend>
           {groups.map((g) => <div key={g.code} className="usersModule">
             <b>{g.label}</b>
             {g.items.map((p) => <label key={p.code} className="usersCheck">
-              <input type="checkbox" checked={selected.has(p.code)} disabled={!canGrant(p.code) && !selected.has(p.code)}
-                onChange={() => { toggleCode(p.code); if (editing.preset !== "personalizado") setEditing((cur) => cur && { ...cur, preset: "personalizado" }); }} /> {p.label}
+              <input type="checkbox" checked={selected.has(p.code)} disabled={p.code === REPORT_GENERATE ? !(isTeam || myAccessTotal) : editing.access_total || (!canGrant(p.code) && !selected.has(p.code))}
+                onChange={() => { toggleCode(p.code); if (p.code !== REPORT_GENERATE && editing.preset !== "personalizado") setEditing((cur) => cur && { ...cur, preset: "personalizado" }); }} /> {p.label}
             </label>)}
           </div>)}
         </fieldset>
