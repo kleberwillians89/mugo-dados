@@ -3,7 +3,7 @@ import {act} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import type {TeamCatalog,TeamMember} from "../app/team";
-const api=vi.hoisted(()=>({getTeamCatalog:vi.fn(),listTeamMembers:vi.fn(),getTeamDepartments:vi.fn(),updateTeamMember:vi.fn()}));
+const api=vi.hoisted(()=>({getTeamCatalog:vi.fn(),listTeamMembers:vi.fn(),getTeamDepartments:vi.fn(),updateTeamMember:vi.fn(),changeIndependentMemberLifecycle:vi.fn()}));
 vi.mock("../app/team",async original=>({...await original<typeof import("../app/team")>(),...api}));
 vi.mock("../app/activeClient",()=>({getActiveClientId:()=>"a",getActiveClientName:()=>"Empresa"}));
 vi.mock("../components/Shell",()=>({default:({children}:{children:React.ReactNode})=><div>{children}</div>}));
@@ -17,8 +17,8 @@ const catalog:TeamCatalog={modules:[{code:"social_report",label:"Relatório"}],
 const member:TeamMember={user_id:"admin",name:"Administrador",login:"admin@example.test",role:"client_admin",is_global_role:false,preset:"administrador",preset_label:"Administrador",view_all:true,access_total:true,status:"active",permission_overrides:0,codes:[view,edit],last_sign_in_at:null,created_at:null};
 let host:HTMLDivElement,root:Root;
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
-beforeEach(()=>{host=document.createElement("div");document.body.append(host);root=createRoot(host);api.getTeamCatalog.mockResolvedValue(catalog);api.listTeamMembers.mockResolvedValue({items:[member]});api.getTeamDepartments.mockResolvedValue({catalog:[],by_user:{}});api.updateTeamMember.mockResolvedValue({codes:[view,edit,gen]});});
-afterEach(()=>{act(()=>root.unmount());host.remove();vi.clearAllMocks();});
+beforeEach(()=>{host=document.createElement("div");document.body.append(host);root=createRoot(host);api.getTeamCatalog.mockResolvedValue(catalog);api.listTeamMembers.mockResolvedValue({items:[member]});api.getTeamDepartments.mockResolvedValue({catalog:[],by_user:{}});api.updateTeamMember.mockResolvedValue({codes:[view,edit,gen]});api.changeIndependentMemberLifecycle.mockResolvedValue({});});
+afterEach(()=>{act(()=>root.unmount());host.remove();vi.clearAllMocks();vi.restoreAllMocks();});
 const button=(label:string)=>[...host.querySelectorAll("button")].find(b=>b.textContent===label)!;
 const input=(label:string)=>[...host.querySelectorAll("label")].find(l=>l.textContent?.includes(label))!.querySelector<HTMLInputElement>("input")!;
 it("administrador com acesso total autoriza a geração separadamente no Cadastro",async()=>{
@@ -39,4 +39,25 @@ it("gestor delegado não pode distribuir a autorização de geração",async()=>
  await act(async()=>button("Permissões").click());
  expect(input("Gerar relatórios com IA").checked).toBe(false);
  expect(input("Gerar relatórios com IA").disabled).toBe(true);
+});
+
+it("administrador independente gerencia somente vínculos comuns da empresa",async()=>{
+ const ordinary={...member,user_id:"ordinary",name:"Pessoa",role:"viewer",access_total:false,preset:"personalizado" as const};
+ api.listTeamMembers.mockResolvedValue({items:[member,ordinary,{...ordinary,user_id:"staff",is_global_role:true}]});
+ vi.spyOn(window,"confirm").mockReturnValue(true);
+ await act(async()=>root.render(<Users canManage independentPilot myAccessTotal myUserId="admin"/>));
+ expect(host.querySelectorAll(".usersActions")).toHaveLength(1);
+ expect(button("Nova senha")).toBeUndefined();
+ expect(button("+ Novo usuário")).toBeUndefined();
+ await act(async()=>button("Desativar").click());
+ expect(api.changeIndependentMemberLifecycle).toHaveBeenCalledWith("a","ordinary","deactivate","active");
+ await act(async()=>button("Remover").click());
+ expect(api.changeIndependentMemberLifecycle).toHaveBeenCalledWith("a","ordinary","remove","active");
+});
+it("gestor delegado independente não administra ciclo de vida",async()=>{
+ api.listTeamMembers.mockResolvedValue({items:[{...member,user_id:"ordinary",role:"viewer",access_total:false}]});
+ await act(async()=>root.render(<Users canManage independentPilot myUserId="actor"/>));
+ expect(button("Permissões")).toBeDefined();
+ expect(button("Desativar")).toBeUndefined();
+ expect(button("Remover")).toBeUndefined();
 });

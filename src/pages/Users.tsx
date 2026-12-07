@@ -2,7 +2,7 @@ import { uiMessage as message } from "../app/uiMessage";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
-  OPT_IN_CODES, USERNAME_RE, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
+  OPT_IN_CODES, USERNAME_RE, changeIndependentMemberLifecycle, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
   resetTeamMemberPassword, setTeamMemberStatus, updateTeamMember,
   type PermissionInput, type TeamCatalog, type TeamMember, type TeamPreset,
 } from "../app/team";
@@ -142,13 +142,13 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   async function toggleStatus(member: TeamMember) {
     const next = member.status === "active" ? "inactive" : "active";
     if (next === "inactive" && !window.confirm(`Desativar ${member.name || member.login}? A pessoa deixa de entrar em ${clientName}.`)) return;
-    const ok = await run(`s:${member.user_id}`, () => setTeamMemberStatus(member.user_id, next), "Não foi possível alterar o status.");
+    const ok = await run(`s:${member.user_id}`, () => independentPilot ? changeIndependentMemberLifecycle(clientId,member.user_id,next==="active"?"reactivate":"deactivate",member.status) : setTeamMemberStatus(member.user_id, next), "Não foi possível alterar o status.");
     if (ok) await load();
   }
 
   async function remove(member: TeamMember) {
     if (!window.confirm(`Remover o acesso de ${member.name || member.login} a ${clientName}? A conta continua existindo para outras empresas.`)) return;
-    const ok = await run(`r:${member.user_id}`, () => removeTeamMember(member.user_id), "Não foi possível remover.");
+    const ok = await run(`r:${member.user_id}`, () => independentPilot ? changeIndependentMemberLifecycle(clientId,member.user_id,"remove",member.status) : removeTeamMember(member.user_id), "Não foi possível remover.");
     if (ok) await load();
   }
 
@@ -195,7 +195,11 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
           <td><small>{m.is_global_role || m.access_total ? "Acesso total" : `${m.codes.length} permissões${m.view_all ? " · vê tudo" : ""}`}</small></td>
           <td><StatusBadge label={m.status === "active" ? "Ativo" : "Inativo"} tone={m.status === "active" ? "success" : "neutral"} /></td>
           <td><small>{m.last_sign_in_at ? new Date(m.last_sign_in_at).toLocaleString("pt-BR") : "Nunca"}</small></td>
-          <td>{independentPilot ? (canManage && catalog && m.status==="active" && m.role==="viewer" && !m.access_total && !m.is_global_role && m.user_id!==myUserId ? <button type="button" className="ds-button" onClick={()=>setDelegating(m)}>Permissões</button>:null) : canManage && !m.is_global_role ? <div className="usersActions">
+          <td>{independentPilot ? (canManage && m.role==="viewer" && !m.access_total && !m.is_global_role && m.user_id!==myUserId ? <div className="usersActions">
+            {catalog && m.status==="active" ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating(m)}>Permissões</button>:null}
+            {myAccessTotal ? <><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void toggleStatus(m)}>{m.status==="active"?"Desativar":"Reativar"}</button>
+            <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void remove(m)}>Remover</button></>:null}
+          </div>:null) : canManage && !m.is_global_role ? <div className="usersActions">
             <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => openEdit(m)}>Permissões</button>
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void resetPassword(m)}>Nova senha</button>
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void toggleStatus(m)}>{m.status === "active" ? "Desativar" : "Reativar"}</button>
