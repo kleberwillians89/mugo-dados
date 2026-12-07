@@ -2,7 +2,8 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppRoute } from "../app/routes";
+import { getPathForRoute, type AppRoute } from "../app/routes";
+import CrmWorkspaceNav from "../components/CrmWorkspaceNav";
 import Home from "./Home";
 import ProcessEntry, { type ProcessKind } from "./ProcessEntry";
 
@@ -133,14 +134,15 @@ describe("nova entrada e processos", () => {
       content: ["briefing", "campaigns", "redacao", "production"],
       campaign: ["media"],
       relationship: ["whatsapp", "email_marketing", "capture", "engagement"],
-      analysis: ["origins", "ecommerce", "customers", "social_report", "brand_health", "ai_actions"],
+      analysis: ["crm_carts", "crm_flows", "customers", "whatsapp", "social_report", "brand_health"],
       social: ["meta", "tiktok", "pinterest", "linkedin", "google"],
     };
     for (const kind of Object.keys(expected) as ProcessKind[]) {
       await act(async () => root.render(<ProcessEntry kind={kind} canView={() => true} canUse={() => true} onOpen={vi.fn()} />));
-      const hrefs = [...host.querySelectorAll<HTMLAnchorElement>(".processToolCard, .planningToolCard")].map((item) => item.getAttribute("href"));
+      const hrefs = [...host.querySelectorAll<HTMLAnchorElement>(".processToolCard, .planningToolCard, .planningStartCard, nav[aria-label=\"Análises complementares\"] a")].map((item) => item.getAttribute("href"));
       expect(hrefs.length).toBeGreaterThanOrEqual(expected[kind].length);
       expect(hrefs.every((href) => Boolean(href) && href !== "/404")).toBe(true);
+      for (const route of expected[kind]) expect(hrefs).toContain(getPathForRoute(route));
       if (kind === "social") {
         expect(hrefs).toContain("/meta");
         expect(hrefs).toContain("/google");
@@ -177,14 +179,52 @@ describe("nova entrada e processos", () => {
     expect(host.textContent).not.toContain("Disparos em massa");  // sem WhatsApp, sem atalho
   });
 
-  it("CRM centraliza acessos comerciais e Redes sociais preserva permissões", async () => {
-    await act(async () => root.render(<ProcessEntry kind="analysis" canView={() => true} canUse={() => true} onOpen={vi.fn()} />));
-    expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(
-      ["Clientes", "Captação", "Segmentações", "E-commerce", "Carrinhos abandonados", "Automações", "Origem das vendas", "Valor do cliente", "Histórico de ações", "Relatórios", "Saúde da Marca"]);
-    for (const path of ["carrinhos-abandonados", "automacoes", "segmentacoes"]) expect(host.querySelector(`a[href="/crm/${path}"]`)).not.toBeNull();
-    await act(async () => root.render(<ProcessEntry kind="analysis" canView={(route) => route === "customers"} canUse={() => true} onOpen={vi.fn()} />));
-    expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(["Clientes"]);
+  it("CRM oferece ações principais e análises complementares conforme permissões", async () => {
+    const open = vi.fn();
+    await act(async () => root.render(<ProcessEntry kind="analysis" canView={() => true} canUse={() => true} onOpen={open} />));
+    expect(host.textContent).toContain("Visão geral do CRM");
+    expect([...host.querySelectorAll(".planningStartCard strong")].map(c => c.textContent)).toEqual(
+      ["Recuperar carrinhos", "Ativar jornadas", "Consultar clientes", "Responder conversas"]);
+    expect([...host.querySelectorAll('nav[aria-label="Análises complementares"] a')].map(a => a.textContent)).toEqual(["Relatórios","Saúde da Marca"]);
+    await act(async () => host.querySelector<HTMLAnchorElement>('a[href="/crm/carrinhos-abandonados"]')!.click());
+    expect(open).toHaveBeenCalledWith("crm_carts");
+    await act(async () => root.render(<ProcessEntry kind="analysis" canView={route => route === "customers"} canUse={() => true} onOpen={open} />));
+    expect([...host.querySelectorAll(".planningStartCard strong")].map(c => c.textContent)).toEqual(["Consultar clientes"]);
+    expect(host.querySelectorAll('nav[aria-label="Análises complementares"] a')).toHaveLength(0);
     for (const gone of ["Comentários", "Clipping", "Tira-dúvidas", "Meta", "Dashboard"]) expect(host.textContent).not.toContain(gone);
+  });
+
+  it("navegação persistente do CRM mantém todas as ferramentas acessíveis e respeita permissões", async () => {
+    const open = vi.fn();
+    await act(async () => root.render(<CrmWorkspaceNav route="process_analysis" canView={() => true} onOpen={open} />));
+    const tab = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label)!;
+    expect([...host.querySelectorAll("button")].map(b => b.textContent)).toEqual(["Visão geral","Contatos","Vendas","Conversas","Campanhas","Automações","Resultados"]);
+    for (const [group, routes] of [
+      ["Contatos", ["customers","crm_segments","capture"]],
+      ["Vendas", ["ecommerce","crm_carts"]],
+      ["Resultados", ["origins","customer_value","ai_actions"]],
+    ] as [string, AppRoute[]][]) {
+      await act(async () => tab(group).click());
+      expect([...host.querySelectorAll("a")].map(a => a.getAttribute("href"))).toEqual(routes.map(getPathForRoute));
+      for (const route of routes) {
+        await act(async () => tab(group).click());
+        await act(async () => host.querySelector<HTMLAnchorElement>(`a[href="${getPathForRoute(route)}"]`)!.click());
+        expect(open).toHaveBeenLastCalledWith(route);
+      }
+    }
+    for (const [group,route] of [["Conversas","whatsapp"],["Campanhas","email_marketing"],["Automações","crm_flows"]] as [string,AppRoute][]) {
+      await act(async () => tab(group).click());
+      expect(open).toHaveBeenLastCalledWith(route);
+    }
+    await act(async () => root.render(<CrmWorkspaceNav route="process_analysis" canView={route => route === "process_analysis" || route === "customers"} onOpen={open} />));
+    expect([...host.querySelectorAll("button")].map(b => b.textContent)).toEqual(["Visão geral","Contatos"]);
+    await act(async () => tab("Contatos").click());
+    expect(open).toHaveBeenLastCalledWith("customers");
+    await act(async () => root.render(<CrmWorkspaceNav route="crm_carts" canView={route => route === "process_analysis" || route === "customers"} onOpen={open} />));
+    expect(host.querySelector("nav")).toBeNull();
+  });
+
+  it("Redes sociais preserva permissões", async () => {
     await act(async () => root.render(<ProcessEntry kind="social" canView={(route) => route !== "tiktok"} canUse={() => true} onOpen={vi.fn()} />));
     expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(["Instagram e Facebook", "Pinterest", "LinkedIn", "Google"]);
   });
