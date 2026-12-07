@@ -16,3 +16,24 @@
 .crmHomeIcon { display:grid; place-items:center; flex:0 0 44px; height:44px; border-radius:12px; background:#19394e; color:white; }
 .crmHomeCard:hover { border-color:#19394e; }
 @media(max-width:760px){.crmHomeGrid{grid-template-columns:1fr;}}
+
+.crmOverview { display:grid; gap:18px; margin-top:20px; }
+.crmOverviewToolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.crmMetricGrid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.crmMetricGrid article,.crmOverviewPanel { background:var(--ds-surface,#fff); border:1px solid var(--ds-border,#ddd); border-radius:10px; padding:18px; min-width:0; }
+.crmMetricGrid article { display:grid; gap:10px; }
+.crmMetricGrid strong { font-size:clamp(18px,2vw,28px); font-variant-numeric:tabular-nums; }
+.crmOverviewGrid { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); gap:14px; }
+.crmOverviewPanel { display:flex; flex-direction:column; gap:12px; }
+.crmOverviewPanel h2 { font-size:16px; margin:0 0 4px; }
+.crmOverviewRow { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--ds-border,#ddd); font-size:13px; }
+.crmOverviewPanel a { color:inherit; font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+.crmWorkspaceTabs button[aria-pressed="true"] { background:#19394e; color:white; border-color:#19394e; }
+@media(max-width:1000px){.crmMetricGrid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:700px){.crmOverviewGrid{grid-template-columns:1fr;}.crmOverviewToolbar{flex-wrap:wrap;}}
+
+.crmWorkspaceTabs { display:flex; flex-wrap:nowrap; overflow-x:auto; gap:4px; padding:4px; border:1px solid var(--ds-border,#ddd); border-radius:9px; }
+.crmWorkspaceTab { display:flex; align-items:center; justify-content:center; gap:8px; flex:1 0 auto; padding:10px 14px; font-size:13px; font-weight:500; text-decoration:none; color:inherit; border-radius:6px; white-space:nowrap; }
+.crmWorkspaceTab:hover { background:var(--ds-surface,#f4f5f6); }
+.crmWorkspaceTab[aria-current="page"] { background:#19394e; color:white; }
+.crmWorkspaceTab:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
