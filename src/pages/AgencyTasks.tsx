@@ -11,6 +11,8 @@ type Context = { overdue: number; due_today: number; partial: boolean; status_co
 export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_id: string; name: string}[]; onOpenTask: (clientId: string, taskId: string) => void }) {
   const [view, setView] = useState<"kanban" | "list">("kanban");
   const [client, setClient] = useState("");
+  const [priority, setPriority] = useState("");
+  const [assignee, setAssignee] = useState("");
   const [status, setStatus] = useState("");
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<Result | null>(null);
@@ -23,9 +25,11 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
     const p = new URLSearchParams({offset: String(offset), limit: "200"});
     if (client) p.set("client_id", client);
     if (status) p.set("status", status);
+    if (priority) p.set("priority", priority);
+    if (assignee.trim()) p.set("assignee", assignee.trim());
     http<Result>("/api/agency/tasks?" + p).then(r => {if (alive) setData(r);}).catch(() => {if (alive) setError("Não foi possível carregar as tarefas.");});
     return () => {alive = false;};
-  }, [client, status, offset, refresh]);
+  }, [client, status, priority, assignee, offset, refresh]);
   useEffect(() => {
     let alive = true;
     setContext(null);
@@ -40,6 +44,8 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
       <button className="ds-button" aria-pressed={view === "kanban"} onClick={() => setView("kanban")}>Kanban</button>
       <button className="ds-button" aria-pressed={view === "list"} onClick={() => setView("list")}>Lista</button>
       <select aria-label="Empresa" value={client} onChange={e => {setClient(e.target.value);setOffset(0);}}><option value="">Todas as empresas</option>{clients.map(c => <option key={c.client_id} value={c.client_id}>{c.name}</option>)}</select>
+      <input aria-label="Responsável" placeholder="Nome exato do responsável" value={assignee} onChange={e => {setAssignee(e.target.value);setOffset(0);}} />
+      <select aria-label="Prioridade" value={priority} onChange={e => {setPriority(e.target.value);setOffset(0);}}><option value="">Todas as prioridades</option><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option><option value="urgent">Urgente</option></select>
       <select aria-label="Status" value={status} onChange={e => {setStatus(e.target.value);setOffset(0);}}><option value="">Todos os status</option>{Object.entries(TASK_STATUS).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select>
     </div>
     {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : view === "kanban" ? <div style={{display:"flex",gap:12,overflowX:"auto",paddingBottom:16}} aria-label="Kanban de tarefas">{Object.entries(TASK_STATUS).filter(([key]) => !status || key === status).map(([key,label]) => {
