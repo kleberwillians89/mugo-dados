@@ -164,18 +164,28 @@ async def _existing(cid,aid):
     return rows[0] if rows else None
 
 
+async def collect_evidence(cid,start,end):
+    comments,clipping,benchmark=await asyncio.gather(_comments(cid,start,end),_clipping(cid,start,end),_benchmark(cid,start,end),return_exceptions=True)
+    return {"comments":comments if not isinstance(comments,Exception) else {"status":"unavailable"},
+            "clipping":clipping if not isinstance(clipping,Exception) else {"status":"unavailable"},
+            "benchmark":benchmark if not isinstance(benchmark,Exception) else {"status":"unavailable"},
+            "radar":{"status":"historical_not_verified"}}
+
+
 async def capture(cid,aid):
+    from .strategic_synthesis import PRIVATE_SNAPSHOT, VERSION
     record=await _record(cid,aid)
     prior=await _existing(cid,aid)
     if prior:
         return prior
-    start,end=_period(record)
-    comments,clipping,benchmark=await asyncio.gather(_comments(cid,start,end),_clipping(cid,start,end),_benchmark(cid,start,end),return_exceptions=True)
-    if isinstance(comments,Exception):comments={"status":"unavailable"}
-    if isinstance(clipping,Exception):clipping={"status":"unavailable"}
-    if isinstance(benchmark,Exception):benchmark={"status":"unavailable"}
-    evidence={"comments":comments,"clipping":clipping,"benchmark":benchmark,
-              "radar":{"status":"historical_not_verified"}}
+    frozen=(record.get("data_quality") or {}).get(PRIVATE_SNAPSHOT)
+    if frozen is not None:
+        if not isinstance(frozen,dict) or frozen.get("version")!=VERSION or not isinstance(frozen.get("evidence"),dict):
+            raise StudioError("STRATEGIC_SAVE_FAILED")
+        evidence=frozen["evidence"]
+    else:
+        start,end=_period(record)
+        evidence=await collect_evidence(cid,start,end)
     try:
         row=await sb_insert(EVIDENCE,{"analysis_id":aid,"client_id":cid,"evidence":evidence})
     except httpx.HTTPStatusError as exc:
@@ -183,6 +193,24 @@ async def capture(cid,aid):
         row=await _existing(cid,aid)
     if not row:raise StudioError("STRATEGIC_SAVE_FAILED")
     return row
+
+
+async def latest_for_period(cid,start,end):
+    """Prefer the last prepared report over unrelated analysis attempts."""
+    from .strategic_synthesis import public_row
+    from .technical_text import humanize_analysis_row
+    _period({"period_start":start,"period_end":end})
+    filters={"client_id":f"eq.{cid}","period_start":f"eq.{start}",
+             "period_end":f"eq.{end}","status":"eq.completed"}
+    rows=await sb_select("ai_analyses",select="*,strategic_report_evidence!inner(analysis_id)",
+                         filters=filters,order="created_at.desc,id.desc",limit=1)
+    if not rows:
+        # First report can still be prepared from an existing completed analysis.
+        rows=await sb_select("ai_analyses",filters=filters,order="created_at.desc,id.desc",limit=1)
+    row=rows[0] if rows else None
+    if not row or row.get("client_id")!=cid or row.get("period_start")!=start or row.get("period_end")!=end or row.get("status")!="completed":
+        return {"analysis":None}
+    return {"analysis":public_row(humanize_analysis_row({k:v for k,v in row.items() if k!="strategic_report_evidence"}))}
 
 
 async def read(cid,aid,uid):

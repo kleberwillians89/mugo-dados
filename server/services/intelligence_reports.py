@@ -24,6 +24,8 @@ async def load_report(client_id, analysis_id):
 
 
 def render_report(record, company, kind):
+    from .strategic_synthesis import public_row
+    record=public_row(record)
     start, end = date.fromisoformat(record['period_start']), date.fromisoformat(record['period_end'])
     if kind not in {'weekly', 'monthly'} or (kind == 'weekly' and (start.weekday() != 0 or end != start + timedelta(days=6))) or (kind == 'monthly' and (start.day != 1 or end != start.replace(day=calendar.monthrange(start.year,start.month)[1]))):
         raise RuntimeError('REPORT_PERIOD_INVALID')

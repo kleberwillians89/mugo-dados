@@ -25,6 +25,7 @@ from .customers import recurring_customers_in_period
 from .ig_supabase import _is_column_compat_error, sb_insert, sb_select, sb_update
 from .instagram_organic_history import aggregate_instagram_months
 from .technical_text import build_labels, humanize_analysis, humanize_analysis_row, humanize_answer
+from . import strategic_synthesis
 
 
 # ---------------------------------------------------------------------------
@@ -2225,7 +2226,11 @@ async def _call_provider(
             raise RuntimeError(exc.code) from None
         numeric_text = ({key: value for key, value in result.items() if key != "direct_answer"}
                         if schema["name"] in {"mugo_investigative_answer_v2", "mugo_investigative_answer_v3"} else result)
-        _assert_no_untrusted_numeric_text(numeric_text, trusted=_trusted_numbers(payload), request_id=request_id)
+        trusted_payload=payload
+        if schema["name"]=="mugo_intelligence_strategic_transversal":
+            numeric_text={k:v for k,v in result.items() if k!="strategic_findings"}
+            trusted_payload={k:v for k,v in payload.items() if k!="strategic_evidence"}
+        _assert_no_untrusted_numeric_text(numeric_text, trusted=_trusted_numbers(trusted_payload), request_id=request_id)
         return result
     try:
         async with httpx.AsyncClient(timeout=timeout_seconds) as client:
@@ -2275,7 +2280,11 @@ async def _call_provider(
         # verificável. Vale para a análise e para o /ask, que usam este caminho.
         numeric_text = ({key: value for key, value in parsed.items() if key != "direct_answer"}
                         if schema["name"] in {"mugo_investigative_answer_v2", "mugo_investigative_answer_v3"} and isinstance(parsed, dict) else parsed)
-        _assert_no_untrusted_numeric_text(numeric_text, trusted=_trusted_numbers(payload), request_id=request_id)
+        trusted_payload=payload
+        if schema["name"]=="mugo_intelligence_strategic_transversal" and isinstance(parsed,dict):
+            numeric_text={k:v for k,v in parsed.items() if k!="strategic_findings"}
+            trusted_payload={k:v for k,v in payload.items() if k!="strategic_evidence"}
+        _assert_no_untrusted_numeric_text(numeric_text, trusted=_trusted_numbers(trusted_payload), request_id=request_id)
         return parsed
     except Exception as exc:
         _log_ask_failure(exc=exc, request_id=request_id, stage="provider_decode",
@@ -2382,6 +2391,13 @@ def context_fingerprint(snapshot: Dict[str, Any]) -> str:
         "top_campaigns": snapshot.get("top_campaigns") or [],
         "external_research": {"status": external.get("status"), "provider": external.get("provider")},
     }
+    if snapshot.get("strategic_input") is not None:
+        fingerprint_payload["strategic_input"] = snapshot["strategic_input"]
+        fingerprint_payload["strategic_comparisons"] = [
+            {"id": m.get("id"), "previous_value": m.get("previous_value"),
+             "variation_percent": m.get("variation_percent")}
+            for m in snapshot.get("metrics") or []
+        ]
     serialized = json.dumps(fingerprint_payload, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
@@ -2539,6 +2555,7 @@ async def generate_analysis(
     end: str | None,
     days: int = 30,
     request_id: str | None = None,
+    strategic: bool = False,
 ) -> Dict[str, Any]:
     # request_started é emitido pela rota, que é a entrada real do HTTP e
     # conhece o período pedido antes de qualquer resolução.
@@ -2560,6 +2577,12 @@ async def generate_analysis(
         sources=len(snapshot.get("sources") or []),
     )
     period = snapshot["period"]
+    if strategic:
+        from .strategic_report import _period, collect_evidence
+        first,last=_period({"period_start":period["start"],"period_end":period["end"]})
+        evidence=await collect_evidence(client_id,first,last)
+        snapshot={**snapshot,"strategic_input":{"version":strategic_synthesis.VERSION,
+            "evidence":evidence,"references":strategic_synthesis.projection(evidence,snapshot)}}
     fingerprint = context_fingerprint(snapshot)
     # Relatório e PDF levam o nome real da empresa, nunca "Empresa ativa".
     await _ensure_company_name(snapshot, client_id)
@@ -2575,7 +2598,7 @@ async def generate_analysis(
             "metrics_snapshot": snapshot["metrics"],
         }
         saved = await _insert_analysis({**base_row, "status": "configuration_pending", "error_code": exc.code}, request_id=request_id)
-        return {"ok": True, "provider_configured": False, "status": "configuration_pending", "snapshot": snapshot, "analysis": saved}
+        return {"ok": True, "provider_configured": False, "status": "configuration_pending", "snapshot": {k:v for k,v in snapshot.items() if k!="strategic_input"}, "analysis": strategic_synthesis.public_row(saved)}
     base_row = {
         "client_id": client_id,
         "requested_by": user_id,
@@ -2597,8 +2620,8 @@ async def generate_analysis(
             "provider_configured": True,
             "status": "completed",
             "reused": True,
-            "snapshot": snapshot,
-            "analysis": row,
+            "snapshot": {k:v for k,v in snapshot.items() if k!="strategic_input"},
+            "analysis": strategic_synthesis.public_row(row),
         }
 
     reusable = await _reusable_analysis(client_id=client_id, period=period, fingerprint=fingerprint)
@@ -2652,9 +2675,7 @@ async def _generate_with_provider(
         if not any(metric.get("value") is not None and metric.get("status") not in {"unavailable", "disconnected", "error"}
                    for metric in snapshot.get("metrics") or []):
             raise RuntimeError("AI_INSUFFICIENT_DATA")
-        analysis = await _call_analysis_with_numeric_repair(
-            client_id=client_id,
-            payload={
+        payload={
                 "period": period,
                 # source_ids resolve o rótulo de procedência para os IDs reais
                 # de `sources`, o único vocabulário que a validação aceita.
@@ -2678,11 +2699,26 @@ async def _generate_with_provider(
                 "external_research": snapshot.get("external_research"),
                 # Monthly aggregates only: no order, customer, email or other PII.
                 "historical_context": snapshot.get("historical_context"),
-            },
-            schema=ANALYSIS_SCHEMA,
-            instructions=ANALYSIS_INSTRUCTIONS,
-            request_id=request_id,
+        }
+        strategic_input=snapshot.get("strategic_input")
+        schema=ANALYSIS_SCHEMA
+        instructions=ANALYSIS_INSTRUCTIONS
+        if strategic_input is not None:
+            schema=strategic_synthesis.schema_for(ANALYSIS_SCHEMA)
+            instructions+=strategic_synthesis.INSTRUCTIONS
+        analysis = await _call_analysis_with_numeric_repair(
+            client_id=client_id,
+            payload={**payload,**({"strategic_evidence":strategic_input["references"]} if strategic_input is not None else {})},
+            schema=schema,instructions=instructions,request_id=request_id,
         )
+        if strategic_input is not None:
+            raw=analysis.pop("strategic_findings",[])
+            # Complementary counts must not expand numeric validation of the canonical analysis.
+            _assert_no_untrusted_numeric_text(analysis,trusted=_trusted_numbers(payload),request_id=request_id)
+            findings=strategic_synthesis.validate_findings(raw,snapshot,strategic_input["references"])
+            frozen=strategic_synthesis.frozen_evidence(strategic_input["evidence"],strategic_input["references"],findings)
+            base_row={**base_row,"data_quality":{**base_row["data_quality"],strategic_synthesis.PRIVATE_SNAPSHOT:
+                      {"version":strategic_input["version"],"evidence":frozen}}}
         validation_started = time.monotonic()
         # Apelido de fonte ("fbits") traduzido para o ID real ("commerce")
         # antes de qualquer verificação. ID inexistente segue adiante e é
@@ -2751,8 +2787,8 @@ async def _generate_with_provider(
             "ok": True,
             "provider_configured": True,
             "status": "completed",
-            "snapshot": snapshot,
-            "analysis": saved,
+            "snapshot": {k:v for k,v in snapshot.items() if k!="strategic_input"},
+            "analysis": strategic_synthesis.public_row(saved),
         }
     except Exception as exc:
         # Etapa identificada no log; o cliente recebe mensagem genérica.
@@ -2782,7 +2818,7 @@ async def _generate_with_provider(
         )
         try:
             await _insert_analysis(
-                {**base_row, "status": "failed", "error_code": code}, request_id=request_id,
+                {**strategic_synthesis.public_row(base_row), "status": "failed", "error_code": code}, request_id=request_id,
             )
         except Exception as persistence_error:
             # Falha ao registrar não pode esconder a falha original.
@@ -2814,7 +2850,7 @@ async def latest_analysis(client_id: str, start: str | None, end: str | None) ->
     return {
         "ok": True,
         "provider_configured": configured,
-        "analysis": humanize_analysis_row(rows[0]) if rows else None,
+        "analysis": strategic_synthesis.public_row(humanize_analysis_row(rows[0])) if rows else None,
     }
 
 
@@ -2829,7 +2865,7 @@ async def analysis_history(client_id: str, limit: int = 20) -> Dict[str, Any]:
         order="created_at.desc",
         limit=max(1, min(limit, 100)),
     )
-    return {"ok": True, "items": [humanize_analysis_row(row) for row in rows]}
+    return {"ok": True, "items": [strategic_synthesis.public_row(humanize_analysis_row(row)) for row in rows]}
 
 
 async def conversation_messages(client_id: str, user_id: str, conversation_id: str) -> Dict[str, Any]:

@@ -1731,11 +1731,9 @@ ERRORS.update({
 @router.get("/social-report/strategic/period")
 async def strategic_report_period(client_id: str, start: date, end: date, authorization: str | None = Header(default=None)):
     from services import strategic_report as sr
-    from services.intelligence import latest_analysis
     cid = await require_client_read(client_id, authorization)
     try:
-        sr._period({"period_start": start.isoformat(), "period_end": end.isoformat()})
-        return await latest_analysis(cid, start.isoformat(), end.isoformat())
+        return await sr.latest_for_period(cid,start.isoformat(),end.isoformat())
     except StudioError as exc:
         raise _http(exc) from None
 
@@ -1761,9 +1759,14 @@ async def strategic_report_prepare(client_id: str, body: StrategicPeriodInput, a
         raise _http(exc) from None
     _ai_throttle(cid)
     try:
-        result = await generate_analysis(client_id=cid, user_id=uid, start=start.isoformat(), end=end.isoformat(), request_id=get_request_id())
+        result = await generate_analysis(client_id=cid, user_id=uid, start=start.isoformat(), end=end.isoformat(), request_id=get_request_id(), strategic=True)
+        record=result.get("analysis")
+        if result.get("status")=="completed" and record and record.get("id"):
+            await sr.capture(cid,record["id"])
         # No live snapshot (potentially more detailed than the report) is exposed.
-        return {"analysis": result.get("analysis"), "status": result.get("status")}
+        return {"analysis": record, "status": result.get("status")}
+    except StudioError as exc:
+        raise _http(exc) from None
     except RuntimeError as exc:
         _raise_service_error(exc)
 

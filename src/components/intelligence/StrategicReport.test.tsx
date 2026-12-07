@@ -54,3 +54,14 @@ it("exibe hipótese complementar com evidências e descarta referências sem ind
  expect(host.textContent).toContain("Não comprova causalidade.");
  expect(host.textContent).not.toContain("NÃO MOSTRAR");
 });
+
+it("exibe síntese generativa com fonte exata, contexto editorial e descarta referências inválidas",async()=>{
+ const finding={id:"ai-a",topic:"market" as const,kind:"hypothesis" as const,title:"Investigar cenário de mercado",interpretation:"A leitura indica uma hipótese.",recommendation:"Revisar o posicionamento.",limitation:"Não comprova causalidade.",metric_ids:["sessions"],evidence_ids:["clipping:a","brand_context"]};
+ const withSynthesis:StrategicState={...state,evidence:{...state.evidence!,synthesis:{version:"strategic-transversal-v1",status:"available",references:{"clipping:a":{source:"clipping",title:"Notícia",observed_at:"2026-11-20"},brand_context:{source:"brand_context",fields:{goals:"Fidelizar clientes"}}},findings:[finding,{...finding,id:"ai-b",title:"REFERÊNCIA INVÁLIDA",evidence_ids:["unknown"]}]}}};
+ await act(async()=>root.render(<StrategicDocument canEdit={false} record={row} state={withSynthesis} onSave={()=>{}}/>));
+ expect(host.textContent).toContain("IA · Hipótese a investigar");
+ expect(host.textContent).toContain("Fidelizar clientes");
+ expect(host.textContent).toContain("não histórico");
+ expect(host.textContent).not.toContain("REFERÊNCIA INVÁLIDA");
+ expect(host.querySelectorAll('a[href="https://example.com/article"]').length).toBeGreaterThan(1);
+});
