@@ -27,7 +27,7 @@ class TeamRoute(APIRoute):
                 return await handler(request)
             except RequestValidationError as exc:
                 if request.method != "POST" or not (
-                    self.path.endswith("/members") or self.path.endswith("/password")
+                    self.path.endswith("/members") or self.path.endswith("/password") or self.path.endswith("/members/independent")
                 ):
                     raise
                 # Validation errors can include the input, including credentials.
@@ -203,6 +203,24 @@ async def team_delegation_save(user_id: str, body: DelegationInput, client_id: O
     cid, uid = await _delegation_actor(client_id or x_client_id, authorization)
     try:
         return await save(cid, uid, user_id, body.revision, body.codes)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
+class IndependentNewMember(Strict):
+    name: str = Field(default="",max_length=120)
+    alias: str = Field(min_length=3,max_length=14)
+    password: Password = Field(min_length=8,max_length=200)
+
+
+@router.post("/members/independent",status_code=201)
+async def team_create_independent(body: IndependentNewMember,client_id: Optional[str] = Query(default=None),
+                                  x_client_id: Optional[str] = Header(default=None,alias="X-Client-Id"),
+                                  authorization: Optional[str] = Header(default=None)):
+    from services.independent_member_create import create
+    cid,uid=await _delegation_actor(client_id or x_client_id,authorization)
+    try:
+        return await create(cid,uid,body.name,body.alias,body.password)
     except AccessError as exc:
         raise _fail(exc) from None
 

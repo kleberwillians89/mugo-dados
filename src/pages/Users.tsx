@@ -2,7 +2,7 @@ import { uiMessage as message } from "../app/uiMessage";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
-  OPT_IN_CODES, USERNAME_RE, changeIndependentMemberLifecycle, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
+  OPT_IN_CODES, USERNAME_RE, changeIndependentMemberLifecycle, createIndependentMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
   resetTeamMemberPassword, setTeamMemberStatus, updateTeamMember,
   type PermissionInput, type TeamCatalog, type TeamMember, type TeamPreset,
 } from "../app/team";
@@ -65,7 +65,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     const preset = presetOf("visualizacao");
     setSecret(null);
     setEditing({ member: null, name: "", login: "", password: generatePassword(), preset: "visualizacao",
-      view_all: preset?.view_all ?? true, access_total: false, codes: preset?.codes ?? [] });
+      view_all: independentPilot ? false : preset?.view_all ?? true, access_total: false, codes: independentPilot ? [] : preset?.codes ?? [] });
   }
 
   function openEdit(member: TeamMember) {
@@ -111,10 +111,11 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     if (!login.includes("@") && !USERNAME_RE.test(login)) {
       setError("Usuário: 3 a 32 caracteres, só letras minúsculas, números, ponto, hífen ou _."); return;
     }
+    if (independentPilot && !/^[a-z0-9._-]{3,14}$/.test(login)) { setError("Use um nome de usuário interno de 3 a 14 caracteres, sem e-mail."); return; }
     const password = editing.password;
     const results: Awaited<ReturnType<typeof createTeamMember>>[] = [];
     const ok = await run("save", async () => {
-      results.push(await createTeamMember({ ...input, name: editing.name.trim(), login, password }));
+      results.push(independentPilot ? await createIndependentMember(clientId,{name:editing.name.trim(),alias:login,password}) : await createTeamMember({ ...input, name: editing.name.trim(), login, password }));
     }, "Não foi possível criar o usuário.");
     const created = results[0];
     if (!ok || !created) {
@@ -124,6 +125,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     setEditing(null);
     if (created.password_applied) {
       setSecret({ login: created.login, password });
+      if (independentPilot) setNotice("Usuário criado sem acessos a módulos. Use Permissões para liberar os acessos contratados.");
     } else if (created.email_confirmed === false) {
       setNotice(`${created.login} foi vinculado a ${clientName}. A pessoa precisa confirmar o e-mail pelo link de ativação antes do primeiro acesso.`);
     } else {
@@ -170,7 +172,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       <SegmentedControl ariaLabel="Status" value={filter} onSelect={(id) => setFilter(id as typeof filter)}
         options={[{ id: "active", label: "Ativos" }, { id: "inactive", label: "Inativos" }, { id: "all", label: "Todos" }]} />
       {canManage && isTeam ? <button type="button" className="ds-button" onClick={() => setLinking(true)}>Adicionar usuário existente</button> : null}
-      {canManage && !independentPilot ? <button type="button" className="ds-button is-primary" onClick={openNew} disabled={!catalog}>+ Novo usuário</button> : null}
+      {canManage && (!independentPilot || myAccessTotal) ? <button type="button" className="ds-button is-primary" onClick={openNew} disabled={!catalog}>+ Novo usuário</button> : null}
     </div>
     {error ? <div className="ds-notice is-negative" role="alert"><p className="ds-noticeTitle">{error}</p>{!members ? <button type="button" className="ds-button" onClick={() => void load()}>Tentar novamente</button> : null}</div> : null}
     {notice ? <div className="ds-notice is-positive" role="status"><p className="ds-noticeTitle">{notice}</p></div> : null}
@@ -221,20 +223,21 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       setNotice(`${who.name || who.login} agora tem acesso a ${clientName}${who.team ? " e já aparece entre os responsáveis das tarefas" : ""}. Senha e outros acessos não mudaram.`);
       void load();
     }} />
-    <Drawer open={!independentPilot && Boolean(editing)} width="lg" title={editing?.member ? `Permissões de ${editing.member.name || editing.member.login}` : "Novo usuário"}
-      description="Escolha um perfil e ajuste as permissões. Para permitir alterações, habilite também a visualização." onClose={() => { if (!busy) setEditing(null); }}>
+    <Drawer open={Boolean(editing) && (!independentPilot || !editing?.member)} width="lg" title={editing?.member ? `Permissões de ${editing.member.name || editing.member.login}` : "Novo usuário"}
+      description={independentPilot ? "Crie um login interno exclusivo. Depois, conceda os acessos em Permissões." : "Escolha um perfil e ajuste as permissões. Para permitir alterações, habilite também a visualização."} onClose={() => { if (!busy) setEditing(null); }}>
       {editing && catalog ? <form className="usersForm" onSubmit={submit}>
         {!editing.member ? <>
           <label className="ds-field">Nome<input maxLength={120} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Ana Souza" /></label>
-          <label className="ds-field">Usuário (é com ele que a pessoa entra)<input required value={editing.login} autoCapitalize="none" spellCheck={false}
+          <label className="ds-field">{independentPilot ? "Nome de usuário (o login exclusivo será gerado ao salvar)" : "Usuário (é com ele que a pessoa entra)"}<input required maxLength={independentPilot ? 14 : 200} value={editing.login} autoCapitalize="none" spellCheck={false}
             onChange={(e) => setEditing({ ...editing, login: e.target.value.toLowerCase().replace(/\s+/g, ".") })} placeholder="ana.roove" /></label>
-          <label className="ds-field">Senha (só para conta nova; se a pessoa já tiver conta, a senha dela não muda)
+          <label className="ds-field">{independentPilot ? "Senha inicial" : "Senha (só para conta nova; se a pessoa já tiver conta, a senha dela não muda)"}
             <span className="usersPasswordRow">
               <input required minLength={8} value={editing.password} onChange={(e) => setEditing({ ...editing, password: e.target.value })} />
               <button type="button" className="ds-button" onClick={() => setEditing({ ...editing, password: generatePassword() })}>Gerar senha</button>
             </span>
           </label>
         </> : null}
+        {!independentPilot ? <>
         <label className="ds-field">Perfil
           <select value={editing.preset} onChange={(e) => choosePreset(e.target.value as TeamPreset)}>
             {catalog.presets.map((p) => <option key={p.code} value={p.code}>{p.label}</option>)}
@@ -269,6 +272,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
             <small className="usersHint">{isTeam ? "Não vem com Acesso total nem com perfil: só quem você marcar aqui vê a Matriz de conteúdo e as Campanhas." : "Só a equipe Mugô libera o Social Media."}</small>
           </div>
         </fieldset> : null}
+        </> : null}
         <div className="usersFormActions"><button type="button" className="ds-button" onClick={() => setEditing(null)}>Cancelar</button>
           <button className="ds-button is-primary" disabled={Boolean(busy)}>{busy === "save" ? "Salvando…" : editing.member ? "Salvar permissões" : "Criar usuário"}</button></div>
       </form> : null}
