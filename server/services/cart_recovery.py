@@ -657,7 +657,7 @@ async def import_shopify_checkouts(client_id: str) -> Dict[str, int]:
           nodes {
             id createdAt updatedAt completedAt abandonedCheckoutUrl
             totalPriceSet { shopMoney { amount currencyCode } }
-            customer { firstName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } }
+            customer { firstName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } defaultAddress { phone } }
           }
         }
       }
@@ -690,7 +690,7 @@ async def import_shopify_checkouts(client_id: str) -> Dict[str, int]:
                 data = minimize({
                     "id": checkout_id,
                     "email": (customer.get("defaultEmailAddress") or {}).get("emailAddress"),
-                    "phone": (customer.get("defaultPhoneNumber") or {}).get("phoneNumber"),
+                    "phone": (customer.get("defaultPhoneNumber") or {}).get("phoneNumber") or (customer.get("defaultAddress") or {}).get("phone"),
                     "customer": {"first_name": customer.get("firstName")},
                     "total_price": money.get("amount"),
                     "currency": money.get("currencyCode"),
