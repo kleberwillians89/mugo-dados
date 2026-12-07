@@ -32,3 +32,10 @@
 .strategicTopic p{max-width:72ch}
 .strategicNote{background:transparent;border:0;border-top:1px solid #d8d1c4;border-radius:0;padding:14px 0}
 .strategicInsight{margin:22px 0;padding-left:16px}
+
+/* Explicit cost awareness, without a permanent modal or extra navigation. */
+.strategicCostNotice{max-width:80ch;font-size:13px;color:var(--text-secondary,#58666b);margin:14px 0}
+.strategicCostConfirm{max-width:80ch;border-left:3px solid #b79830;padding:10px 16px;margin:14px 0}
+.strategicCostConfirm h3{font-size:15px;margin:0 0 6px}
+.strategicCostConfirm p{font-size:14px;margin:0}
+.strategicCostConfirm .strategicControls{margin:12px 0 0}

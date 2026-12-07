@@ -34,15 +34,26 @@ describe("IntelDigest", () => {
     api.getDigest.mockResolvedValue(digest());
     const host = await mount();
     expect(api.getDigest).toHaveBeenCalledWith("whatsapp");
-    expect(host.textContent).toContain("Nenhuma pesquisa nova");
+    const toggle = host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(host.querySelector(".intelRec")?.closest("[hidden]")).not.toBeNull();
+    await act(async () => { toggle.click(); });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(host.textContent).toContain("Recomendações baseadas na inteligência de mercado da sua marca.");
     expect(host.textContent).toContain("Coleção cápsula");
     expect(host.querySelector(".intelRecSources a")?.getAttribute("href")).toBe("https://n.com/a");
+    expect(host.querySelector(".intelRec")?.closest("[hidden]")).toBeNull();
+    await act(async () => { toggle.click(); });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(api.getDigest).toHaveBeenCalledTimes(1);
+    expect(api.digestToDraft).not.toHaveBeenCalled();
   });
 
   it("sugestão vira rascunho e avisa que nada foi enviado", async () => {
     api.getDigest.mockResolvedValue(digest());
     api.digestToDraft.mockResolvedValue({ kind: "briefing", id: "b1" });
     const host = await mount();
+    await act(async () => { host.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click(); });
     const button = [...host.querySelectorAll("button")].find((b) => b.textContent === "Criar rascunho de mensagem")!;
     await act(async () => { button.click(); }); await flush();
     expect(api.digestToDraft).toHaveBeenCalledWith("whatsapp", expect.objectContaining({ insight_id: "e1", index: 0 }));
@@ -62,6 +73,12 @@ describe("IntelDigest", () => {
   it("sem permissão, só leitura", async () => {
     api.getDigest.mockResolvedValue(digest());
     const host = await mount({ canDraft: false });
-    expect(host.querySelectorAll("button").length).toBe(0);
+    const toggle = host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { toggle.click(); });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelector(".intelRec")?.closest("[hidden]")).toBeNull();
+    expect([...host.querySelectorAll("button")]).toEqual([toggle]);
+    expect(api.digestToDraft).not.toHaveBeenCalled();
   });
 });
