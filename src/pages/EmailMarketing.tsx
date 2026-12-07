@@ -23,8 +23,11 @@ const TABS = [
 ];
 
 /** E-mail marketing (Resend) e recuperação de carrinho (e-mail + WhatsApp) da marca ativa. */
-export default function EmailMarketing({ initialTab = "campanhas", canOpenIntegrations = false, canOpenWhatsApp = false }: { initialTab?: Tab; canOpenIntegrations?: boolean; canOpenWhatsApp?: boolean } = {}) {
-  const [tab, setTab] = useState<Tab>(initialTab);
+export default function EmailMarketing({ initialTab, canOpenIntegrations = false, canOpenWhatsApp = false }: { initialTab?: Tab; canOpenIntegrations?: boolean; canOpenWhatsApp?: boolean } = {}) {
+  const [tab, setTab] = useState<Tab>(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    return initialTab ?? (TABS.some((item) => item.id === requested) ? requested as Tab : "campanhas");
+  });
   const [status, setStatus] = useState<SenderStatus | null>(null);
   const role = String(getActiveClient()?.role || "").toLowerCase();
   // Alterar e enviar: equipe Mugô e admin do cliente (o backend confere de novo em cada chamada).
