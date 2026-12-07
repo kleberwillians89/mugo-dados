@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { isArtVideo } from "../../app/artLinks";
+import { isArtVideo, isDriveArtPreview } from "../../app/artLinks";
 import { feedRatio } from "./artCarousel.helpers";
 
 /** Carrossel como no Instagram: um slide por vez, setas, bolinhas e deslize no celular. */
@@ -33,7 +33,9 @@ export default function ArtCarousel({ images, onBroken, onRatio, onSize, onIndex
         ? <video key={src + i} src={src} controls muted playsInline loop preload="metadata" aria-label={`Vídeo, slide ${i + 1} de ${images.length}`}
             onError={i === 0 ? onBroken : undefined}
             onLoadedMetadata={i === 0 && (onRatio || onSize) ? (e) => { const v = e.currentTarget; onRatio?.(feedRatio(v.videoWidth, v.videoHeight)); onSize?.(v.videoWidth, v.videoHeight); } : undefined} />
-        : <img key={src + i} src={src} alt={`Slide ${i + 1} de ${images.length}`} loading={i < 2 ? "eager" : "lazy"}
+        : isDriveArtPreview(src)
+          ? <iframe key={src + i} src={src} title={`Prévia do Drive, slide ${i + 1} de ${images.length}`} allowFullScreen />
+          : <img key={src + i} src={src} alt={`Slide ${i + 1} de ${images.length}`} loading={i < 2 ? "eager" : "lazy"}
             onError={i === 0 ? onBroken : undefined} draggable={false}
             onLoad={i === 0 && (onRatio || onSize) ? (e) => { const im = e.currentTarget; onRatio?.(feedRatio(im.naturalWidth, im.naturalHeight)); onSize?.(im.naturalWidth, im.naturalHeight); } : undefined} />)}
     </div>
