@@ -5,11 +5,11 @@ import {beforeEach,afterEach,expect,it,vi} from "vitest";
 import type {IntelligenceAnalysisRecord} from "../../app/intelligenceTypes";
 import type {StrategicState} from "../../app/strategicReport";
 const api=vi.hoisted(()=>({getLatestIntelligenceAnalysis:vi.fn(),generateIntelligenceAnalysis:vi.fn()}));
-const report=vi.hoisted(()=>({readStrategicReport:vi.fn(),captureStrategicReport:vi.fn(),saveStrategicNote:vi.fn()}));
+const report=vi.hoisted(()=>({readStrategicReport:vi.fn(),captureStrategicReport:vi.fn(),saveStrategicNote:vi.fn(),loadStrategicPeriod:vi.fn(),prepareStrategicPeriod:vi.fn(),downloadStrategicPdf:vi.fn()}));
 vi.mock("../../app/api",()=>api);
 vi.mock("../../app/strategicReport",()=>report);
 vi.mock("../../app/activeClient",()=>({getActiveClientId:()=>"a"}));
-import {StrategicDocument} from "./StrategicReport";
+import StrategicReport,{StrategicDocument} from "./StrategicReport";
 
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 let host:HTMLDivElement,root:Root;
@@ -67,4 +67,42 @@ it("exibe síntese generativa com fonte exata, contexto editorial e descarta ref
  expect(host.textContent).toContain("não histórico");
  expect(host.textContent).not.toContain("REFERÊNCIA INVÁLIDA");
  expect(host.querySelectorAll('a[href="https://example.com/article"]').length).toBeGreaterThan(1);
+});
+
+const button=(label:string)=>Array.from(host.querySelectorAll("button")).find(b=>b.textContent===label);
+async function click(label:string){await act(async()=>button(label)!.click());}
+it("informa o consumo e exige confirmação explícita antes de preparar",async()=>{
+ report.prepareStrategicPeriod.mockResolvedValue({analysis:null});
+ await act(async()=>root.render(<StrategicReport clientId="a" canEdit={true}/>));
+ expect(host.textContent).toContain("não consomem novos créditos de IA");
+ await click("Preparar relatório");
+ expect(report.prepareStrategicPeriod).not.toHaveBeenCalled();
+ expect(host.textContent).toContain("Se precisar gerar uma nova");
+ await click("Cancelar");
+ expect(button("Confirmar preparação")).toBeUndefined();
+ expect(report.prepareStrategicPeriod).not.toHaveBeenCalled();
+ await click("Preparar relatório");
+ await click("Confirmar preparação");
+ expect(report.prepareStrategicPeriod).toHaveBeenCalledTimes(1);
+ expect(button("Confirmar preparação")).toBeUndefined();
+});
+it("consulta sem confirmação e cancela uma preparação pendente",async()=>{
+ report.loadStrategicPeriod.mockResolvedValue({analysis:null});
+ await act(async()=>root.render(<StrategicReport clientId="a" canEdit={true}/>));
+ await click("Preparar relatório");
+ await click("Consultar");
+ expect(report.loadStrategicPeriod).toHaveBeenCalledTimes(1);
+ expect(report.prepareStrategicPeriod).not.toHaveBeenCalled();
+ expect(button("Confirmar preparação")).toBeUndefined();
+});
+it("trocar período invalida confirmação e leitura não permite preparação",async()=>{
+ await act(async()=>root.render(<StrategicReport clientId="a" canEdit={true}/>));
+ await click("Preparar relatório");
+ const select=host.querySelector("select")!;
+ await act(async()=>{select.value="weekly";select.dispatchEvent(new Event("change",{bubbles:true}));});
+ expect(button("Confirmar preparação")).toBeUndefined();
+ expect(report.prepareStrategicPeriod).not.toHaveBeenCalled();
+ await act(async()=>root.render(<StrategicReport clientId="a" canEdit={false}/>));
+ expect(button("Preparar relatório")).toBeUndefined();
+ expect(button("Consultar")).toBeDefined();
 });

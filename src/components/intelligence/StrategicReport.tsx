@@ -106,6 +106,7 @@ export default function StrategicReport({clientId,canEdit}:{clientId:string;canE
   const [kind,setKind]=useState<ReportKind>("monthly");
   const [reference,setReference]=useState(()=>prior("monthly"));
   const [loaded,setLoaded]=useState<{record:IntelligenceAnalysisRecord;state:StrategicState}|null>(null);
+  const [confirmation,setConfirmation]=useState<string|null>(null);
   const [busy,setBusy]=useState("");
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -113,9 +114,12 @@ export default function StrategicReport({clientId,canEdit}:{clientId:string;canE
   useEffect(()=>()=>request.current?.abort(),[]);
   const period=reportPeriod(kind,reference);
   const closed=period.end<today();
+  const preparationKey=JSON.stringify([clientId,period.start,period.end]);
+  const confirming=confirmation===preparationKey&&canEdit&&closed;
   const shown=loaded&&loaded.record.client_id===clientId&&loaded.record.period_start===period.start&&loaded.record.period_end===period.end?loaded:null;
   async function load(generate:boolean){
-    if(request.current||!closed||(generate&&!canEdit)||getActiveClientId()!==clientId)return;
+    if(request.current||!closed||(generate&&(!canEdit||!confirming))||getActiveClientId()!==clientId)return;
+    setConfirmation(null);
     const ctrl=new AbortController();request.current=ctrl;
     setBusy(generate?"generate":"read");setError("");setNotice("");
     try{
@@ -155,11 +159,13 @@ export default function StrategicReport({clientId,canEdit}:{clientId:string;canE
     finally{setBusy("");}
   }
   return <div className="strategicWorkspace"><p className="strategicIntro">Uma leitura clara dos resultados, do contexto e das próximas decisões. Aprofunde nas fontes e acrescente a visão de quem conhece o negócio.</p>
-    <div className="strategicControls"><label>Período<select disabled={!!busy} value={kind} onChange={e=>{const next=e.target.value as ReportKind;setKind(next);setReference(prior(next));setNotice("");setError("");}}><option value="weekly">Semanal</option><option value="monthly">Mensal</option></select></label>
-      <label>{kind==="monthly"?"Mês":"Semana"}<input disabled={!!busy} type={kind==="monthly"?"month":"date"} value={kind==="monthly"?reference.slice(0,7):reference} max={kind==="monthly"?prior("monthly").slice(0,7):prior("weekly")} onChange={e=>{if(e.target.value){setReference(e.target.value+(kind==="monthly"?"-01":""));setNotice("");setError("");}}}/></label>
+    <div className="strategicControls"><label>Período<select disabled={!!busy} value={kind} onChange={e=>{const next=e.target.value as ReportKind;setKind(next);setReference(prior(next));setConfirmation(null);setNotice("");setError("");}}><option value="weekly">Semanal</option><option value="monthly">Mensal</option></select></label>
+      <label>{kind==="monthly"?"Mês":"Semana"}<input disabled={!!busy} type={kind==="monthly"?"month":"date"} value={kind==="monthly"?reference.slice(0,7):reference} max={kind==="monthly"?prior("monthly").slice(0,7):prior("weekly")} onChange={e=>{if(e.target.value){setReference(e.target.value+(kind==="monthly"?"-01":""));setConfirmation(null);setNotice("");setError("");}}}/></label>
       <button className="ds-button" type="button" disabled={!!busy||!closed} onClick={()=>void load(false)}>Consultar</button>
-      {canEdit?<button className="ds-button is-primary" type="button" disabled={!!busy||!closed} onClick={()=>void load(true)}>{busy==="generate"?"Preparando…":"Preparar relatório"}</button>:null}
+      {canEdit?<button className="ds-button is-primary" type="button" disabled={!!busy||!closed||confirming} onClick={()=>{setConfirmation(preparationKey);setError("");setNotice("");}}>{busy==="generate"?"Preparando…":"Preparar relatório"}</button>:null}
     </div><small>{reportDate(period.start)} a {reportDate(period.end)} · {closed?"Período encerrado":"Escolha um período encerrado."}</small>
+    <p className="strategicCostNotice"><strong>Consumo de IA:</strong> consultar relatórios salvos, comentar, registrar decisões e exportar PDF não consomem novos créditos de IA. Preparar um relatório pode consumir créditos do provedor configurado pela empresa; o valor varia conforme o modelo e os dados analisados. Prefira uma geração por período e reutilize o relatório salvo.</p>
+    {confirming?<section className="strategicCostConfirm" aria-label="Confirmar preparação do relatório"><h3>Preparar relatório de {reportDate(period.start)} a {reportDate(period.end)}?</h3><p>O Mugoverso tenta reaproveitar uma análise compatível já salva. Se precisar gerar uma nova, haverá consumo de IA, inclusive se a resposta não for concluída. Deseja continuar?</p><div className="strategicControls"><button type="button" className="ds-button" onClick={()=>setConfirmation(null)}>Cancelar</button><button type="button" className="ds-button is-primary" disabled={!!busy} onClick={()=>void load(true)}>Confirmar preparação</button></div></section>:null}
     {error?<p role="alert" className="studioError">{error}</p>:null}{notice?<p role="status">{notice}</p>:null}{busy==="read"?<p role="status">Consultando análise salva…</p>:null}
     {shown&&!shown.state.captured?<p>A análise está salva. {canEdit?<button type="button" className="ds-button" disabled={!!busy} onClick={()=>void capture()}>Registrar evidências complementares</button>:"Aguardando preparação das evidências por um usuário autorizado."}</p>:null}
     {shown?.state.captured&&shown.state.evidence?<div className="strategicExport"><button type="button" className="ds-button" disabled={!!busy} onClick={()=>void exportPdf()}>{busy==="export"?"Exportando…":"Exportar PDF"}</button></div>:null}
