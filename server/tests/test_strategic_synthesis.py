@@ -118,7 +118,7 @@ class StrategicSynthesisTests(unittest.IsolatedAsyncioTestCase):
     async def test_same_strategic_fingerprint_reuses_saved_analysis_without_provider(self):
         saved = {**RECORD, "data_quality": {synthesis.PRIVATE_SNAPSHOT: {"version": synthesis.VERSION, "evidence": EVIDENCE}}}
         runtime = SimpleNamespace(provider="openai", model="test-model", mode="byok")
-        with patch.object(engine, "calculate_intelligence_snapshot", AsyncMock(return_value=deepcopy(SNAPSHOT))), patch.object(report, "collect_evidence", AsyncMock(return_value=EVIDENCE)), patch.object(engine, "_ensure_company_name", AsyncMock()), patch("services.ai_runtime.resolve", AsyncMock(return_value=runtime)), patch.object(engine, "_reusable_analysis", AsyncMock(return_value=saved)), patch.object(engine, "_generate_with_provider", AsyncMock()) as generate:
+        with patch.object(engine, "calculate_intelligence_snapshot", AsyncMock(return_value=deepcopy(SNAPSHOT))), patch.object(report, "collect_evidence", AsyncMock(return_value=EVIDENCE)), patch("services.strategic_memory.prior_context", AsyncMock(return_value={"status":"available","items":[],"truncated":False})), patch.object(engine, "_ensure_company_name", AsyncMock()), patch("services.ai_runtime.resolve", AsyncMock(return_value=runtime)), patch.object(engine, "_reusable_analysis", AsyncMock(return_value=saved)), patch.object(engine, "_generate_with_provider", AsyncMock()) as generate:
             result = await engine.generate_analysis(client_id=CID, user_id="member", start=PERIOD["start"], end=PERIOD["end"], strategic=True)
         generate.assert_not_awaited()
         self.assertTrue(result["reused"])

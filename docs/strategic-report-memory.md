@@ -1,0 +1,14 @@
+# Relatório Estratégico — memória estratégica v1
+
+Reaproveita os relatórios capturados e o motor de inteligência. Não cria um gestor de tarefas, executor, job ou novo menu. Um registro de decisão humana não equivale a aprovação operacional, execução verificada ou impacto causal.
+
+## Contrato
+- POST registra uma decisão explícita (adotada, concluída informada, não adotada, reconsiderar) sobre uma recomendação canônica com métrica confirmada. O backend deriva texto, chave, versão, indicador, período e autor. O navegador só envia chave e decisão. GET é somente leitura. Permissões existentes social_report.view e social_report.edit; escrita requer ambas. Escopo por empresa, FK composta para a evidência da análise.
+- A migration 000201 adiciona histórico append-only com RLS e service_role SELECT/INSERT; navegador sem acesso direto. Alterações são novos eventos, não reescrita das decisões anteriores. Cascata acompanha a exclusão da análise/empresa. Cliques sequenciais repetidos não duplicam a decisão atual; concorrência entre instâncias pode produzir declarações repetidas, não ações externas.
+- A memória congelada da geração recupera até dez decisões anteriores (último evento por recomendação/versão, leitura limitada às 200 mais recentes), somente de relatórios anteriores e registradas até o encerramento do período. O limite é explicitado. Ausência da tabela/leitura falha = indisponível, não histórico vazio. Versões anteriores não são reescritas.
+- A chamada canônica recebe apenas recomendação minimizada e status, sem nome do autor ou valores anteriores como nova evidência numérica. A memória integra o fingerprint. Síntese deve considerar decisões sem tratá-las como fatos de execução, sem contornar as validações.
+- Comparação piloto: somente métricas confirmadas de comércio com mesma definição/provedor declarado, janelas fechadas de igual duração não sobrepostas, cobertura declarada e decisão concluída registrada antes do início da nova janela. Não comprova continuidade da conta nem efeito da ação; exibe os dois valores com ressalva. Demais casos sem comparação validada. Não extrapolar para ROI da ação.
+- Recomendações com vários indicadores ainda não entram no acompanhamento; seleção de indicador, vínculo com tarefas/campanhas, resultado verificado de execução, histórico navegável de versões antigas, memória persistente no MCP e retenção/correções mais amplas ficam para evolução. No piloto, histórico anterior é lido no relatório seguinte, e registros de uma versão podem ser editados por nova declaração quando a versão está acessível.
+
+## Publicação
+Aplicar a migration após autorização e confirmação de que 000201 não conflita com trabalhos paralelos. Testar em PostgreSQL isolado, CI e QA autenticado por empresa/perfil; verificar realimentação com provedor BYOK, sem disparos nem execução de ações. Não confundir teste local com homologação em produção.
