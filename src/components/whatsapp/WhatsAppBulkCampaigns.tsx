@@ -247,7 +247,7 @@ export default function WhatsAppBulkCampaigns() {
       const t = await preflightWhatsAppCampaignTemplate(selected.name, selected.language);
       if (getActiveClientId() !== tenant) return;
       setPreflight({ approved: t.template_approved, note: t.template_approved
-        ? "Modelo aprovado. A campanha foi salva no histórico: clique em Enviar para disparar."
+        ? "Mensagem aprovada. Revise o público e confirme o envio."
         : "O modelo não está aprovado na Meta. Selecione outro modelo." });
       if (!t.template_approved) return;
       const response = await createWhatsAppCampaignDraft({
@@ -256,7 +256,8 @@ export default function WhatsAppBulkCampaigns() {
         ...(selected.header && MEDIA_HEADERS.has(selected.header) && headerUrl ? { header_media_url: headerUrl } : {}),
       });
       if (getActiveClientId() !== tenant) return;
-      setNotice(`Campanha "${response.draft.name}" pronta. Confira no histórico e clique em Enviar.`);
+      setNotice(`Campanha "${response.draft.name}" pronta para revisão.`);
+      setConfirming(response.draft);
       await refresh();
     } catch (cause) {
       if (getActiveClientId() === tenant) setError(cause instanceof Error ? cause.message : "Não foi possível simular a campanha.");
@@ -266,12 +267,12 @@ export default function WhatsAppBulkCampaigns() {
   return <div className="waBulk">
     <header className="waBulkHeading">
       <div>
-        <h2>Disparos em massa</h2>
+        <h2>Campanhas WhatsApp</h2>
         <p>Monte a campanha com um modelo aprovado pela Meta e envie para a base da empresa selecionada.</p>
       </div>
-      <span className="waBulkChip is-on">Envio liberado</span>
+      
     </header>
-    <section className="waBulkPanel waBulkImport" aria-label="Importar contatos existentes">
+    <details className="waBulkPanel waBulkImport"><summary>Importar e sincronizar contatos</summary>
       <div className="waBulkHistoryHead"><div>
         <h3>Importar contatos existentes</h3>
         <p className="waBulkHelp">Traga a base da loja, as conversas do WhatsApp ou uma planilha de leads. Importar não envia nenhuma mensagem.</p>
@@ -306,7 +307,7 @@ export default function WhatsAppBulkCampaigns() {
       </form>
       {importNote ? <p className="waBulkSuccess" role="status">{importNote}</p> : null}
       {importError ? <p className="waBulkError" role="alert">{importError}</p> : null}
-    </section>
+    </details>
     <div className="waBulkStats" aria-label="Resumo da audiência WhatsApp">
       <div><small>Contatos na base</small><strong>{audience ? fmt(audience.total_contacts) : "—"}</strong></div>
       <div><small>Consentimento WA verificado</small><strong>{audience ? fmt(audience.consent_verified_count) : "—"}</strong></div>
@@ -315,18 +316,18 @@ export default function WhatsAppBulkCampaigns() {
     </div>
     <div className="waBulkColumns">
       <form className="waBulkPanel" onSubmit={(event) => void simulate(event)}>
-        <h3>Preparar campanha</h3>
+        <h3>Nova campanha</h3>
         <label>Nome interno da campanha
           <input required minLength={3} maxLength={120} value={name}
             placeholder="Ex.: novidades de novembro" onChange={(e) => setName(e.target.value)} />
         </label>
-        <label>Origem da base
+        <label>Quem vai receber?
           <select value={provider} onChange={(e) => { setProvider(e.target.value as Provider); setPicked(null); }}>
             {SOURCES.map((source) => <option key={source.value} value={source.value}>{source.title}</option>)}
           </select>
         </label>
         {provider === "planilha" ? <SheetRecipientsPicker picked={picked} onChange={setPicked} /> : null}
-        <label>Template aprovado pela Meta
+        <label>Mensagem aprovada
           <select required value={templateKey} onChange={(e) => { setTemplateKey(e.target.value); setPreflight(null); }}>
             <option value="">Selecione um modelo aprovado</option>
             {approved.map((t) => <option key={`${t.name}::${t.language}`} value={`${t.name}::${t.language}`}>
@@ -334,7 +335,7 @@ export default function WhatsAppBulkCampaigns() {
             </option>)}
           </select>
         </label>
-        {selected ? <div className="waBulkPreview"><small>Prévia do template</small>
+        {selected ? <div className="waBulkPreview"><small>Prévia da mensagem</small>
           <p>{selected.body || "Este modelo não disponibilizou prévia de texto."}</p>
           {selected.variables ? <small>{selected.variables} variável(is) exigem parametrização antes de qualquer envio real.</small> : null}
         </div> : <p className="waBulkHelp">Se não houver modelos aprovados, crie um na aba Modelos e aguarde aprovação da Meta.</p>}
@@ -371,9 +372,9 @@ export default function WhatsAppBulkCampaigns() {
         <button type="submit" className="waBulkPrimary" disabled={loading || busy || !selected || !name.trim() || !audience || audience.truncated
           || Boolean(selected?.header && MEDIA_HEADERS.has(selected.header) && !headerUrl)
           || (provider === "planilha" && picked !== null && !picked.length)}>
-          {busy ? "Verificando..." : provider === "planilha" && picked?.length ? `Salvar campanha para ${picked.length} contato(s)` : "Salvar campanha"}
+          {busy ? "Verificando..." : provider === "planilha" && picked?.length ? `Revisar envio para ${picked.length} contato(s)` : "Revisar e enviar"}
         </button>
-        <p className="waBulkHelp">Salvar não envia nada. O envio começa só quando você clica em Enviar no histórico.
+        <p className="waBulkHelp">Revise o público e escolha enviar agora ou agendar na próxima etapa.
           Vai para todos os contatos com telefone da origem, sem repetir, menos quem respondeu SAIR, PARAR ou STOP.</p>
       </form>
       <section className="waBulkPanel" aria-label="Histórico de campanhas">
