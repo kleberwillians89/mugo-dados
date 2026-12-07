@@ -31,6 +31,7 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
   const emailOnly = evaluation || flow.kind === "remarketing_entrega";
   const [draft, setDraft] = useState(() => whatsappOnly && !flow.enabled && !emailOnly ? { ...flow, channel: "whatsapp" as const, consent: "consentimento" as const } : flow);
   const [html, setHtml] = useState(!!flow.custom_html);
+  const [advanced, setAdvanced] = useState(false);
   const [report, setReport] = useState<HtmlReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -66,7 +67,7 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
           <div className="emFlowRow">
             <label className="emField"><span>Canal</span>
               <select value={draft.channel} disabled={!canEdit || whatsappOnly} onChange={(e) => change({ channel: e.target.value as CommercialFlow["channel"] })}>
-                <option value="email">E-mail</option>{!emailOnly ? <option value="whatsapp">WhatsApp</option> : null}
+                {!emailOnly ? <option value="whatsapp">WhatsApp</option> : null}<option value="email">E-mail</option>
               </select></label>
             <label className="emField"><span>Quando</span>
               <span className="emInline"><input type="number" min={0} max={365} value={draft.delay_days} disabled={!canEdit}
@@ -107,7 +108,7 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
                 }}>Criar modelo com este texto</button> : null}
                 <p className="emHint">Use uma versão aprovada pela Meta no modelo abaixo. Nas sugestões com link, {"{{2}}"} representa o link da loja.</p>
               </details> : null}
-              <label className="emField"><span>Template aprovado pela Meta</span>
+              <label className="emField"><span>Mensagem aprovada</span>
                 <select value={chosen ? JSON.stringify([chosen.name, chosen.language]) : ""} disabled={!canEdit}
                   onChange={(e) => {
                     const model = approved.find((t) => JSON.stringify([t.name, t.language]) === e.target.value);
@@ -118,9 +119,9 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
                   {approved.map((t) => <option key={`${t.name}:${t.language}`} value={JSON.stringify([t.name, t.language])}>{t.name} ({t.language})</option>)}
                 </select></label>
               {chosen ? <blockquote className="emTemplateBody">{chosen.body}</blockquote> : null}
-              {chosen && chosen.variables !== draft.whatsapp_variables.length ? <p className="emNotice">Este modelo precisa de {chosen.variables} variável(is). Ajuste abaixo antes de ativar.</p> : null}
+              {chosen && chosen.variables !== draft.whatsapp_variables.length ? <p className="emNotice">Este modelo precisa de {chosen.variables} variável(is). Confira as configurações avançadas antes de ativar.</p> : null}
               {!approved.length ? <p className="emNotice">Nenhum template aprovado nesta marca. Crie no WhatsApp Manager da conta Meta dela.</p> : null}
-              <div className="emVarRow">
+              <details open={advanced} onToggle={e => setAdvanced(e.currentTarget.open)}><summary>Configurações avançadas da mensagem</summary><div className="emVarRow">
                 {draft.whatsapp_variables.map((v, i) => (
                   <select key={i} aria-label={`Variável ${i + 1}`} value={v} disabled={!canEdit}
                     onChange={(e) => change({ whatsapp_variables: draft.whatsapp_variables.map((x, j) => (j === i ? e.target.value as typeof v : x)) })}>
@@ -129,7 +130,7 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
                 ))}
                 {canEdit && draft.whatsapp_variables.length < 3 ? <button type="button" className="emChip" onClick={() => change({ whatsapp_variables: [...draft.whatsapp_variables, "link"] })}>+ variável</button> : null}
                 {canEdit && draft.whatsapp_variables.length ? <button type="button" className="emChip" onClick={() => change({ whatsapp_variables: draft.whatsapp_variables.slice(0, -1) })}>− variável</button> : null}
-              </div>
+              </div></details>
             </>
           )}
           {error ? <p className="emError" role="alert">{error}</p> : null}
@@ -138,7 +139,7 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
               {message ? <span className="emOk">{message}</span> : null}
               <button type="button" className="ds-button" disabled={busy} onClick={() => void save()}>Salvar</button>
               <button type="button" className={`ds-button${draft.enabled ? "" : " is-primary"}`} disabled={busy || (!draft.enabled && !channelReady)}
-                onClick={() => void save({ enabled: !draft.enabled })}>{draft.enabled ? "Desligar fluxo" : "Salvar e ligar"}</button>
+                onClick={() => void save({ enabled: !draft.enabled })}>{draft.enabled ? "Pausar automação" : "Ativar automação"}</button>
             </div>
           ) : null}
         </div>
@@ -181,8 +182,8 @@ export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegr
       <section className="emCard">
         <header className="emCardHead">
           <div>
-            <h2>Fluxos automáticos</h2>
-            <p className="emMuted">Mensagens que saem sozinhas quando o cliente cruza um marco. Só quem está cruzando agora recebe: ligar não dispara para a base inteira.</p>
+            <h2>Automações comerciais</h2>
+            <p className="emMuted">Escolha uma jornada, confira a mensagem e ative. Novos clientes elegíveis recebem automaticamente; ativar não dispara para toda a base.</p>
           </div>
         </header>
         <div className="emFlowRow" aria-label="Canais de envio">
@@ -208,7 +209,7 @@ export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegr
                     <strong>{flow.label}</strong>
                     <small>{help.when} · {flow.delay_days} {help.delay} · {flow.channel === "email" ? "E-mail" : "WhatsApp"}</small>
                   </div>
-                  <span className={`emPill ${flow.enabled ? "is-ok" : ""}`}>{flow.enabled ? "Ligado" : "Desligado"}</span>
+                  <span className={`emPill ${flow.enabled ? "is-ok" : ""}`}>{flow.enabled ? "Ativada" : "Desativada"}</span>
                 </div>
                 <dl className="emFlowStats">
                   <div><dt>Enviados</dt><dd>{r.sent.toLocaleString("pt-BR")}</dd></div>
@@ -217,7 +218,7 @@ export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegr
                   <div><dt>Conversão</dt><dd>{r.conversion == null ? "—" : `${r.conversion.toLocaleString("pt-BR")}%`}</dd></div>
                 </dl>
                 <button type="button" className="emLink" onClick={() => setOpen(open === flow.kind ? null : flow.kind)}>
-                  {open === flow.kind ? "Fechar" : canEdit && !activeEmail ? "Configurar mensagem" : "Ver mensagem"}
+                  {open === flow.kind ? "Recolher" : canEdit && !activeEmail ? "Configurar e ativar" : "Ver mensagem"}
                 </button>
                 {activeEmail ? <p className="emHint">Este gatilho está ativo por e-mail. Cada gatilho usa um canal.</p> : null}
                 {open === flow.kind ? <FlowEditor flow={flow} canEdit={canEdit && !activeEmail} whatsappOnly={whatsappOnly} brandName={brandName} onCreateModel={onCreateModel} templates={whatsapp?.templates ?? []} waSendSupported={waSendSupported} emailReady={emailReady} onSaved={replace} /> : null}
