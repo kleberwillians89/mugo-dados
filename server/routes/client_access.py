@@ -20,7 +20,8 @@ from services.client_access import (
     remove_client_access,
     reset_client_access_password,
 )
-from services.tenant import is_agency_user, require_client_role, require_user_id, resolve_client_id
+from services.tenant import is_agency_user, require_client_role, require_client_read, require_user_id
+from services import team_admin
 
 router = APIRouter(prefix="/api/client-access", tags=["client-access"])
 
@@ -35,6 +36,11 @@ async def _manage_context(
     """Empresa autorizada + ator. Viewer é recusado por require_client_role."""
     cid = await require_client_role(client_id or x_client_id, authorization)
     actor = await require_user_id(authorization)
+    scope = await team_admin.actor_scope(cid, actor, team=await is_agency_user(authorization, cid))
+    # Legacy writes do not implement delegated permission grants. Do not let
+    # team.edit alone create full administrators through this old endpoint.
+    if not (scope["team"] or scope["access_total"]):
+        raise HTTPException(403, "Acesso exclusivo de administrador da empresa.")
     return cid, actor
 
 
@@ -44,11 +50,10 @@ async def access_list(
     x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
     authorization: str | None = Header(default=None),
 ):
-    # Leitura: qualquer membro da empresa, inclusive viewer.
-    await require_user_id(authorization)
-    cid = await resolve_client_id(client_id or x_client_id, authorization)
+    # The same team.view and active-membership checks as the current Cadastro.
+    cid = await require_client_read(client_id or x_client_id, authorization)
     try:
-        return await list_client_access(cid)
+        return await list_client_access(cid, include_internal=await is_agency_user(authorization, cid))
     except AccessError as exc:
         _fail(exc)
 
@@ -85,6 +90,8 @@ async def access_reset_password(
 ):
     cid, actor = await _manage_context(client_id, x_client_id, authorization)
     try:
+        scope = await team_admin.actor_scope(cid, actor, team=await is_agency_user(authorization, cid))
+        await team_admin._target(cid, scope, user_id)
         return await reset_client_access_password(
             client_id=cid,
             actor_user_id=actor,
@@ -106,6 +113,11 @@ async def access_remove(
 ):
     cid, actor = await _manage_context(client_id, x_client_id, authorization)
     try:
-        return await remove_client_access(client_id=cid, actor_user_id=actor, user_id=user_id)
+        scope = await team_admin.actor_scope(cid, actor, team=await is_agency_user(authorization, cid))
+        await team_admin._target(cid, scope, user_id)
+        result = await remove_client_access(client_id=cid, actor_user_id=actor, user_id=user_id)
+        if not scope["team"]:
+            result.pop("remaining_memberships", None)
+        return result
     except AccessError as exc:
         _fail(exc)

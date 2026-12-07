@@ -204,7 +204,7 @@ async def _membership(client_id: str, user_id: str) -> Optional[Dict[str, Any]]:
     return row if row and _text(row.get("client_id")) == client_id else None
 
 
-async def list_client_access(client_id: str) -> Dict[str, Any]:
+async def list_client_access(client_id: str, *, include_internal: bool = True) -> Dict[str, Any]:
     """Acessos da empresa. Só membros desta empresa, com dados sanitizados."""
     cid = _text(client_id)
     memberships = await sb_select(
@@ -212,6 +212,10 @@ async def list_client_access(client_id: str) -> Dict[str, Any]:
         filters={"client_id": f"eq.{cid}"}, order="created_at.asc", limit=500,
     )
     rows = [row for row in memberships if _text(row.get("client_id")) == cid]
+    if not include_internal:
+        from .team_admin import _internal_team_user_ids
+        internal = await _internal_team_user_ids(rows)
+        rows = [row for row in rows if _text(row.get("user_id")) not in internal]
     users: Dict[str, Dict[str, Any]] = {}
     try:
         payload = await _admin_request("GET", "/users", params={"page": 1, "per_page": 500})
