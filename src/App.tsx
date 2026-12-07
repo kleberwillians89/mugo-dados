@@ -926,7 +926,7 @@ function PrivateApp() {
   const can = (code: string): boolean => {
     if (teamHere || localMode) return true;
     // Social Media é liberado pela Mugô código a código: não vem de acesso total nem do papel.
-    if (OPT_IN_CODES.has(code)) return Boolean(accessForClient?.codes.includes(code));
+    if (OPT_IN_CODES.has(code) || code === "social_report.generate") return Boolean(accessForClient?.codes.includes(code));
     if (accessForClient) return accessForClient.access_total || accessForClient.codes.includes(code);
     if (["client_admin", "owner", "admin"].includes(activeClientRole)) return true;
     return code.endsWith(".view") && code !== "team.view";
@@ -1160,7 +1160,7 @@ function PrivateApp() {
       ) : route === "mugo_ia" ? (
         <MugoIA key={`mugo_ia:${activeClientId}`} canManage={canEdit("brand_ai")} isAgency={teamHere} />
       ) : route === "social_report" ? (
-        <SocialReport key={`social_report:${activeClientId}`} isAgency={teamHere} canEditReport={canEdit("social_report")} />
+        <SocialReport key={`social_report:${activeClientId}`} isAgency={teamHere} canEditReport={canEdit("social_report")} canGenerateReport={can("social_report.generate")} />
       ) : route === "engagement" ? (
         <Engagement key={`engagement:${activeClientId}`} isAgency={teamHere} canManage={canEdit("engagement")} />
       ) : route === "creators" ? (

@@ -73,7 +73,7 @@ const button=(label:string)=>Array.from(host.querySelectorAll("button")).find(b=
 async function click(label:string){await act(async()=>button(label)!.click());}
 it("informa o consumo e exige confirmação explícita antes de preparar",async()=>{
  report.prepareStrategicPeriod.mockResolvedValue({analysis:null});
- await act(async()=>root.render(<StrategicReport clientId="a" canEdit={true}/>));
+ await act(async()=>root.render(<StrategicReport clientId="a" canEdit={true} canGenerate={true}/>));
  expect(host.textContent).toContain("não consomem novos créditos de IA");
  await click("Preparar relatório");
  expect(report.prepareStrategicPeriod).not.toHaveBeenCalled();
@@ -88,7 +88,7 @@ it("informa o consumo e exige confirmação explícita antes de preparar",async(
 });
 it("consulta sem confirmação e cancela uma preparação pendente",async()=>{
  report.loadStrategicPeriod.mockResolvedValue({analysis:null});
- await act(async()=>root.render(<StrategicReport clientId="a" canEdit={true}/>));
+ await act(async()=>root.render(<StrategicReport clientId="a" canEdit={true} canGenerate={true}/>));
  await click("Preparar relatório");
  await click("Consultar");
  expect(report.loadStrategicPeriod).toHaveBeenCalledTimes(1);
@@ -96,7 +96,7 @@ it("consulta sem confirmação e cancela uma preparação pendente",async()=>{
  expect(button("Confirmar preparação")).toBeUndefined();
 });
 it("trocar período invalida confirmação e leitura não permite preparação",async()=>{
- await act(async()=>root.render(<StrategicReport clientId="a" canEdit={true}/>));
+ await act(async()=>root.render(<StrategicReport clientId="a" canEdit={true} canGenerate={true}/>));
  await click("Preparar relatório");
  const select=host.querySelector("select")!;
  await act(async()=>{select.value="weekly";select.dispatchEvent(new Event("change",{bubbles:true}));});
@@ -105,4 +105,15 @@ it("trocar período invalida confirmação e leitura não permite preparação",
  await act(async()=>root.render(<StrategicReport clientId="a" canEdit={false}/>));
  expect(button("Preparar relatório")).toBeUndefined();
  expect(button("Consultar")).toBeDefined();
+});
+
+it("contribuição não autoriza geração, e geração não exige edição",async()=>{
+ report.prepareStrategicPeriod.mockResolvedValue({analysis:null});
+ await act(async()=>root.render(<StrategicReport clientId="a" canEdit={true} canGenerate={false}/>));
+ expect(button("Preparar relatório")).toBeUndefined();
+ expect(button("Consultar")).toBeDefined();
+ await act(async()=>root.render(<StrategicReport clientId="a" canEdit={false} canGenerate={true}/>));
+ await click("Preparar relatório");
+ await click("Confirmar preparação");
+ expect(report.prepareStrategicPeriod).toHaveBeenCalledTimes(1);
 });

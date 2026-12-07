@@ -102,7 +102,7 @@ export function StrategicDocument({record,state,onSave,canEdit}:{record:Intellig
     <footer>Relatório estratégico · Análise, evidências registradas e visão humana. {synthesis?"Hipóteses da IA e sinais baseados em regras são identificados separadamente.":"Cruzamentos complementares por regras de evidência."} Não comprovam causalidade. Links abrem as fontes atuais; o histórico congelado permanece nesta versão. Nenhuma recomendação é executada automaticamente.</footer>
   </article>;
 }
-export default function StrategicReport({clientId,canEdit}:{clientId:string;canEdit:boolean}){
+export default function StrategicReport({clientId,canEdit,canGenerate=false}:{clientId:string;canEdit:boolean;canGenerate?:boolean}){
   const [kind,setKind]=useState<ReportKind>("monthly");
   const [reference,setReference]=useState(()=>prior("monthly"));
   const [loaded,setLoaded]=useState<{record:IntelligenceAnalysisRecord;state:StrategicState}|null>(null);
@@ -115,10 +115,10 @@ export default function StrategicReport({clientId,canEdit}:{clientId:string;canE
   const period=reportPeriod(kind,reference);
   const closed=period.end<today();
   const preparationKey=JSON.stringify([clientId,period.start,period.end]);
-  const confirming=confirmation===preparationKey&&canEdit&&closed;
+  const confirming=confirmation===preparationKey&&canGenerate&&closed;
   const shown=loaded&&loaded.record.client_id===clientId&&loaded.record.period_start===period.start&&loaded.record.period_end===period.end?loaded:null;
   async function load(generate:boolean){
-    if(request.current||!closed||(generate&&(!canEdit||!confirming))||getActiveClientId()!==clientId)return;
+    if(request.current||!closed||(generate&&(!canGenerate||!confirming))||getActiveClientId()!==clientId)return;
     setConfirmation(null);
     const ctrl=new AbortController();request.current=ctrl;
     setBusy(generate?"generate":"read");setError("");setNotice("");
@@ -131,7 +131,7 @@ export default function StrategicReport({clientId,canEdit}:{clientId:string;canE
       if(ctrl.signal.aborted||getActiveClientId()!==clientId)return;
       // Opening a report is read-only. Capture is explicit under the same
       // preparation command that generated/reused the canonical analysis.
-      if(generate&&!state.captured)state=await captureStrategicReport(record.id);
+      if(generate&&canEdit&&!state.captured)state=await captureStrategicReport(record.id);
       if(!ctrl.signal.aborted&&getActiveClientId()===clientId)setLoaded({record,state});
     }catch(e){if(!ctrl.signal.aborted&&getActiveClientId()===clientId)setError(e instanceof Error?e.message:"Não foi possível preparar o relatório.");}
     finally{if(request.current===ctrl){request.current=null;setBusy("");}}
@@ -162,7 +162,7 @@ export default function StrategicReport({clientId,canEdit}:{clientId:string;canE
     <div className="strategicControls"><label>Período<select disabled={!!busy} value={kind} onChange={e=>{const next=e.target.value as ReportKind;setKind(next);setReference(prior(next));setConfirmation(null);setNotice("");setError("");}}><option value="weekly">Semanal</option><option value="monthly">Mensal</option></select></label>
       <label>{kind==="monthly"?"Mês":"Semana"}<input disabled={!!busy} type={kind==="monthly"?"month":"date"} value={kind==="monthly"?reference.slice(0,7):reference} max={kind==="monthly"?prior("monthly").slice(0,7):prior("weekly")} onChange={e=>{if(e.target.value){setReference(e.target.value+(kind==="monthly"?"-01":""));setConfirmation(null);setNotice("");setError("");}}}/></label>
       <button className="ds-button" type="button" disabled={!!busy||!closed} onClick={()=>void load(false)}>Consultar</button>
-      {canEdit?<button className="ds-button is-primary" type="button" disabled={!!busy||!closed||confirming} onClick={()=>{setConfirmation(preparationKey);setError("");setNotice("");}}>{busy==="generate"?"Preparando…":"Preparar relatório"}</button>:null}
+      {canGenerate?<button className="ds-button is-primary" type="button" disabled={!!busy||!closed||confirming} onClick={()=>{setConfirmation(preparationKey);setError("");setNotice("");}}>{busy==="generate"?"Preparando…":"Preparar relatório"}</button>:null}
     </div><small>{reportDate(period.start)} a {reportDate(period.end)} · {closed?"Período encerrado":"Escolha um período encerrado."}</small>
     <p className="strategicCostNotice"><strong>Consumo de IA:</strong> consultar relatórios salvos, comentar, registrar decisões e exportar PDF não consomem novos créditos de IA. Preparar um relatório pode consumir créditos do provedor configurado pela empresa; o valor varia conforme o modelo e os dados analisados. Prefira uma geração por período e reutilize o relatório salvo.</p>
     {confirming?<section className="strategicCostConfirm" aria-label="Confirmar preparação do relatório"><h3>Preparar relatório de {reportDate(period.start)} a {reportDate(period.end)}?</h3><p>O Mugoverso tenta reaproveitar uma análise compatível já salva. Se precisar gerar uma nova, haverá consumo de IA, inclusive se a resposta não for concluída. Deseja continuar?</p><div className="strategicControls"><button type="button" className="ds-button" onClick={()=>setConfirmation(null)}>Cancelar</button><button type="button" className="ds-button is-primary" disabled={!!busy} onClick={()=>void load(true)}>Confirmar preparação</button></div></section>:null}

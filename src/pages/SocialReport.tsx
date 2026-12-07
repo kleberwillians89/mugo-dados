@@ -334,13 +334,13 @@ function LegacySocialReport({ isAgency = false, onPreview }: { isAgency?: boolea
 }
 
 /** Strategic report follows existing module permissions; legacy release is unchanged. */
-export default function SocialReport({isAgency=false,canEditReport=false}:{isAgency?:boolean;canEditReport?:boolean}){
+export default function SocialReport({isAgency=false,canEditReport=false,canGenerateReport=false}:{isAgency?:boolean;canEditReport?:boolean;canGenerateReport?:boolean}){
   const [legacy,setLegacy]=useState(false);
   const clientId=getActiveClientId();
   const brand=getActiveClientName()||"Marca";
   if(legacy)return <LegacySocialReport isAgency={isAgency} onPreview={()=>setLegacy(false)}/>;
   return <Shell title="Relatório" variant="editorial"><div className="ds-page studioPage">
     <PageHeader company={brand} title="Relatório estratégico" controls={<button type="button" className="ds-button" onClick={()=>setLegacy(true)}>Relatório social anterior</button>}/>
-    <StrategicReport key={clientId} clientId={clientId} canEdit={canEditReport}/>
+    <StrategicReport key={clientId} clientId={clientId} canEdit={canEditReport} canGenerate={canGenerateReport}/>
   </div></Shell>;
 }

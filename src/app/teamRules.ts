@@ -20,6 +20,7 @@ export const ROUTE_MODULE: Record<string, string> = {
 };
 
 /** Módulos liberados só pela equipe Mugô: não vêm de "acesso total" nem do papel (mesma regra do backend). */
+export const REPORT_GENERATE = "social_report.generate";
 export const OPT_IN_CODES = new Set(["social_media.view", "social_media.edit", "tasks.approve"]);
 
 const PROCESS_ROUTES: Record<string, string[]> = {
