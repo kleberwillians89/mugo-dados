@@ -6,6 +6,9 @@ frozen separately and cannot silently change an existing analytical version.
 from __future__ import annotations
 import asyncio
 import calendar
+from collections import Counter
+from math import isfinite
+import re
 from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -46,7 +49,7 @@ def _url(value):
 async def _comments(cid,start,end):
     lo,hi=_bounds(start,end)
     try:
-        rows=await sb_select("ig_comments",select="comment_id,sentiment",
+        rows=await sb_select("ig_comments",select="comment_id,sentiment,theme",
             filters={"client_id":f"eq.{cid}","and":f"(timestamp.gte.{lo},timestamp.lt.{hi})"},
             order="timestamp.desc,comment_id.asc",limit=501)
     except httpx.HTTPStatusError:
@@ -54,11 +57,18 @@ async def _comments(cid,start,end):
         return {"status":"unavailable"}
     sampled=rows[:500]
     counts={k:0 for k in ("positivo","neutro","negativo","misto","sem_analise")}
+    themes=Counter()
     for row in sampled:
         sentiment=row.get("sentiment")
         counts[sentiment if sentiment in counts else "sem_analise"]+=1
+        # Only existing classified, short topic labels; never raw comments/usernames.
+        theme=str(row.get("theme") or "").strip().lower()
+        if sentiment in ("positivo","neutro","negativo","misto") and re.fullmatch(r"[a-zà-ÿ]+(?:[ -][a-zà-ÿ]+){0,3}",theme) and len(theme)<=60:
+            themes[(theme,sentiment)]+=1
     return {"status":"observed" if sampled else "no_data","sample_count":len(sampled),
-            "truncated":len(rows)>500,"sentiment":counts}
+            "truncated":len(rows)>500,"sentiment":counts,
+            "themes":[{"theme":theme,"sentiment":tone,"count":n}
+                      for (theme,tone),n in sorted(themes.items(),key=lambda x:(-x[1],x[0]))[:12]]}
 
 
 async def _clipping(cid,start,end):
@@ -77,6 +87,67 @@ async def _clipping(cid,start,end):
             "articles":[{"id":r["id"],"title":str(r.get("title") or "")[:400],
                          "source":str(r.get("source") or "")[:160],"published_at":r.get("published_at"),
                          "kind":r.get("kind"),"url":_url(r.get("url"))} for r in selected]}
+
+
+async def _benchmark(cid,start,end):
+    lo,hi=_bounds(start,end)
+    try:
+        rows=await sb_select("benchmark_evidence",select="id,title,category,source_url,observed_at",
+            filters={"client_id":f"eq.{cid}","and":f"(observed_at.gte.{lo},observed_at.lt.{hi})"},
+            order="observed_at.desc,id.asc",limit=51)
+    except httpx.HTTPStatusError:
+        return {"status":"unavailable"}
+    sampled=rows[:50]
+    return {"status":"observed" if sampled else "no_data","sample_count":len(sampled),
+            "truncated":len(rows)>50,"observations":[
+                {"id":r["id"],"title":str(r.get("title") or "")[:240],
+                 "category":r.get("category"),"observed_at":r.get("observed_at"),
+                 "url":_url(r.get("source_url"))} for r in sampled[:6]]}
+
+
+def transversal_signals(record,evidence):
+    """Conservative editorial joins on frozen observations, no fresh source or model call.
+
+    Co-occurrence is not a correlation estimate, causal finding, or evidence of
+    full coverage. Require confirmed commercial comparisons; never substitute
+    missing or partial data with zero. Keep historical snapshots unchanged.
+    """
+    def finite(v):
+        return type(v) in (int,float) and isfinite(v)
+    metrics={m["id"]:m for m in record.get("metrics_snapshot",[]) if m.get("id")}
+    def falling(key):
+        m=metrics.get(key,{})
+        return (m.get("status")=="confirmed" and all(finite(m.get(f)) for f in
+                ("value","previous_value","variation_percent"))
+                and m["previous_value"]>0 and m["value"]<m["previous_value"]
+                and m["variation_percent"]<0)
+    commercial=next((k for k in ("orders","revenue") if falling(k)),None)
+    if not commercial:
+        return []
+    label="Pedidos" if commercial=="orders" else "Faturamento"
+    out=[]
+    comments=evidence.get("comments") or {}
+    counts=comments.get("sentiment") or {}
+    if comments.get("status")=="observed" and type(counts.get("negativo")) is int and counts["negativo"]>0:
+        out.append({"id":"consumer-commerce-v1","topic":"consumer","kind":"hypothesis",
+            "title":f"{label} em queda e comentários negativos: vale investigar a jornada",
+            "interpretation":"Os dois sinais foram registrados no mesmo período. Vale investigar se os assuntos apontados pelos consumidores também aparecem na jornada comercial.",
+            "recommendation":"Revisar os temas dos comentários e as etapas de compra antes de alterar a estratégia.",
+            "limitation":"A amostra de comentários não representa todos os consumidores. A coexistência não comprova relação nem causa da queda.",
+            "metric_ids":[commercial],"evidence_ids":["comments"]})
+    market=[]
+    if (evidence.get("clipping") or {}).get("status")=="observed" and (evidence.get("clipping") or {}).get("articles"):
+        market.append("clipping")
+    if (evidence.get("benchmark") or {}).get("status")=="observed" and (evidence.get("benchmark") or {}).get("observations"):
+        market.append("benchmark")
+    if market:
+        out.append({"id":"market-commerce-v1","topic":"market","kind":"investigate",
+            "title":f"{label} em queda: revisar o contexto de mercado",
+            "interpretation":"Há registros de mercado do mesmo período que podem orientar a investigação, sem atribuir a queda a uma notícia ou concorrente.",
+            "recommendation":"Conferir as observações de mercado e verificar se há mudanças relevantes para o posicionamento e a oferta da marca.",
+            "limitation":"Não há vínculo demonstrado entre os registros externos e o desempenho comercial.",
+            "metric_ids":[commercial],"evidence_ids":market})
+    return out
 
 
 async def _record(cid,aid):
@@ -99,10 +170,11 @@ async def capture(cid,aid):
     if prior:
         return prior
     start,end=_period(record)
-    comments,clipping=await asyncio.gather(_comments(cid,start,end),_clipping(cid,start,end),return_exceptions=True)
+    comments,clipping,benchmark=await asyncio.gather(_comments(cid,start,end),_clipping(cid,start,end),_benchmark(cid,start,end),return_exceptions=True)
     if isinstance(comments,Exception):comments={"status":"unavailable"}
     if isinstance(clipping,Exception):clipping={"status":"unavailable"}
-    evidence={"comments":comments,"clipping":clipping,
+    if isinstance(benchmark,Exception):benchmark={"status":"unavailable"}
+    evidence={"comments":comments,"clipping":clipping,"benchmark":benchmark,
               "radar":{"status":"historical_not_verified"}}
     try:
         row=await sb_insert(EVIDENCE,{"analysis_id":aid,"client_id":cid,"evidence":evidence})
@@ -114,13 +186,14 @@ async def capture(cid,aid):
 
 
 async def read(cid,aid,uid):
-    await _record(cid,aid)
+    record=await _record(cid,aid)
     row=await _existing(cid,aid)
     if not row:return {"captured":False,"notes":[]}
     notes=await sb_select(NOTES,select="topic,author_id,author_name,body,updated_at",
                           filters={"client_id":f"eq.{cid}","analysis_id":f"eq.{aid}"},
                           order="updated_at.asc,author_id.asc",limit=500)
     return {"captured":True,"captured_at":row["captured_at"],"evidence":row["evidence"],
+            "transversal":transversal_signals(record,row["evidence"]),
             "notes":[{"topic":n["topic"],"author_name":n["author_name"],"body":n["body"],
                       "updated_at":n["updated_at"],"mine":n["author_id"]==uid}
                      for n in notes if n.get("body")]}

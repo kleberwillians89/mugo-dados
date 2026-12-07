@@ -1728,11 +1728,50 @@ ERRORS.update({
 })
 
 
+@router.get("/social-report/strategic/period")
+async def strategic_report_period(client_id: str, start: date, end: date, authorization: str | None = Header(default=None)):
+    from services import strategic_report as sr
+    from services.intelligence import latest_analysis
+    cid = await require_client_read(client_id, authorization)
+    try:
+        sr._period({"period_start": start.isoformat(), "period_end": end.isoformat()})
+        return await latest_analysis(cid, start.isoformat(), end.isoformat())
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+class StrategicPeriodInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: date
+    end: date
+
+
+@router.post("/social-report/strategic/prepare")
+async def strategic_report_prepare(client_id: str, body: StrategicPeriodInput, authorization: str | None = Header(default=None)):
+    from services import strategic_report as sr
+    from routes.intelligence import _ai_throttle, _raise_service_error
+    from services.intelligence import generate_analysis
+    from api_support import get_request_id
+    cid = await require_client_role(client_id, authorization, allowed_roles=WRITERS)
+    await require_client_read(cid, authorization)  # edit must not bypass a revoked view permission
+    uid = await require_user_id(authorization)
+    try:
+        start, end = sr._period({"period_start": body.start.isoformat(), "period_end": body.end.isoformat()})
+    except StudioError as exc:
+        raise _http(exc) from None
+    _ai_throttle(cid)
+    try:
+        result = await generate_analysis(client_id=cid, user_id=uid, start=start.isoformat(), end=end.isoformat(), request_id=get_request_id())
+        # No live snapshot (potentially more detailed than the report) is exposed.
+        return {"analysis": result.get("analysis"), "status": result.get("status")}
+    except RuntimeError as exc:
+        _raise_service_error(exc)
+
+
 @router.get("/social-report/strategic/{analysis_id}")
 async def strategic_report_read(client_id: str, analysis_id: UUID, authorization: str | None = Header(default=None)):
     from services import strategic_report as sr
     cid=await require_client_read(client_id,authorization)
-    await _agency_only(authorization)
     uid=await require_user_id(authorization)
     try:
         return await sr.read(cid,str(analysis_id),uid)
@@ -1744,7 +1783,7 @@ async def strategic_report_read(client_id: str, analysis_id: UUID, authorization
 async def strategic_report_capture(client_id: str, analysis_id: UUID, authorization: str | None = Header(default=None)):
     from services import strategic_report as sr
     cid=await require_client_role(client_id,authorization,allowed_roles=WRITERS)
-    await _agency_only(authorization)
+    await require_client_read(cid, authorization)
     uid=await require_user_id(authorization)
     try:
         await sr.capture(cid,str(analysis_id))
@@ -1757,7 +1796,7 @@ async def strategic_report_capture(client_id: str, analysis_id: UUID, authorizat
 async def strategic_report_note(client_id: str, analysis_id: UUID, body: StrategicNoteInput, authorization: str | None = Header(default=None)):
     from services import strategic_report as sr
     cid=await require_client_role(client_id,authorization,allowed_roles=WRITERS)
-    await _agency_only(authorization)
+    await require_client_read(cid, authorization)
     uid=await require_user_id(authorization)
     try:
         return await sr.save_note(cid,str(analysis_id),uid,_chat_author(authorization,uid),body.topic,body.body)
