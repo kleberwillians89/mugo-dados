@@ -30,15 +30,16 @@ def has_plan(project: Dict[str, Any]) -> bool:
     return bool(project.get("plan") and any(k != "research" for k in project["plan"]))
 
 
-async def _rows(project_id: str, *, select: str, limit: int) -> List[Dict[str, Any]]:
+async def _rows(client_id: str, project_id: str, *, select: str, limit: int) -> List[Dict[str, Any]]:
     try:
-        return await sb_select(TABLE, select=select, filters={"project_id": f"eq.{project_id}"}, order="version.desc", limit=limit) or []
+        return await sb_select(TABLE, select=select, filters={"client_id": f"eq.{client_id}", "project_id": f"eq.{project_id}"},
+                               order="version.desc", limit=limit) or []
     except Exception as exc:  # noqa: BLE001
         raise VersionsUnavailable(str(exc)[:120]) from None
 
 
-async def latest(project_id: str) -> Optional[Dict[str, Any]]:
-    rows = await _rows(project_id, select="version,plan,inputs,title,status,origin", limit=1)
+async def latest(client_id: str, project_id: str) -> Optional[Dict[str, Any]]:
+    rows = await _rows(client_id, project_id, select="version,plan,inputs,title,status,origin", limit=1)
     return rows[0] if rows else None
 
 
@@ -47,7 +48,7 @@ async def snapshot(client_id: str, project: Dict[str, Any], *, origin: str, user
     """Grava o estado do projeto como versão nova. Sem mudança desde a última versão, não duplica (salvo ``force``)."""
     if origin not in ORIGIN_LABEL or not has_plan(project):
         return None
-    last = await latest(str(project["id"]))
+    last = await latest(client_id, str(project["id"]))
     if last and not force and _same(last.get("plan"), project.get("plan")) and _same(last.get("inputs"), project.get("inputs")):
         return int(last["version"])
     number = int(last["version"]) + 1 if last else 1
@@ -63,7 +64,7 @@ async def snapshot(client_id: str, project: Dict[str, Any], *, origin: str, user
 
 
 async def list_versions(client_id: str, project_id: str) -> List[Dict[str, Any]]:
-    rows = await _rows(project_id, select="version,origin,title,status,note,created_by_name,created_at,client_id", limit=100)
+    rows = await _rows(client_id, project_id, select="version,origin,title,status,note,created_by_name,created_at,client_id", limit=100)
     return [{"version": r["version"], "origin": r["origin"], "origin_label": ORIGIN_LABEL.get(r["origin"], r["origin"]),
              "title": r.get("title"), "status": r.get("status"), "note": r.get("note"), "author": r.get("created_by_name") or "Equipe",
              "created_at": r.get("created_at")} for r in rows if r.get("client_id") == client_id]

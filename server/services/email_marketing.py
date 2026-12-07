@@ -624,7 +624,7 @@ async def cancel(client_id: str, campaign_id: str) -> Dict[str, Any]:
         "scheduled_at": None, "legacy_dispatch": False, "finished_at": _now().isoformat(),
     })
     if campaign["status"] == "enviando":
-        await sb_delete(SENDS, filters={"campaign_id": f"eq.{campaign_id}", "status": "eq.na_fila"}, returning="minimal")
+        await sb_delete(SENDS, filters={"client_id": f"eq.{client_id}", "campaign_id": f"eq.{campaign_id}", "status": "eq.na_fila"}, returning="minimal")
     return updated
 
 
@@ -691,7 +691,7 @@ async def _process_campaign(campaign: Dict[str, Any], client_id: str) -> Dict[st
             return {"sent": 0}
         campaign = claimed[0]
     pending = await sb_select(SENDS, select="id,client_id,kind,campaign_id,email_hash,idem_key",
-                              filters={"campaign_id": f"eq.{campaign_id}", "status": "eq.na_fila"}, order="id.asc", limit=SEND_PER_RUN)
+                              filters={"client_id": f"eq.{cid}", "campaign_id": f"eq.{campaign_id}", "status": "eq.na_fila"}, order="id.asc", limit=SEND_PER_RUN)
     blocked = await suppressed(cid)
     from . import saas
     left = await saas.remaining(cid, "email_sends_month")
@@ -733,7 +733,7 @@ async def _process_campaign(campaign: Dict[str, Any], client_id: str) -> Dict[st
         if done or skipped:
             await sb_upsert(SENDS, done + skipped, on_conflict="id")
         sent += len(done)
-    still_queued = await sb_select(SENDS, select="id", filters={"campaign_id": f"eq.{campaign_id}", "status": "eq.na_fila"}, limit=1)
+    still_queued = await sb_select(SENDS, select="id", filters={"client_id": f"eq.{cid}", "campaign_id": f"eq.{campaign_id}", "status": "eq.na_fila"}, limit=1)
     if not still_queued:
         stats = await campaign_stats(cid, campaign_id)
         await campaign_transition(cid, campaign, {"status": "enviada", "finished_at": _now().isoformat(), "stats": stats})
