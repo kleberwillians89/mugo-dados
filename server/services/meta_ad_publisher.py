@@ -2061,3 +2061,20 @@ async def publish(client_id: str, draft_id: str) -> Dict[str, Any]:
                                                           "published_at": _now(), "updated_at": _now()})
     print(f"[meta_ads_publish] client_id={client_id} draft={draft_id} status=published campaign={ids.get('campaign_id')}")
     return _view(rows[0] if rows else {**row, "status": "publicada", "meta_ids": ids})
+
+
+async def approve_campaign_pause(client_id: str, campaign_id: str) -> Dict[str, Any]:
+    account = await _ad_account(client_id)
+    path = f"/{campaign_id}"
+    fields = {"fields": "id,account_id,status"}
+    async def read():
+        remote = await _graph("GET", path, token=account["token"], params=fields)
+        if str(remote.get("id")) != campaign_id or str(remote.get("account_id") or "").removeprefix("act_") != account["act"].removeprefix("act_"):
+            raise StudioError("AD_ACCOUNT_CHANGED")
+        return remote
+    before = await read()
+    if before.get("status") != "ACTIVE":
+        raise StudioError("AD_NOT_READY", "Status mudou. Atualize a análise antes de aprovar.")
+    await _graph("POST", path, token=account["token"], data={"status": "PAUSED"})
+    after = await read()
+    return {"campaign_id": campaign_id, "status": after.get("status"), "meta_confirmed": after.get("status") == "PAUSED"}

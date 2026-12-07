@@ -626,3 +626,19 @@ async def remove_draft(client_id: str, draft_id: UUID, authorization: Optional[s
         return {"ok": True}
     except StudioError as exc:
         raise _http(exc) from None
+
+
+class ApproveCampaignPauseInput(BaseModel):
+    campaign_id: str = Field(pattern=r"^[0-9]{1,32}$")
+    confirm: bool
+
+@router.post("/meta-campaigns/approve-pause")
+async def approve_campaign_pause(client_id: str, body: ApproveCampaignPauseInput, authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY)
+    await require_user_id(authorization)
+    if not body.confirm:
+        raise HTTPException(400, "Confirme a pausa da campanha.")
+    try:
+        return await pub.approve_campaign_pause(cid, body.campaign_id)
+    except StudioError as exc:
+        raise _http(exc) from None
