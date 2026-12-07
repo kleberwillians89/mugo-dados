@@ -694,6 +694,8 @@ async def import_shopify_checkouts(client_id: str) -> Dict[str, int]:
           pageInfo { hasNextPage endCursor }
           nodes {
             id createdAt updatedAt completedAt abandonedCheckoutUrl
+            shippingAddress { phone firstName }
+            billingAddress { phone firstName }
             totalPriceSet { shopMoney { amount currencyCode } }
             lineItems(first: 20) {
               nodes { title variantTitle quantity originalUnitPriceSet { shopMoney { amount } } }
@@ -731,7 +733,12 @@ async def import_shopify_checkouts(client_id: str) -> Dict[str, int]:
                 data = minimize({
                     "id": checkout_id,
                     "email": (customer.get("defaultEmailAddress") or {}).get("emailAddress"),
-                    "phone": (customer.get("defaultPhoneNumber") or {}).get("phoneNumber") or (customer.get("defaultAddress") or {}).get("phone"),
+                    "phone": next((p for p in (
+                        (checkout.get("shippingAddress") or {}).get("phone"),
+                        (checkout.get("billingAddress") or {}).get("phone"),
+                        (customer.get("defaultPhoneNumber") or {}).get("phoneNumber"),
+                        (customer.get("defaultAddress") or {}).get("phone"),
+                    ) if p and str(p).strip()), None),
                     "customer": {"first_name": customer.get("firstName")},
                     "line_items": [{"title": item.get("title"), "variant_title": item.get("variantTitle"),
                                     "quantity": item.get("quantity"),
