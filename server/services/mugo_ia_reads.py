@@ -54,6 +54,18 @@ def plan(question, today):
         add("get_goals")
     if re.search(r"faturamento|receita|quantos pedidos|total de vendas", q):
         add("get_business_overview")
+    if re.search(r"carrinh|checkout", q):
+        add("cart_summary")
+    if re.search(r"whatsapp|conversas|atendimento", q):
+        add("whatsapp_summary")
+    if re.search(r"e-mail|email|newsletter", q):
+        add("email_summary")
+    if re.search(r"automac|fluxos? automatic", q):
+        add("flow_summary")
+    if re.search(r"melhor(?:es)? horario|horario.*post", q):
+        add("get_best_posting_times")
+    if re.search(r"relatorio social|desempenho.*(?:instagram|conteudo|post)", q):
+        add("get_social_report")
     return calls[:3]
 
 
@@ -64,7 +76,11 @@ async def operational_context(client_id, user_id, question):
     async def read(call):
         try:
             async with asyncio.timeout(25):
-                data = await dispatch(user_id, company_id=client_id, **call)
+                if call["name"] in {"cart_summary", "whatsapp_summary", "email_summary", "flow_summary"}:
+                    from .mugo_ia_relationship_reads import read_relationship
+                    data = await read_relationship(client_id, user_id, **call)
+                else:
+                    data = await dispatch(user_id, company_id=client_id, **call)
             if len(json.dumps(data, ensure_ascii=False, default=str)) > 18000:
                 return {**call, "status": "unavailable", "reason": "Resultado excede limite; reduza o período."}
             return {**call, "status": "returned", "data": data}
