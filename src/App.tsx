@@ -269,10 +269,15 @@ async function resolveTenantBootstrap(userId: string): Promise<{ platformAdmin: 
   // Lifecycle is checked by the authenticated API; status is not granted to
   // browser SQL. Do not reconstruct inaccessible/inactive companies from membership.
   const response = await listClients();
-  const nativeIds = new Set((response.clients || []).map(row => row.client_id));
-  const candidates = (response.clients || []).filter(row =>
+  // Defense in depth: a non-global session can never acquire a new tenant
+  // or an administrative role merely from a company-list response.
+  const ownRoles = new Map(membershipRows.map(row => [canonicalizeClientId(row.client_id), String(row.role || "")]));
+  const authorizedRows = (response.clients || []).filter(row => platformAdmin || agencyAdmin || ownRoles.has(canonicalizeClientId(row.client_id)));
+  const nativeIds = new Set(authorizedRows.map(row => row.client_id));
+  const candidates = authorizedRows.filter(row =>
     row.client_id === canonicalizeClientId(row.client_id) || !nativeIds.has(canonicalizeClientId(row.client_id))
-  ).map(row => ({...row, client_id: canonicalizeClientId(row.client_id)}));
+  ).map(row => ({...row, client_id: canonicalizeClientId(row.client_id),
+    role: platformAdmin || agencyAdmin ? row.role : ownRoles.get(canonicalizeClientId(row.client_id)) || "viewer"}));
   const clients = [...new Map(candidates.map(client => [client.client_id, client])).values()];
   return { platformAdmin, agencyAdmin, clients };
 }

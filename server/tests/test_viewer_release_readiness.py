@@ -754,16 +754,12 @@ class RefreshIsRevalidationNotSyncTests(unittest.TestCase):
 
 
 class ClientAccessReadIsIntentionalForMembersTests(unittest.TestCase):
-    """Achado documentado: a LEITURA de acessos aceita qualquer membro.
-
-    Não é mutação e é escopada ao próprio tenant. Travado aqui para que, se
-    algum dia virar mutação sem guarda de papel, o teste acuse.
-    """
+    """A leitura do cadastro legado exige a mesma autorização da tela de Usuários."""
 
     def test_the_read_uses_membership_and_the_writes_use_role(self):
         source = Path(inspect.getfile(client_access_routes)).read_text(encoding="utf-8")
         read_block = source.split('@router.get("")')[1].split("@router.post")[0]
-        self.assertIn("resolve_client_id", read_block)
+        self.assertIn("require_client_read", read_block)
         self.assertNotIn("require_client_role", read_block)
         for mutation in ('@router.post("")', '@router.post("/{user_id}/password")', '@router.delete("/{user_id}")'):
             block = source.split(mutation)[1][:400]

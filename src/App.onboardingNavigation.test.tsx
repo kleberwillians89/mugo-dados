@@ -427,6 +427,23 @@ describe("App — shell global: empresa, administração e conta", () => {
     expect(findNavItem("Empresas")).toBeUndefined();
   });
 
+  it.each(["roove", "origami"])("isola o cadastro de %s mesmo se a API devolver outra empresa", async (own) => {
+    const other = own === "roove" ? "origami" : "roove";
+    backend.memberships = [{client_id:own,role:"client_admin"}];
+    backend.clients = [{id:own,name:own,trade_name:own},{id:other,name:other,trade_name:other}];
+    vi.mocked(listClients).mockResolvedValue({ok:true,clients:[
+      {client_id:own,name:own,role:"agency_admin"},
+      {client_id:other,name:other,role:"agency_admin"},
+    ]});
+    window.history.replaceState({}, "", "/empresas");
+    await renderApp();
+    expect(container.querySelector('[data-testid="companies-stub"]')).toBeNull();
+    expect(findNavItem("Empresas")).toBeUndefined();
+    expect(container.querySelector(".appSidebar .clientSwitcher")?.getAttribute("aria-label")).toBe("Empresa ativa: "+own);
+    expect(container.querySelector(".appSidebar .clientSwitcher")?.classList.contains("clientSwitcherStatic")).toBe(true);
+    expect(container.querySelector(".appSidebar")?.textContent?.toLowerCase()).not.toContain(other);
+  });
+
   it("viewer não recebe itens administrativos nem IA da marca na navegação", async () => {
     backend.memberships = [{ client_id: "roove", role: "viewer" }];
     backend.clients = [{ id: "roove", name: "Roove", trade_name: "Roove" }];
@@ -534,6 +551,8 @@ describe("App — recuperação do bootstrap autenticado", () => {
     await renderApp();
     expect(container.textContent).toContain("Carregando…");
 
+    // A new legitimate membership arrives before the replacement bootstrap.
+    backend.memberships = [{client_id:"roove",role:"client_admin"}];
     await act(async () => {
       window.history.pushState({}, "", "/google");
       window.dispatchEvent(new PopStateEvent("popstate"));

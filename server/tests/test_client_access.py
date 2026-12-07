@@ -520,9 +520,10 @@ class RouteAuthorizationTests(unittest.TestCase):
             block = self.source[self.source.index(f"async def {handler}"):]
             self.assertIn("_manage_context(", block[:900], handler)
 
-    def test_reading_is_allowed_for_any_member(self):
+    def test_reading_requires_current_team_view_permission(self):
         block = self.source[self.source.index("async def access_list"):self.source.index("async def access_create")]
-        self.assertIn("resolve_client_id(", block)
+        self.assertIn("require_client_read(", block)
+        self.assertIn("include_internal=await is_agency_user", block)
         self.assertNotIn("_manage_context(", block)
 
     def test_company_never_comes_from_the_payload(self):

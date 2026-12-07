@@ -42,8 +42,13 @@ describe("Calendário: Direcionamento Criativo", () => {
   it("o Briefing da peça é o primeiro bloco e é uma página editável no mesmo formato", async () => {
     await open();
     const panel = host.querySelector(".postPanel")!;
-    const first = [...panel.children].filter((el) => !el.classList.contains("postPanelHead"))[0];
-    expect(first.querySelector("summary")?.textContent).toBe("Briefing da peça");
+    const sections = [...panel.querySelectorAll(":scope > details.postEditorSection")];
+    const first = sections[0] as HTMLDetailsElement;
+    expect(first.querySelector(":scope > summary")?.textContent).toBe("Briefing e referências");
+    expect(first.querySelector(".postBriefing > summary")?.textContent).toBe("Briefing da peça");
+    expect(panel.querySelector(".postTitleField")?.compareDocumentPosition(first)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(first.open).toBe(false);
+    await act(async () => { first.open = true; });
     const doc = first.querySelector(".postBriefingDoc")!;
     // Títulos em negrito como hoje, texto editável direto (sem botão de editar, sem formulário à parte).
     expect([...doc.querySelectorAll("b")].map((b) => b.textContent)).toEqual(expect.arrayContaining(
@@ -106,8 +111,14 @@ describe("Calendário: Direcionamento Criativo", () => {
 
   it("o direcionamento salvo permite enviar para quem cria e o cliente não vê o bloco", async () => {
     await open();
-    expect(btn("Enviar para…")).toBeTruthy();
+    expect(btn("Atribuir ao time")).toBeTruthy();
+    expect(host.querySelector(".postTeamActions")?.contains(btn("Atribuir ao time")!)).toBe(true);
+    await type(field("Resumo"), "Alteração pendente");
+    expect(btn("Atribuir ao time")).toBeUndefined();
+    expect(btn("Salvar alterações")).toBeTruthy();
     await open({ ...ITEM, status: "em_revisao" } as CalendarItem, vi.fn(async () => true), true);
     expect(host.querySelector(".postDirection")).toBeNull();
+    expect(host.querySelector(".postBriefing")).toBeNull();
+    expect(btn("Atribuir ao time")).toBeUndefined();
   });
 });

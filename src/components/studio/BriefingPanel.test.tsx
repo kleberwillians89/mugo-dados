@@ -24,7 +24,7 @@ describe("Enviar o briefing para alguém", () => {
     await act(async () => { root.render(<BriefingPanel item={item} />); });
     expect(host.textContent).not.toContain("Gerar briefing com IA");  // a geração saiu da janela do Calendário
     expect(host.textContent).not.toContain("Refazer com IA");
-    await act(async () => { btn("Enviar para…").click(); });
+    await act(async () => { btn("Atribuir ao time").click(); });
     await act(async () => {});
     const selects = host.querySelectorAll(".briefingSend select");
     const person = selects[1] as HTMLSelectElement;
@@ -39,7 +39,9 @@ describe("Enviar o briefing para alguém", () => {
   it("avisa para salvar quando o direcionamento mudou e ainda não foi salvo", async () => {
     const item = { id: "i2", title: "Post", creative_direction: { concept: "Ideia" }, signals: {} } as never;
     await act(async () => { root.render(<BriefingPanel item={item} pending />); });
-    await act(async () => { btn("Enviar para…").click(); });
-    expect(host.textContent).toContain("salve antes de enviar");
+    await act(async () => { btn("Atribuir ao time").click(); });
+    expect(host.textContent).toContain("Salve as alterações da pauta antes de atribuir a tarefa.");
+    expect(btn("Enviar briefing").disabled).toBe(true);
+    expect(studio.sendBriefing).not.toHaveBeenCalled();
   });
 });
