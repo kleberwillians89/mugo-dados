@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
 import { http } from "../app/api";
-import { TASK_STATUS, TASK_PRIORITY, taskChanged, type TaskStatus } from "../app/crm";
+import { TASK_STATUS, TASK_PRIORITY, dueInfo, taskChanged, type TaskStatus } from "../app/crm";
 import "../styles/my-tasks.css";
+import "../styles/studio.css";
 
 type Task = { id: string; client_id: string; title: string; status: TaskStatus; priority: string; due_date: string | null; assignee_name: string | null };
 const MOVES: Record<string, string[]> = {pending:["in_progress","cancelled"],in_progress:["pending","completed","cancelled"],changes:["in_progress","cancelled"],completed:["in_progress"],cancelled:["pending"]};
@@ -64,7 +65,7 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
     } catch (err) { setMoveError(err instanceof Error ? err.message : "Movimentação não permitida."); }
     finally {setMoving(false);}
   }
-  return <Shell title="Minhas tarefas" variant="editorial"><div className="ds-page myTasksPage">
+  return <Shell title="Minhas tarefas" variant="editorial"><div className="ds-page studioPage mugoBrand">
     <PageHeader title="Minhas tarefas" controls={<button className="ds-button" onClick={() => setRefresh(v => v+1)}>Atualizar</button>} />
     <p>Visão da agência, independente da empresa selecionada. Abra uma tarefa para editar no quadro original.</p>
     {context && <p>Agência: {context.overdue} atrasadas · {context.due_today} para hoje {context.partial ? "(amostra parcial)" : ""}</p>}
@@ -76,7 +77,7 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
       <label>Prioridade <select value={draftPriority} onChange={e => setDraftPriority(e.target.value)}>{Object.entries(TASK_PRIORITY).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       <button className="ds-button" type="submit" disabled={saving}>Salvar tarefa interna</button>
     </form>}
-    <div className="myTasksFilters">
+    <div className="taskToolbar">
       <button className="ds-button" aria-pressed={view === "kanban"} onClick={() => setView("kanban")}>Kanban</button>
       <button className="ds-button" aria-pressed={view === "list"} onClick={() => setView("list")}>Lista</button>
       <button className="ds-button" aria-pressed={view === "calendar"} onClick={() => setView("calendar")}>Agenda</button>
@@ -86,10 +87,22 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
       <select aria-label="Status" value={status} onChange={e => {setStatus(e.target.value);setOffset(0);}}><option value="">Todos os status</option>{Object.entries(TASK_STATUS).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select>
     </div>
     {moveError && <p role="alert">{moveError}</p>}
-    {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : view === "calendar" ? <div>{Array.from(new Set(data.tasks.map(t => t.due_date || ""))).sort((a,b) => (a || "9999").localeCompare(b || "9999")).map(day => <section className="myTasksGroup" key={day}><h2>{day || "Sem prazo"}</h2><ul>{data.tasks.filter(t => (t.due_date || "") === day).map(t => <li key={t.id}><button className="myTaskRow" onClick={() => onOpenTask(t.client_id,t.id)}>{clients.find(c => c.client_id === t.client_id)?.name || t.client_id} · {t.title} · {TASK_STATUS[t.status]}</button></li>)}</ul></section>)}</div> : view === "kanban" ? <div style={{display:"flex",gap:12,overflowX:"auto",paddingBottom:16}} aria-label="Kanban de tarefas">{Object.entries(TASK_STATUS).filter(([key]) => !status || key === status).map(([key,label]) => {
+    {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : view === "calendar" ? <div>{Array.from(new Set(data.tasks.map(t => t.due_date || ""))).sort((a,b) => (a || "9999").localeCompare(b || "9999")).map(day => <section className="myTasksGroup" key={day}><h2>{day || "Sem prazo"}</h2><ul>{data.tasks.filter(t => (t.due_date || "") === day).map(t => <li key={t.id}><button className="myTaskRow" onClick={() => onOpenTask(t.client_id,t.id)}>{clients.find(c => c.client_id === t.client_id)?.name || t.client_id} · {t.title} · {TASK_STATUS[t.status]}</button></li>)}</ul></section>)}</div> : view === "kanban" ? <div className="taskBoardWrap"><div className="kanban is-compact taskBoard" aria-label="Quadro de tarefas">{Object.entries(TASK_STATUS).filter(([key]) => !status || key === status).map(([key,label]) => {
       const cards = data.tasks.filter(t => t.status === key);
-      return <section key={key} onDragOver={e => {if (!moving) e.preventDefault();}} onDrop={e => {e.preventDefault(); const task = data.tasks.find(t => t.id === e.dataTransfer.getData("text/plain")); if (task) void move(task,key);}} className="myTasksGroup" style={{minWidth:260,flex:"1 0 260px"}}><h2>{label} <span>{cards.length}</span></h2><ul>{cards.map(t => <li key={t.id} draggable={!moving && Boolean(MOVES[t.status]?.length)} onDragStart={e => e.dataTransfer.setData("text/plain",t.id)}><button className="myTaskRow" onClick={() => onOpenTask(t.client_id,t.id)}><span className="myTaskClient">{clients.find(c => c.client_id === t.client_id)?.name || t.client_id}</span><strong className="myTaskTitle">{t.title}</strong><span className="myTaskMeta">{t.assignee_name || "Sem responsável"} · {t.priority} · {t.due_date || "Sem prazo"}</span></button>{Boolean(MOVES[t.status]?.length) && <select aria-label={`Mover ${t.title}`} disabled={moving} value="" onChange={e => void move(t,e.target.value)}><option value="">Mover para…</option>{MOVES[t.status].map(target => <option key={target} value={target}>{TASK_STATUS[target as TaskStatus]}</option>)}</select>}</li>)}</ul></section>;
-    })}</div> : <section className="myTasksGroup"><h2>Tarefas</h2><ul>{data.tasks.map(t => <li key={t.id}><button className="myTaskRow" onClick={() => onOpenTask(t.client_id,t.id)}><span className="myTaskClient">{clients.find(c => c.client_id === t.client_id)?.name || t.client_id}</span><strong className="myTaskTitle">{t.title}</strong><span className="myTaskMeta">{TASK_STATUS[t.status]} · {t.assignee_name || "Sem responsável"} · {t.due_date || "Sem prazo"}</span></button></li>)}</ul>{!data.tasks.length && <p>Nenhuma tarefa.</p>}</section>}
+      return <section key={key} className={`kanbanCol is-task-${key}`} aria-label={label} onDragOver={e => {if (!moving) e.preventDefault();}} onDrop={e => {e.preventDefault();const task = data.tasks.find(t => t.id === e.dataTransfer.getData("text/plain"));if (task) void move(task,key);}}>
+        <header><b>{label}</b><span>{cards.length}</span></header>
+        {cards.map(t => <div key={t.id} draggable={!moving && Boolean(MOVES[t.status]?.length)} onDragStart={e => {e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",t.id);}}>
+          <article className={`kanbanCard taskCard${dueInfo(t.due_date).late && !["completed","cancelled"].includes(t.status) ? " is-late" : ""}`} onClick={() => onOpenTask(t.client_id,t.id)}>
+            <small className="taskFromCalendar is-quiet">{clients.find(c => c.client_id === t.client_id)?.name || t.client_id}</small>
+            <button type="button" className="kanbanTitle" onClick={e => {e.stopPropagation();onOpenTask(t.client_id,t.id);}}>{t.title}</button>
+            <div className="taskMeta"><span className={dueInfo(t.due_date).late && !["completed","cancelled"].includes(t.status) ? "taskDue is-late" : "taskDue"}>{dueInfo(t.due_date).label}</span>{t.priority && <span className={`taskPrio is-${t.priority}`}>{TASK_PRIORITY[t.priority] || t.priority}</span>}</div>
+            <small className="taskWho"><span className="taskAssigneeBadge"><i style={{background:"#9aa3ad"}} aria-hidden="true"/>{t.assignee_name || "Sem responsável"}</span></small>
+            {Boolean(MOVES[t.status]?.length) && <select aria-label={`Mover ${t.title}`} disabled={moving} value="" onClick={e => e.stopPropagation()} onChange={e => void move(t,e.target.value)}><option value="">Mover para…</option>{MOVES[t.status].map(target => <option key={target} value={target}>{TASK_STATUS[target as TaskStatus]}</option>)}</select>}
+          </article>
+        </div>)}
+        {!cards.length && <p className="taskColEmpty">Nada aqui.</p>}
+      </section>;
+    })}</div></div> : <section className="myTasksGroup"><h2>Tarefas</h2><ul>{data.tasks.map(t => <li key={t.id}><button className="myTaskRow" onClick={() => onOpenTask(t.client_id,t.id)}><span className="myTaskClient">{clients.find(c => c.client_id === t.client_id)?.name || t.client_id}</span><strong className="myTaskTitle">{t.title}</strong><span className="myTaskMeta">{TASK_STATUS[t.status]} · {t.assignee_name || "Sem responsável"} · {t.due_date || "Sem prazo"}</span></button></li>)}</ul>{!data.tasks.length && <p>Nenhuma tarefa.</p>}</section>}
     <p>Os cartões e contagens do quadro correspondem à página atual. Clique para editar a tarefa original.</p>
     <button className="ds-button" disabled={!offset} onClick={() => setOffset(v => Math.max(0,v-200))}>Anterior</button> <button className="ds-button" disabled={!data?.has_more} onClick={() => setOffset(v => v+200)}>Próxima</button>
   </div></Shell>;
