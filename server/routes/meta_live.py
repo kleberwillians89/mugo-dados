@@ -7,6 +7,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 
 from services.studio_calendar import StudioError
 from services.tenant import require_client_role
+from services.error_status import fallback as _fallback_status
 
 router = APIRouter(prefix="/api/clients/{client_id}/meta/live", tags=["meta-live"])
 MEMBERS = ("agency_admin", "client_admin", "viewer", "owner", "admin")
@@ -18,7 +19,7 @@ MESSAGES = {
 
 
 def _http(exc: StudioError) -> HTTPException:
-    status, text = MESSAGES.get(exc.code, (502, "Não foi possível ler a Meta agora. Tente de novo em instantes."))
+    status, text = MESSAGES.get(exc.code) or _fallback_status(exc.code, (502, "Não foi possível ler a Meta agora. Tente de novo em instantes."))
     return HTTPException(status_code=status, detail=text)
 
 

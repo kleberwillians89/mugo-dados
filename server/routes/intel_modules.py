@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from services import intel_digest, intel_modules
 from services.studio_calendar import StudioError
 from services.tenant import require_client_read, require_client_role, require_user_id
+from services.error_status import fallback as _fallback_status
 
 router = APIRouter(prefix="/api/clients/{client_id}/intel", tags=["intel-modules"])
 WRITERS = ("agency_admin", "client_admin")
@@ -29,7 +30,7 @@ ERRORS = {
 
 
 def _http(exc: StudioError, fallback: str = "Não foi possível gerar as recomendações agora. Tente de novo.") -> HTTPException:
-    status, detail = ERRORS.get(exc.code, (502, fallback))
+    status, detail = ERRORS.get(exc.code) or _fallback_status(exc.code, (502, fallback))
     print(f"[intel_modules] error code={exc.code}")
     return HTTPException(status_code=status, detail=detail)
 

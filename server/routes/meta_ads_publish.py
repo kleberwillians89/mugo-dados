@@ -16,6 +16,7 @@ from services.ig_supabase import sb_select
 from services.studio_calendar import StudioError
 from services import media_proposals as proposals
 from services.tenant import require_client_read, require_client_role, require_user_id
+from services.error_status import fallback as _fallback_status
 
 router = APIRouter(prefix="/api/clients/{client_id}/studio/ads", tags=["meta-ads-publish"])
 AGENCY = ("agency_admin",)
@@ -54,7 +55,7 @@ def _http(exc: StudioError) -> HTTPException:
         return HTTPException(status_code=422, detail=f"{prefix}{exc}")
     if exc.code not in ERRORS:
         print(f"[meta_ads_publish] unmapped_error code={exc.code}")
-    status, detail = ERRORS.get(exc.code, (502, "Não foi possível concluir agora."))
+    status, detail = ERRORS.get(exc.code) or _fallback_status(exc.code, (502, "Não foi possível concluir agora."))
     return HTTPException(status_code=status, detail=detail)
 
 
