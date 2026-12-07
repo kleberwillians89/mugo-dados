@@ -89,6 +89,7 @@ from routes.shopify import router as shopify_router
 from routes.shopify_oauth import router as shopify_oauth_router
 from routes.channels import router as channels_router
 from routes.crm import router as crm_router
+from routes.agency_tasks import router as agency_tasks_router
 from routes.hooks import router as hooks_router
 from routes.lead_capture import router as lead_capture_router
 from routes.prospecting import router as prospecting_router
@@ -457,6 +458,7 @@ app.include_router(studio_router)
 app.include_router(studio_public_router)
 app.include_router(studio_public_reports_router)
 app.include_router(crm_router)
+app.include_router(agency_tasks_router)
 app.include_router(me_router)
 app.include_router(task_work_router)
 app.include_router(hooks_router)
