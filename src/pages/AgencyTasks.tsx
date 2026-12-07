@@ -38,9 +38,25 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
     if (status) p.set("status", status);
     if (priority) p.set("priority", priority);
     if (assignee.trim()) p.set("assignee", assignee.trim());
-    http<Result>("/api/agency/tasks?" + p).then(r => {if (alive) setData(r);}).catch(() => {if (alive) setError("Não foi possível carregar as tarefas.");});
+    async function load() {
+      if (view !== "calendar") return http<Result>("/api/agency/tasks?" + p);
+      const tasks: Task[] = [];
+      const seen = new Set<string>();
+      for (let page = 0; page < 100 && alive; page++) {
+        p.set("offset", String(page * 200));
+        const result = await http<Result>("/api/agency/tasks?" + p);
+        for (const task of result.tasks) {
+          const key = task.client_id + ":" + task.id;
+          if (!seen.has(key)) { seen.add(key); tasks.push(task); }
+        }
+        if (!result.has_more) return {tasks, has_more:false};
+        if (!result.tasks.length) break;
+      }
+      return {tasks, has_more:true};
+    }
+    load().then(r => {if (alive) setData(r);}).catch(() => {if (alive) setError("Não foi possível carregar as tarefas.");});
     return () => {alive = false;};
-  }, [client, status, priority, assignee, offset, refresh]);
+  }, [client, status, priority, assignee, offset, refresh, view]);
   useEffect(() => {
     let alive = true;
     setContext(null);
@@ -88,7 +104,7 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
       <select aria-label="Status" value={status} onChange={e => {setStatus(e.target.value);setOffset(0);}}><option value="">Todos os status</option>{Object.entries(TASK_STATUS).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select>
     </div>
     {moveError && <p role="alert">{moveError}</p>}
-    {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : view === "calendar" ? <AgencyCalendar tasks={data.tasks} clients={clients} onOpenTask={onOpenTask} onCreate={day=>{setDraftClient(client);setDraftDue(day);setCreating(true);}} partial={data.has_more || offset>0}/>  : view === "kanban" ? <div className="taskBoardWrap"><div className="kanban is-compact taskBoard" aria-label="Quadro de tarefas">{Object.entries(TASK_STATUS).filter(([key]) => !status || key === status).map(([key,label]) => {
+    {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : view === "calendar" ? <AgencyCalendar tasks={data.tasks} clients={clients} onOpenTask={onOpenTask} onCreate={day=>{setDraftClient(client);setDraftDue(day);setCreating(true);}} partial={data.has_more}/>  : view === "kanban" ? <div className="taskBoardWrap"><div className="kanban is-compact taskBoard" aria-label="Quadro de tarefas">{Object.entries(TASK_STATUS).filter(([key]) => !status || key === status).map(([key,label]) => {
       const cards = data.tasks.filter(t => t.status === key);
       return <section key={key} className={`kanbanCol is-task-${key}`} aria-label={label} onDragOver={e => {if (!moving) e.preventDefault();}} onDrop={e => {e.preventDefault();const task = data.tasks.find(t => t.id === e.dataTransfer.getData("text/plain"));if (task) void move(task,key);}}>
         <header><b>{label}</b><span>{cards.length}</span></header>
@@ -104,8 +120,8 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
         {!cards.length && <p className="taskColEmpty">Nada aqui.</p>}
       </section>;
     })}</div></div> : <section className="myTasksGroup"><h2>Tarefas</h2><ul>{data.tasks.map(t => <li key={t.id}><button className="myTaskRow" onClick={() => onOpenTask(t.client_id,t.id)}><span className="myTaskClient">{clients.find(c => c.client_id === t.client_id)?.name || t.client_id}</span><strong className="myTaskTitle">{t.title}</strong><span className="myTaskMeta">{TASK_STATUS[t.status]} · {t.assignee_name || "Sem responsável"} · {t.due_date || "Sem prazo"}</span></button></li>)}</ul>{!data.tasks.length && <p>Nenhuma tarefa.</p>}</section>}
-    <p>Os cartões e contagens do quadro correspondem à página atual. Clique para editar a tarefa original.</p>
-    <button className="ds-button" disabled={!offset} onClick={() => setOffset(v => Math.max(0,v-200))}>Anterior</button> <button className="ds-button" disabled={!data?.has_more} onClick={() => setOffset(v => v+200)}>Próxima</button>
+    {view !== "calendar" && <p>Os cartões e contagens do quadro correspondem à página atual. Clique para editar a tarefa original.</p>}
+    {view !== "calendar" && <><button className="ds-button" disabled={!offset} onClick={() => setOffset(v => Math.max(0,v-200))}>Anterior</button> <button className="ds-button" disabled={!data?.has_more} onClick={() => setOffset(v => v+200)}>Próxima</button></>}
   </div></Shell>;
 }
 
@@ -121,7 +137,7 @@ function AgencyCalendar({tasks,clients,onOpenTask,onCreate,partial}:{tasks:Task[
  const taskButton=(t:Task)=><button type="button" key={t.client_id+":"+t.id} className={"agencyCalendarTask status-"+t.status} onClick={()=>onOpenTask(t.client_id,t.id)} title={t.title+" · "+TASK_STATUS[t.status]}><small>{clients.find(c=>c.client_id===t.client_id)?.name||t.client_id}</small><strong>{t.title}</strong><span>{TASK_STATUS[t.status]}</span></button>;
  return <section className="agencyCalendar">
  <header><h2>{first.toLocaleDateString("pt-BR",{month:"long",year:"numeric"})}</h2><div><button className="ds-button" onClick={()=>change(-1)} aria-label="Mês anterior">‹</button><button className="ds-button" onClick={()=>setMonth(today.slice(0,7))}>Hoje</button><button className="ds-button" onClick={()=>change(1)} aria-label="Próximo mês">›</button></div></header>
- {partial&&<p role="status">Agenda parcial: exibe apenas as tarefas da página carregada. Use os filtros ou a paginação para consultar as demais.</p>}
+ {partial&&<p role="status">Agenda parcial: limite de consulta atingido. Use os filtros para reduzir o volume de tarefas.</p>}
  <div className="agencyCalendarScroll"><div className="agencyCalendarGrid">{["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"].map(d=><div className="agencyCalendarWeekday" key={d}>{d}</div>)}{days.map(d=>{const key=dateKey(d);return <div key={key} className={"agencyCalendarDay"+(key===today?" is-today":"")+(d.getMonth()!==m-1?" is-outside":"")}><div className="agencyCalendarDate"><span>{d.getDate()}</span><button type="button" aria-label={"Nova tarefa em "+key} onClick={()=>onCreate(key)}>+</button></div>{tasks.filter(t=>t.due_date?.slice(0,10)===key).map(taskButton)}</div>})}</div></div>
  {tasks.some(t=>!t.due_date)&&<details><summary>Tarefas sem prazo ({tasks.filter(t=>!t.due_date).length})</summary>{tasks.filter(t=>!t.due_date).map(taskButton)}</details>}
  </section>;
