@@ -480,6 +480,17 @@ async def cart_register_webhooks(client_id: str | None = Query(default=None), x_
         raise _fail(exc) from exc
 
 
+@router.post("/api/cart-recovery/recover-now")
+async def cart_recover_now(payload: Dict[str, Any] = Body(...), client_id: str | None = Query(default=None),
+                           x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
+                           authorization: str | None = Header(default=None)):
+    cid = await require_client_role(client_id or x_client_id, authorization, allowed_roles=WRITERS)
+    try:
+        return {"ok": True, **await cart_recovery.recover_now(cid, str(payload.get("checkout_id") or ""))}
+    except Exception as exc:
+        raise _fail(exc) from exc
+
+
 @router.post("/api/cart-recovery/activate")
 async def cart_activate(payload: Dict[str, Any] = Body(default={}), client_id: str | None = Query(default=None),
                         x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
