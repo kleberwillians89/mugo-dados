@@ -45,12 +45,36 @@ export function artImages(value?: string | null): string[] {
 
 /** Vídeo enviado pelo painel (MP4/MOV no Storage): dá para tocar direto na prévia. */
 export function isArtVideo(url: string): boolean {
-  return /^https:\/\/[^\s]+\.(mp4|mov)(\?|$)/i.test(url);
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && /\.(mp4|mov)$/i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
 }
 
 /** Slides da prévia, na ordem: imagens e vídeos que dá para mostrar. */
 export function artSlides(value?: string | null): string[] {
   return artList(value).map((u) => (isArtVideo(u) ? u : artImage(u))).filter((u): u is string => Boolean(u));
+}
+
+/** URL de reprodução de um arquivo do Drive em uma peça de vídeo. */
+export function isDriveArtPreview(url: string): boolean {
+  return /^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]{10,}\/preview(?:\?|$)/.test(url);
+}
+
+export function approvalArtSlides(value: string | null | undefined, format: string | null | undefined): string[] {
+  if (format !== "reels" && format !== "video") return artSlides(value);
+  return artList(value).flatMap((url) => {
+    const id = artKind(url) === "drive" && !isDriveFolder(url) ? driveId(url) : null;
+    if (id) {
+      const preview = new URL(`https://drive.google.com/file/d/${id}/preview`);
+      const key = new URL(url).searchParams.get("resourcekey");
+      if (key) preview.searchParams.set("resourcekey", key);
+      return [preview.href];
+    }
+    return artSlides(url);
+  });
 }
 
 /** Link de PASTA do Drive: não tem prévia nem publica sozinho (precisa ser o link de cada arquivo). */
