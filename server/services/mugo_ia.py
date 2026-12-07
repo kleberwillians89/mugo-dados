@@ -346,7 +346,7 @@ async def product_sales_context(client_id: str, question: str) -> Optional[Dict[
     from datetime import date
     from zoneinfo import ZoneInfo
     from .commerce_context import resolve_commerce_provider
-    if not re.search(r"produt|perfum|itens|mercador|sku|vendid|mais vend", question, re.I):
+    if not re.search(r"produt|perfum|vinho|espumante|garrafa|rotulo|rótulo|bebida|decant|itens|mercador|sku|vendid|mais vend|quais.*vendemos", question, re.I):
         return None
     today = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
     dates = re.findall(r"(?<!\d)(\d{1,2})/(\d{1,2})(?:/(\d{4}))?(?!\d)", question)
@@ -356,11 +356,22 @@ async def product_sales_context(client_id: str, question: str) -> Optional[Dict[
         elif len(dates) == 1 and re.search(r"at[eé]|agora|hoje|desde", question, re.I):
             d, m, y = dates[0]
             start, end = date(int(y or today.year), int(m), int(d)), today
+        elif len(dates) == 1:
+            d, m, y = dates[0]
+            start = end = date(int(y or today.year), int(m), int(d))
+        elif re.search(r"\bontem\b", question, re.I):
+            start = end = today - timedelta(days=1)
+        elif re.search(r"\bhoje\b", question, re.I):
+            start = end = today
+        elif match := re.search(r"[úu]ltimos?\s+(\d+)\s+dias?", question, re.I):
+            start, end = today - timedelta(days=int(match[1])-1), today
+        elif re.search(r"\b(?:este|esse)\s+m[eê]s\b", question, re.I):
+            start, end = today.replace(day=1), today
         else:
             return None
         if start > end or end > today or (end-start).days > 90:
             return {"status": "invalid_period", "message": "Intervalo inválido ou superior a 91 dias."}
-    except ValueError:
+    except (ValueError, OverflowError):
         return {"status": "invalid_period", "message": "Datas inválidas."}
     scope = {"start": start.isoformat(), "end": end.isoformat()}
     try:
@@ -381,6 +392,10 @@ async def product_sales_context(client_id: str, question: str) -> Optional[Dict[
                 report = await build_fbits_orders_report(client_id=client_id, period=FbitsPeriod(**scope))
             if report.get("client_id") != client_id or any(report.get("period", {}).get(k) != v for k,v in scope.items()):
                 return {"status": "unavailable", "period": scope}
+            if provider == "fbits" and not report.get("connected"):
+                return {"status": "unavailable", "period": scope, "reason": "Conexão Wake indisponível."}
+            if provider == "fbits" and not report.get("top_products"):
+                return {"status": "unavailable", "period": scope, "reason": "Wake não retornou itens de pedidos elegíveis no período. Verifique a sincronização dos itens e os status de receita configurados."}
             products = [{"nome": str(p.get("title" if provider == "shopify" else "produto") or "")[:180],
                          "unidades": p.get("quantity_sold" if provider == "shopify" else "quantidade"),
                          "valor_itens": p.get("revenue" if provider == "shopify" else "receita")}
@@ -398,9 +413,10 @@ def render_product_sales(data: Dict[str, Any]) -> str:
     if data.get("status") == "invalid_period":
         return str(data.get("message") or "Período inválido.")
     if data.get("status") != "partial":
-        return f"Não consegui consultar os itens do e-commerce de {interval}. A consulta específica falhou; não vou substituir os dados pelo ranking de 90 dias."
+        reason = data.get("reason") or "A consulta específica falhou."
+        return f"Não consegui consultar os itens do e-commerce de {interval}. {reason} Não vou substituir os dados pelo ranking de 90 dias."
     rows = data.get("produtos") or []
-    lines = [f"**Produtos vendidos — {interval}**", f"Fonte: {data.get('provider')}."]
+    lines = [f"**Produtos vendidos — {interval}**", f"Fonte: {'Wake (FBITS)' if data.get('provider') == 'fbits' else 'Shopify'}."]
     for row in rows:
         name = re.sub(r"[\r\n\t]", " ", str(row.get("nome") or "Produto sem nome"))
         units = row.get("unidades")
