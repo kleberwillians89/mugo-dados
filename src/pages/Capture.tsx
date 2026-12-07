@@ -22,10 +22,10 @@ export default function Capture() {
         dateline={<span>Fontes, campanhas e novos contatos para relacionamento por e-mail e WhatsApp.</span>}
       />
       <CompanyProspecting key={getActiveClientId()} clientId={getActiveClientId()} canEdit={canEdit} />
-      <IntelInsightsPanel key={`intel:${getActiveClientId()}`} module="prospeccao" askTarget canGenerate={canEdit} title="Prospecção qualificada"
+      <IntelInsightsPanel key={`intel:${getActiveClientId()}`} module="prospeccao" askTarget canGenerate={canEdit} title="Prospecção de empresas"
         description="Empresas encontradas em fontes públicas, com nota de aderência, justificativa e fonte. Salva sem duplicar o que já está nas oportunidades." />
       <LandingPages key={getActiveClientId()} clientId={getActiveClientId()} canEdit={canEdit} onUseForCampaign={setSelectedLanding} />
-      <IntelDigest key={`digest-lp:${getActiveClientId()}`} consumer="landing_pages" title="Ideias para landing pages" draftLabel="Criar briefing de landing page" canDraft={canEdit} />
+      <IntelDigest key={`digest-lp:${getActiveClientId()}`} consumer="landing_pages" title="Sugestões da Mugô IA" draftLabel="Criar briefing de landing page" canDraft={canEdit} />
       <FirstAccessLeads canEdit={canEdit} selectedLanding={selectedLanding} />
     </div>
   </Shell>;
