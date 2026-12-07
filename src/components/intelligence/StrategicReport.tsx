@@ -54,15 +54,34 @@ export function StrategicDocument({record,state,onSave,canEdit}:{record:Intellig
   const routes=[...new Set(metrics.map(m=>m.source))].map(id=>({id,route:sourceRoute(id)})).filter(x=>x.route);
   const evidence=state.evidence!;
   const sourceLinks=<div className="strategicLinks">{routes.map(({id,route})=><SourceLink key={id} route={route!} period={period}>{sourceLabel(id)}</SourceLink>)}</div>;
-  const sourceNames:Record<string,string>={comments:"Comentários",clipping:"Clipping",benchmark:"Benchmark"};
-  const sourceRoutes:Record<string,AppRoute>={comments:"engagement",clipping:"clipping",benchmark:"benchmark"};
-  const signals=(id:Topic)=>(state.transversal||[]).filter(item=>item.topic===id&&item.metric_ids.length>0&&item.metric_ids.every(mid=>byId.has(mid))&&item.evidence_ids.every(eid=>sourceRoutes[eid])).map(item=><div className="strategicInsight" key={item.id}>
-    <small>{item.kind==="hypothesis"?"Hipótese a investigar":"Ponto de investigação"}</small><h4>{item.title}</h4><p>{item.interpretation}</p><p><b>O que recomendamos:</b> {item.recommendation}</p>
-    <details><summary>Entenda as evidências</summary><ul>{item.metric_ids.map(mid=>{const m=byId.get(mid)!;return <li key={mid}>{m.label}: {formatMetric(m)} · {sourceLabel(m.source)}{comparableReportMetric(m)?" · "+m.variation_percent!.toLocaleString("pt-BR")+"% vs. base anterior":""}</li>;})}</ul><div className="strategicLinks">{item.evidence_ids.map(eid=><SourceLink key={eid} route={sourceRoutes[eid]} period={period}>{sourceNames[eid]}</SourceLink>)}</div><p>{item.limitation}</p></details>
-  </div>);
+  const sourceNames:Record<string,string>={comments:"Comentários",clipping:"Clipping",benchmark:"Benchmark",brand_context:"Contexto da Marca"};
+  const sourceRoutes:Record<string,AppRoute>={comments:"engagement",clipping:"clipping",benchmark:"benchmark",brand_context:"brand_ai"};
+  const synthesis=evidence.synthesis;
+  const refs=synthesis?.references||{};
+  const sourceFor=(eid:string)=>refs[eid]?.source||eid;
+  const fieldLabels:Record<string,string>={segment:"Segmento",product_description:"Produto",audience:"Público",positioning:"Posicionamento",differentiators:"Diferenciais",goals:"Objetivos"};
+  const reference=(eid:string)=>{
+    const ref=refs[eid],source=sourceFor(eid);
+    const suffix=eid.split(":")[1];
+    const offset=suffix?suffix.charCodeAt(0)-97:-1;
+    const original=source==="clipping"?evidence.clipping.articles?.[offset]:source==="benchmark"?evidence.benchmark?.observations?.[offset]:undefined;
+    return <li key={eid}><SourceLink route={sourceRoutes[source]} period={period}>{sourceNames[source]}</SourceLink>
+      {ref?.title?<p>{ref.title}{ref.observed_at?" · "+reportDate(ref.observed_at):""}</p>:null}
+      {original?.url&&/^https?:\/\//i.test(original.url)?<a href={original.url} target="_blank" rel="noopener noreferrer">Fonte original ↗</a>:null}
+      {source==="brand_context"&&ref?.fields?<><small>Contexto editorial vigente na preparação, não histórico.</small><ul>{Object.entries(ref.fields).map(([k,v])=><li key={k}>{fieldLabels[k]||k}: {v}</li>)}</ul></>:null}
+      {source==="comments"&&ref?.sample_count!=null?<p>Amostra registrada: {ref.sample_count}{ref.truncated?" (limitada)":""}. {Object.entries(ref.sentiment||{}).map(([k,v])=>k+": "+v).join(" · ")}</p>:null}
+    </li>;
+  };
+  const signals=(id:Topic)=>{
+    const generated=(synthesis?.findings||[]).filter(item=>item.topic===id&&item.evidence_ids.length>0&&item.evidence_ids.every(eid=>!!refs[eid])&&item.metric_ids.length>0&&item.metric_ids.every(mid=>byId.get(mid)?.status==="confirmed"));
+    return (generated.length?generated:(state.transversal||[]).filter(item=>item.topic===id)).filter(item=>item.metric_ids.length>0&&item.metric_ids.every(mid=>byId.has(mid))&&item.evidence_ids.length>0&&item.evidence_ids.every(eid=>sourceRoutes[sourceFor(eid)])).map(item=><div className="strategicInsight" key={item.id}>
+      <small>{generated.includes(item)?"IA · ":""}{item.kind==="hypothesis"?"Hipótese a investigar":"Ponto de investigação"}</small><h4>{item.title}</h4><p>{item.interpretation}</p><p><b>O que recomendamos:</b> {item.recommendation}</p>
+      <details><summary>Entenda as evidências</summary><ul>{item.metric_ids.map(mid=>{const m=byId.get(mid)!;return <li key={mid}>{m.label}: {formatMetric(m)} · {sourceLabel(m.source)}{comparableReportMetric(m)?" · "+m.variation_percent!.toLocaleString("pt-BR")+"% vs. base anterior":""}</li>;})}</ul><ul>{item.evidence_ids.map(reference)}</ul><p>{item.limitation}</p></details>
+    </div>);
+  };
   const topic=(id:Topic,index:string,children:ReactNode)=><section className="strategicTopic"><h3><span>{index}</span> {topicNames[id]}</h3>{children}{signals(id)}<TopicNote key={record.id+id} topic={id} state={state} id={record.id} onSave={onSave} canEdit={canEdit}/></section>;
   return <article className="strategicDocument">
-    <header><small>MUGOVERSO · INTELIGÊNCIA ESTRATÉGICA</small><h2>Entender o que passou.<br/>Enxergar o que vem pela frente.</h2><p>{reportDate(period.start)} a {reportDate(period.end)}</p><small>Análise de {reportDate(record.completed_at||record.created_at)} · Evidências complementares capturadas em {reportDate(state.captured_at||"")}</small></header>
+    <header><small>MUGOVERSO · INTELIGÊNCIA ESTRATÉGICA</small><h2>Entender o que passou.<br/>Enxergar o que vem pela frente.</h2><p>{reportDate(period.start)} a {reportDate(period.end)}</p><small>Análise de {reportDate(record.completed_at||record.created_at)} · Evidências complementares registradas em {reportDate(state.captured_at||"")}</small></header>
     {topic("executive","01",<><p className="strategicLead">{analysis.executive.overall}</p><p><b>Prioridade:</b> {analysis.executive.priority_action}</p>{sourceLinks}<SourceLink route="brand_ai" period={period}>Contexto da Marca</SourceLink></>)}
     {topic("performance","02",<><p>{analysis.executive.main_change}</p>{insights.slice(0,5).map((i,n)=><div className="strategicInsight" key={n}><h4>{i.title}</h4><p>{i.interpretation}</p><details><summary>Entenda as evidências</summary><ul>{i.metric_ids.map(id=>{const m=byId.get(id)!;return <li key={id}>{m.label}: {formatMetric(m)} · {sourceLabel(m.source)}{comparableReportMetric(m)?" · "+m.variation_percent!.toLocaleString("pt-BR")+"% vs. base anterior":""}</li>;})}</ul><p>Confiança da análise: {i.confidence==="high"?"alta":i.confidence==="medium"?"média":"baixa"}.</p></details></div>)}
       {!insights.length?<p>Não há cruzamentos sustentados suficientes nesta análise.</p>:null}
@@ -76,7 +95,8 @@ export function StrategicDocument({record,state,onSave,canEdit}:{record:Intellig
       {evidence.benchmark?<><p>Benchmark: {evidence.benchmark.status==="observed"?"Observações registradas no período.":statusText(evidence.benchmark.status)}</p>{evidence.benchmark.observations?.map(o=><div className="strategicInsight" key={o.id}><h4>{o.title}</h4><small>Observado em {reportDate(o.observed_at)}</small>{o.url&&/^https?:\/\//i.test(o.url)?<p><a href={o.url} target="_blank" rel="noopener noreferrer">Consultar fonte original ↗</a></p>:null}</div>)}</>:<p>Benchmark: não capturado nesta versão.</p>}
       <p>Radar: tendências atuais podem ser consultadas, mas não há histórico verificado para atribuí-las a este período.</p><div className="strategicLinks"><SourceLink route="clipping" period={period}>Clipping</SourceLink><SourceLink route="radar" period={period}>Radar atual</SourceLink><SourceLink route="benchmark" period={period}>Benchmark</SourceLink></div></>)}
     {topic("next_steps","05",<><p>{analysis.executive.opportunity}</p>{analysis.actions.filter(a=>byId.has(a.metric_id)).slice(0,5).map((a,n)=><div className="strategicInsight" key={n}><h4>{a.recommendation}</h4><p>{a.justification}</p><small>Indicador de acompanhamento: {byId.get(a.metric_id)!.label} · {sourceLabel(byId.get(a.metric_id)!.source)}</small>{a.impact_expected?<p>Resultado esperado (hipótese): {a.impact_expected}</p>:null}</div>)}{sourceLinks}<div className="strategicLinks"><SourceLink route="planning" period={period}>Planejamento</SourceLink><SourceLink route="goals" period={period}>Metas</SourceLink></div></>)}
-    <footer>Relatório estratégico · Análise existente, evidências registradas e visão humana. Cruzamentos complementares por regras de evidência, não por inferência causal. Links abrem as fontes atuais; o histórico congelado permanece nesta versão. Nenhuma recomendação é executada automaticamente.</footer>
+    {synthesis?.status==="insufficient_evidence"?<p className="libHint">Não há cruzamentos complementares validados pela IA nesta versão. As evidências registradas e a análise numérica continuam disponíveis.</p>:null}
+    <footer>Relatório estratégico · Análise, evidências registradas e visão humana. {synthesis?"Hipóteses da IA e sinais baseados em regras são identificados separadamente.":"Cruzamentos complementares por regras de evidência."} Não comprovam causalidade. Links abrem as fontes atuais; o histórico congelado permanece nesta versão. Nenhuma recomendação é executada automaticamente.</footer>
   </article>;
 }
 export default function StrategicReport({clientId,canEdit}:{clientId:string;canEdit:boolean}){

@@ -7,7 +7,9 @@ export type QualitativeEvidence={
  clipping:Sample&{articles?:{id:string;title:string;source:string;url:string|null;published_at:string|null;kind:string}[]};
  benchmark?:Sample&{observations?:{id:string;title:string;category:string;observed_at:string;url:string|null}[]};
  radar:{status:"historical_not_verified"};
+ synthesis?:{version:string;status:"available"|"insufficient_evidence";references:Record<string,StrategicReference>;findings:TransversalSignal[]};
 };
+export type StrategicReference={source:"comments"|"clipping"|"benchmark"|"brand_context";title?:string;observed_at?:string;updated_at?:string;fields?:Record<string,string>;sample_count?:number;truncated?:boolean;sentiment?:Record<string,number>;themes?:{theme:string;sentiment:string;count:number}[]};
 export type TransversalSignal={id:string;topic:Topic;kind:"hypothesis"|"investigate";title:string;interpretation:string;recommendation:string;limitation:string;metric_ids:string[];evidence_ids:string[]};
 export type StrategicState={transversal?:TransversalSignal[];captured:boolean;captured_at?:string;evidence?:QualitativeEvidence;notes:ReportNote[]};
 const base=(id:string)=>clientClientPath("/studio/social-report/strategic/"+encodeURIComponent(id));
