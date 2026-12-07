@@ -353,3 +353,7 @@ export async function approveMetaReduction(clientId: string, campaignId: string,
   const { draft } = await http<{ draft: AdDraft }>(root + "/import", { method: "POST", body: JSON.stringify({ campaign_id: campaignId }), timeoutMs: 60_000 });
   return http<{ draft: AdDraft; meta_confirmed: true }>(root + `/${encodeURIComponent(draft.id)}/edit-budget`, { method: "POST", body: JSON.stringify({ daily_budget: proposed, expected_daily_budget: current, confirm: true }), timeoutMs: 60_000 });
 }
+
+export function approveMetaPause(clientId: string, campaignId: string) {
+  return http<{ campaign_id: string; status: string; meta_confirmed: boolean }>(`/api/clients/${encodeURIComponent(clientId)}/studio/ads/meta-campaigns/approve-pause`, { method: "POST", body: JSON.stringify({campaign_id: campaignId, confirm: true}), timeoutMs: 60_000 });
+}
