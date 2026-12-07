@@ -179,11 +179,11 @@ describe("nova entrada e processos", () => {
 
   it("CRM centraliza acessos comerciais e Redes sociais preserva permissões", async () => {
     await act(async () => root.render(<ProcessEntry kind="analysis" canView={() => true} canUse={() => true} onOpen={vi.fn()} />));
-    expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(
-      ["Clientes", "Captação", "Segmentações", "E-commerce", "Carrinhos abandonados", "Automações", "Origem das vendas", "Valor do cliente", "Histórico de ações", "Relatórios", "Saúde da Marca"]);
-    for (const path of ["carrinhos-abandonados", "automacoes", "segmentacoes"]) expect(host.querySelector(`a[href="/crm/${path}"]`)).not.toBeNull();
+    expect([...host.querySelectorAll(".planningStartCard strong")].map((c) => c.textContent)).toEqual(
+      ["Recuperar carrinhos", "Ativar jornadas", "Consultar clientes", "Responder conversas"]);
+    for (const path of ["carrinhos-abandonados", "automacoes"]) expect(host.querySelector(`a[href="/crm/${path}"]`)).not.toBeNull();
     await act(async () => root.render(<ProcessEntry kind="analysis" canView={(route) => route === "customers"} canUse={() => true} onOpen={vi.fn()} />));
-    expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(["Clientes"]);
+    expect([...host.querySelectorAll(".planningStartCard strong")].map((c) => c.textContent)).toEqual(["Consultar clientes"]);
     for (const gone of ["Comentários", "Clipping", "Tira-dúvidas", "Meta", "Dashboard"]) expect(host.textContent).not.toContain(gone);
     await act(async () => root.render(<ProcessEntry kind="social" canView={(route) => route !== "tiktok"} canUse={() => true} onOpen={vi.fn()} />));
     expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(["Instagram e Facebook", "Pinterest", "LinkedIn", "Google"]);
