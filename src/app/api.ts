@@ -2338,3 +2338,7 @@ export async function getCustomerValue(margin?: number | null, options?: Request
 export function analyzeMetaMuse(clientId: string, days: number, signal?: AbortSignal): Promise<{ analysis: string; date_range: { since: string; until: string }; campaigns: unknown[]; read_only: boolean; providers?: string[]; partial?: boolean; recommendations?: { campaign_id: string; campaign_name: string | null; action: string; reason: string; risk: string; operation?: 'review' | 'pause' | 'reduce_budget'; current_daily_budget?: number; proposed_daily_budget?: number; currency?: string }[] }> {
   return http("/api/campaigns/muse-analysis?" + new URLSearchParams({ client_id: clientId, days: String(days), unified: "true" }), { method: "POST", signal, timeoutMs: 125_000 });
 }
+
+export function getMetaMuseHistory(clientId: string, signal?: AbortSignal) {
+  return http<{ available: boolean; reports: { result: Awaited<ReturnType<typeof analyzeMetaMuse>>; at: string; days: number }[] }>("/api/campaigns/muse-history?" + new URLSearchParams({ client_id: clientId }), { signal });
+}
