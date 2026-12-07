@@ -333,15 +333,15 @@ function LegacySocialReport({ isAgency = false, onPreview }: { isAgency?: boolea
   </div></Shell>;
 }
 
-/** Team-only pilot within the existing menu; client and published PDFs stay unchanged. */
-export default function SocialReport({isAgency=false}:{isAgency?:boolean}){
+/** Strategic report follows existing module permissions; legacy release is unchanged. */
+export default function SocialReport({isAgency=false,canEditReport=false}:{isAgency?:boolean;canEditReport?:boolean}){
   const [preview,setPreview]=useState(false);
   const clientId=getActiveClientId();
   const brand=getActiveClientName()||"Marca";
-  if(isAgency&&preview)return <Shell title="Relatório" variant="editorial"><div className="ds-page studioPage">
+  if(preview)return <Shell title="Relatório" variant="editorial"><div className="ds-page studioPage">
     <PageHeader company={brand} title="Relatório estratégico" controls={<button type="button" className="ds-button" onClick={()=>setPreview(false)}>Voltar ao relatório mensal</button>}/>
-    <p className="libHint">Prévia interna. O relatório atual do cliente permanece intacto.</p>
-    <StrategicReport key={clientId} clientId={clientId}/>
+    <p className="libHint">Prévia do relatório estratégico. O relatório mensal permanece intacto.</p>
+    <StrategicReport key={clientId} clientId={clientId} canEdit={canEditReport}/>
   </div></Shell>;
-  return <LegacySocialReport isAgency={isAgency} onPreview={isAgency?()=>setPreview(true):undefined}/>;
+  return <LegacySocialReport isAgency={isAgency} onPreview={()=>setPreview(true)}/>;
 }

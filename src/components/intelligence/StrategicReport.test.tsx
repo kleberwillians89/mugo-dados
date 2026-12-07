@@ -18,7 +18,7 @@ afterEach(()=>{act(()=>root.unmount());host.remove();vi.clearAllMocks();});
 const row={id:"analysis1",client_id:"a",period_start:"2026-11-01",period_end:"2026-11-30",status:"completed",created_at:"2026-12-01",completed_at:"2026-12-01",data_quality:{message:"Cobertura parcial"},metrics_snapshot:[{id:"sessions",label:"Visitas",source:"ga4",value:120,status:"confirmed",format:"integer",previous_value:100,variation_percent:20}],analysis:{executive:{overall:"Mais visitas, mas vendas não confirmadas.",main_change:"Visitas cresceram.",opportunity:"Investigar.",priority_action:"Revisar jornada."},insights:[{title:"Evidência",interpretation:"Hipótese.",metric_ids:["sessions"],confidence:"medium"},{title:"NÃO EXIBIR",interpretation:"Sem dado",metric_ids:["foreign"]}],actions:[{metric_id:"sessions",recommendation:"Revisar jornada",justification:"Visitas observadas."}]}} as unknown as IntelligenceAnalysisRecord;
 const state:StrategicState={captured:true,captured_at:"2026-12-06",evidence:{comments:{status:"no_data"},clipping:{status:"observed",sample_count:3,articles:[{id:"x",title:"Notícia",source:"Jornal",published_at:"2026-11-20",kind:"marca",url:"https://example.com/article"}]},radar:{status:"historical_not_verified"}},notes:[]};
 it("cinco tópicos, evidências navegáveis, ausência de dados e análise sem hipótese inventada",async()=>{
- await act(async()=>root.render(<StrategicDocument record={row} state={state} onSave={()=>{}}/>));
+ await act(async()=>root.render(<StrategicDocument canEdit={true} record={row} state={state} onSave={()=>{}}/>));
  expect(host.querySelectorAll(".strategicTopic")).toHaveLength(5);
  expect(host.querySelectorAll(".strategicNote")).toHaveLength(5);
  expect(host.textContent).toContain("Mais visitas, mas vendas não confirmadas.");
@@ -31,10 +31,26 @@ it("cinco tópicos, evidências navegáveis, ausência de dados e análise sem h
 it("salva comentário do especialista por tópico e versão",async()=>{
  const onSave=vi.fn(),next={...state,notes:[{topic:"market",author_name:"Ana",body:"Contexto local",updated_at:"2026-12-06",mine:true}]};
  report.saveStrategicNote.mockResolvedValue(next);
- await act(async()=>root.render(<StrategicDocument record={row} state={state} onSave={onSave}/>));
+ await act(async()=>root.render(<StrategicDocument canEdit={true} record={row} state={state} onSave={onSave}/>));
  const topic=host.querySelectorAll(".strategicTopic")[3],area=topic.querySelector("textarea")!;
  await act(async()=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value")!.set!.call(area,"Contexto local");area.dispatchEvent(new Event("input",{bubbles:true}));});
  await act(async()=>topic.querySelector("button")!.click());
  expect(report.saveStrategicNote).toHaveBeenCalledWith("analysis1","market","Contexto local");
  expect(onSave).toHaveBeenCalledWith(next);
+});
+
+it("leitura autorizada não permite editar comentários",async()=>{
+ await act(async()=>root.render(<StrategicDocument canEdit={false} record={row} state={state} onSave={()=>{}}/>));
+ expect(host.querySelectorAll(".strategicNote")).toHaveLength(5);
+ expect(host.querySelectorAll("textarea")).toHaveLength(0);
+ expect(host.textContent).not.toContain("Salvar comentário");
+});
+
+it("exibe hipótese complementar com evidências e descarta referências sem indicador",async()=>{
+ const signal={id:"consumer-commerce-v1",topic:"consumer" as const,kind:"hypothesis" as const,title:"Investigar a jornada",interpretation:"Dois sinais observados.",recommendation:"Revisar temas.",limitation:"Não comprova causalidade.",metric_ids:["sessions"],evidence_ids:["comments"]};
+ const withSignals={...state,transversal:[signal,{...signal,id:"invalid",title:"NÃO MOSTRAR",metric_ids:["missing"]}]};
+ await act(async()=>root.render(<StrategicDocument canEdit={false} record={row} state={withSignals} onSave={()=>{}}/>));
+ expect(host.textContent).toContain("Hipótese a investigar");
+ expect(host.textContent).toContain("Não comprova causalidade.");
+ expect(host.textContent).not.toContain("NÃO MOSTRAR");
 });

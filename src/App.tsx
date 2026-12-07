@@ -1155,7 +1155,7 @@ function PrivateApp() {
       ) : route === "mugo_ia" ? (
         <MugoIA key={`mugo_ia:${activeClientId}`} canManage={canEdit("brand_ai")} isAgency={teamHere} />
       ) : route === "social_report" ? (
-        <SocialReport key={`social_report:${activeClientId}`} isAgency={teamHere} />
+        <SocialReport key={`social_report:${activeClientId}`} isAgency={teamHere} canEditReport={canEdit("social_report")} />
       ) : route === "engagement" ? (
         <Engagement key={`engagement:${activeClientId}`} isAgency={teamHere} canManage={canEdit("engagement")} />
       ) : route === "creators" ? (
