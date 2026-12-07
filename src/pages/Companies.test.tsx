@@ -48,6 +48,8 @@ vi.mock("../app/api", () => ({
   })),
 }));
 
+vi.mock("../components/admin/CommercialModuleEditor", () => ({ default: ({clientId}: {clientId:string}) => <div data-testid="commercial-editor">{clientId}</div> }));
+
 import Companies from "./Companies";
 import {
   createClientInvitation,
@@ -544,4 +546,15 @@ describe("Companies — onboarding converge para o mesmo Onboarding.tsx", () => 
     );
     expect(linkInput).toBeTruthy();
   });
+});
+
+it("abre a configuração comercial para a empresa escolhida, não a empresa ativa", async () => {
+  mocks.activeClientId = "other";
+  await renderCompanies();
+  await openRowMenu();
+  await act(async () => { findButton("Configuração comercial")!.click(); });
+  expect(container.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Configuração comercial — Amalie");
+  expect(container.querySelector('[data-testid="commercial-editor"]')?.textContent).toBe("amalie");
+  await act(async () => { container.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Fechar"]')!.click(); });
+  expect(container.querySelector('[data-testid="commercial-editor"]')).toBeNull();
 });

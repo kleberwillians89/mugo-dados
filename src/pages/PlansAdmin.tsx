@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { getCommercialCatalog, getCommercialConfig, saveCommercialConfig, type CommercialConfig, type CommercialModuleOption, brl, getAdminPlans, removeSubscription, savePlan, saveSubscription, STATUS_LABEL, type AdminPlans, type LimitKey, type SaasPlan, type SubStatus } from "../app/saas";
+import { brl, getAdminPlans, removeSubscription, savePlan, saveSubscription, STATUS_LABEL, type AdminPlans, type LimitKey, type SaasPlan, type SubStatus } from "../app/saas";
 import PageHeader from "../components/data/PageHeader";
 import Shell from "../components/Shell";
+import CommercialModuleEditor from "../components/admin/CommercialModuleEditor";
 import "../styles/saas.css";
 
 const LIMITS: { key: LimitKey; label: string }[] = [
@@ -34,63 +35,6 @@ function PlanEditor({ plan, onSaved }: { plan: SaasPlan; onSaved: () => void }) 
   );
 }
 
-
-function CommercialModuleEditor({ clientId }: { clientId: string }) {
-  const [catalog, setCatalog] = useState<CommercialModuleOption[]>([]);
-  const [saved, setSaved] = useState<CommercialConfig | null>(null);
-  const [draft, setDraft] = useState<string[]>([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [options, current] = await Promise.all([getCommercialCatalog(), getCommercialConfig(clientId)]);
-      setCatalog(options.modules);
-      setSaved(current.configuration);
-      setDraft(current.configuration.module_keys ?? []);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Configuração indisponível.");
-    } finally { setLoading(false); }
-  }, [clientId]);
-  useEffect(() => { void reload(); }, [reload]);
-
-  if (loading) return <p className="saMuted">Carregando módulos…</p>;
-  if (error && !saved) return <div role="alert" className="saError">Configuração indisponível: {error} <button type="button" onClick={() => void reload()}>Tentar novamente</button></div>;
-  if (!saved) return null;
-  const dirty = JSON.stringify([...draft].sort()) !== JSON.stringify([...(saved.module_keys ?? [])].sort()) || !saved.configured;
-  const stateLabel = saved.state === "not_configured" ? "Ainda não configurado (comportamento legado)" :
-    saved.state === "explicitly_empty" ? "Nenhum módulo opcional contratado" : "Módulos explicitamente selecionados";
-
-  return <div className="saCommercialEditor">
-    <p className="saMuted"><strong>{stateLabel}</strong> · Briefing e Tarefas estão sempre incluídos. Social Media inclui Redação.</p>
-    <div className="saModuleGrid">
-      {catalog.map((item) => <label key={item.key} className="saModuleChoice">
-        <input type="checkbox" checked={draft.includes(item.key)} disabled={saving}
-          onChange={(event) => setDraft((current) => event.target.checked
-            ? [...current, item.key] : current.filter((key) => key !== item.key))} />
-        <span>{item.label}</span>
-      </label>)}
-    </div>
-    <div className="saPlanActions">
-      {error ? <small role="alert" className="saError">{error}</small> : null}
-      <button type="button" className="ds-button" disabled={!dirty || saving || Boolean(error)}
-        onClick={async () => {
-          setSaving(true); setError("");
-          try {
-            const result = await saveCommercialConfig(clientId, [...draft].sort(), saved.version);
-            setSaved(result.configuration);
-            setDraft(result.configuration.module_keys ?? []);
-          } catch (cause) {
-            setError("Não foi possível salvar. A configuração pode ter sido alterada por outro administrador. Recarregue antes de tentar novamente. " +
-              (cause instanceof Error ? cause.message : ""));
-          } finally { setSaving(false); }
-        }}>{saving ? "Salvando…" : "Salvar módulos"}</button>
-      <button type="button" disabled={saving} onClick={() => void reload()}>Recarregar</button>
-    </div>
-  </div>;
-}
 
 /** Painel da equipe Mugô: plano de cada empresa, receita recorrente, faturas em aberto e os planos em si. */
 export default function PlansAdmin() {

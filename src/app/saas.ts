@@ -26,7 +26,10 @@ export const STATUS_LABEL: Record<SubStatus, string> = { teste: "Em teste", ativ
 export const brl = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 export type CommercialModuleOption = { key: string; label: string };
+export type OperationMode = "agency_managed" | "independent";
 export type CommercialConfig = {
+  operation_mode?: OperationMode;
+  enforcement_enabled?: boolean;
   client_id: string;
   state: "not_configured" | "selected" | "explicitly_empty";
   configured: boolean;
@@ -41,7 +44,7 @@ export const getCommercialCatalog = () =>
 export const getCommercialConfig = (clientId: string) =>
   http<{ configuration: CommercialConfig }>(
     `/api/admin/commercial-modules/${encodeURIComponent(clientId)}`);
-export const saveCommercialConfig = (clientId: string, moduleKeys: string[], expectedVersion: number | null) =>
+export const saveCommercialConfig = (clientId: string, moduleKeys: string[], expectedVersion: number | null, operationMode?: OperationMode) =>
   http<{ configuration: CommercialConfig }>(
     `/api/admin/commercial-modules/${encodeURIComponent(clientId)}`,
-    { method: "PUT", ...json({ module_keys: moduleKeys, expected_version: expectedVersion }) });
+    { method: "PUT", ...json({ module_keys: moduleKeys, expected_version: expectedVersion, ...(operationMode ? { operation_mode: operationMode } : {}) }) });
