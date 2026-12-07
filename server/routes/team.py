@@ -6,7 +6,7 @@ Leitura da lista: ``team.view``; mudanças: ``team.edit`` — os dois checados p
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
@@ -203,6 +203,23 @@ async def team_delegation_save(user_id: str, body: DelegationInput, client_id: O
     cid, uid = await _delegation_actor(client_id or x_client_id, authorization)
     try:
         return await save(cid, uid, user_id, body.revision, body.codes)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
+class LifecycleInput(Strict):
+    action: Literal["deactivate","reactivate","remove"]
+    expected_status: Literal["active","inactive"]
+
+
+@router.post("/members/{user_id}/lifecycle")
+async def team_member_lifecycle(user_id: str, body: LifecycleInput, client_id: Optional[str] = Query(default=None),
+                                x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
+                                authorization: Optional[str] = Header(default=None)):
+    from services.independent_member_lifecycle import change
+    cid, uid = await _delegation_actor(client_id or x_client_id, authorization)
+    try:
+        return await change(cid,uid,user_id,body.action,body.expected_status)
     except AccessError as exc:
         raise _fail(exc) from None
 
