@@ -4,6 +4,7 @@ import "./MuseCampaignAnalysis.css";
 import { getPlan, type PlanVsActual } from "../../app/media";
 import { getActiveClientId } from "../../app/activeClient";
 import { analyzeMetaMuse } from "../../app/api";
+import { approveMetaReduction } from "../../app/metaAds";
 
 function inlineText(value: string) {
   return value.split(/(\*\*[^*]+\*\*)/g).map((part, i) => part.startsWith("**") && part.endsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : part);
@@ -58,6 +59,20 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
       if (!controller.signal.aborted) setBusy(false);
     }
   }
+  const [approval, setApproval] = useState<Record<string, string>>({});
+  const approvalLock = useRef(false);
+  async function approve(campaignId: string, current: number, proposed: number) {
+    if (approvalLock.current || getActiveClientId() !== clientId) return;
+    if (!window.confirm(`Confirma reduzir a verba diária de R$ ${current.toFixed(2)} para R$ ${proposed.toFixed(2)} na Meta?`)) return;
+    approvalLock.current = true;
+    setApproval(old => ({...old, [campaignId]: "Executando…"}));
+    try {
+      const response = await approveMetaReduction(clientId, campaignId, current, proposed);
+      setApproval(old => ({...old, [campaignId]: response.meta_confirmed ? "Alteração confirmada pela Meta." : "Confira o orçamento na Meta."}));
+    } catch {
+      setApproval(old => ({...old, [campaignId]: "Não foi possível confirmar. Confira a Meta e atualize a análise antes de tentar novamente."}));
+    } finally { approvalLock.current = false; }
+  }
   const activeCount = result?.campaigns.filter(row => typeof row === "object" && row !== null && "status" in row && row.status === "ACTIVE").length ?? 0;
   return <section className="ds-section muse-panel">
     <div className="muse-header">
@@ -87,7 +102,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
       <p className="ds-caption">{result.providers ? result.providers.join(" + ") || "IA indisponível" : "Muse"}{result.partial ? " · Relatório parcial." : ""}</p>
       <div className="muse-plan-context"><strong>{activeCount} campanhas ativas · {(result.campaigns.length - activeCount)} referências históricas</strong><p>As recomendações operacionais são direcionadas às campanhas ativas. O histórico orienta novos testes.</p></div>
       <div className="muse-summary"><h3>Diagnóstico da gestão</h3><AnalysisText value={result.analysis.split(/\n##\s+(?:Evidências|Próximas ações|Limitações)/i)[0]}/></div>
-      {result.recommendations?.length ? <div className="muse-recommendations"><h3>Prioridades das campanhas ativas</h3>{result.recommendations.map((item,i) => <div className="muse-recommendation" key={`${item.campaign_id}-${i}`}><small>Prioridade {i+1} · Meta Ads</small><strong>{item.campaign_name || item.campaign_id}</strong><p>{item.action}</p>{item.operation === "reduce_budget" && typeof item.current_daily_budget === "number" && typeof item.proposed_daily_budget === "number" ? <div className="muse-plan-context"><strong>Proposta de redução diária</strong><p>{item.current_daily_budget.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} → {item.proposed_daily_budget.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</p></div> : item.operation === "pause" ? <p><strong>Proposta: revisar pausa da campanha</strong></p> : null}<p><strong>Justificativa:</strong> {item.reason}</p><p><strong>Risco:</strong> {item.risk}</p><small>Revisão manual necessária. Nenhuma alteração executada.</small>{onManage ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Revisar verba e criativos desta campanha</button> : null}</div>)}</div> : null}
+      {result.recommendations?.length ? <div className="muse-recommendations"><h3>Prioridades das campanhas ativas</h3>{result.recommendations.map((item,i) => <div className="muse-recommendation" key={`${item.campaign_id}-${i}`}><small>Prioridade {i+1} · Meta Ads</small><strong>{item.campaign_name || item.campaign_id}</strong><p>{item.action}</p>{item.operation === "reduce_budget" && typeof item.current_daily_budget === "number" && typeof item.proposed_daily_budget === "number" ? <div className="muse-plan-context"><strong>Proposta de redução diária</strong><p>{item.current_daily_budget.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} → {item.proposed_daily_budget.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</p>{onManage && !approval[item.campaign_id] ? <button type="button" className="ds-button" onClick={() => void approve(item.campaign_id, item.current_daily_budget!, item.proposed_daily_budget!)}>Aprovar redução na Meta</button> : null}{approval[item.campaign_id] ? <p role="status">{approval[item.campaign_id]}</p> : null}</div> : item.operation === "pause" ? <p><strong>Proposta: revisar pausa da campanha</strong></p> : null}<p><strong>Justificativa:</strong> {item.reason}</p><p><strong>Risco:</strong> {item.risk}</p><small>Alterações exigem confirmação do gestor.</small>{onManage ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Revisar verba e criativos desta campanha</button> : null}</div>)}</div> : null}
       <details className="muse-diagnostic"><summary>Relatório completo e evidências</summary><AnalysisText value={result.analysis}/></details>
       <details className="muse-diagnostic"><summary>Histórico desta sessão ({history.length})</summary>{history.map((entry, i) => <details key={entry.at + i}><summary>{new Date(entry.at).toLocaleString("pt-BR")} · {entry.days} dias</summary><AnalysisText value={entry.result.analysis}/></details>)}</details>
       {!result.recommendations?.length ? <p className="ds-caption">Nenhuma recomendação operacional validada para campanhas ativas neste relatório.</p> : null}
