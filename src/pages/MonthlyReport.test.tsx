@@ -11,6 +11,7 @@ vi.mock("../app/monthlyReport", async (original) => ({ ...(await original<typeof
 vi.mock("../app/activeClient", () => ({ getActiveClientId: () => "roove", getActiveClientName: () => "Roove" }));
 vi.mock("../components/Shell", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("../components/data/PageHeader", () => ({ default: ({ controls }: { controls: React.ReactNode }) => <div>{controls}</div> }));
+vi.mock("../components/intelligence/StrategicReport", () => ({ default: () => <div>Relatório Estratégico</div> }));
 
 import SocialReport, { BusinessDeck } from "./SocialReport";
 import { reportTokenFromPath } from "../app/monthlyReport";
@@ -42,6 +43,8 @@ describe("Relatório mensal", () => {
     monthly.shareMonthlyReport.mockResolvedValue({ share_token: "a".repeat(32) });
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
     await act(async () => { root.render(<SocialReport isAgency />); });
+    expect(monthly.getMonthlyReport).not.toHaveBeenCalled();
+    await act(async () => { btn("Relatório social anterior").click(); });
     await act(async () => {});
     expect(host.textContent).toContain("Rascunho: o cliente ainda não vê este mês");
     await act(async () => { btn("Liberar para o cliente").click(); });
@@ -54,6 +57,8 @@ describe("Relatório mensal", () => {
     social.getSocialReport.mockResolvedValue({ month: "2026-10", built: false, pending_release: true });
     monthly.getMonthlyReport.mockResolvedValue({ exists: true, status: "rascunho", hidden: true });
     await act(async () => { root.render(<SocialReport />); });
+    expect(monthly.getMonthlyReport).not.toHaveBeenCalled();
+    await act(async () => { btn("Relatório social anterior").click(); });
     await act(async () => {});
     expect(host.textContent).toContain("sendo revisado pela Mugô");
   });
