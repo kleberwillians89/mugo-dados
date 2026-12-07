@@ -121,6 +121,8 @@ export const cancelCampaign = (id: string) =>
   http<{ campaign: Campaign }>(`/api/email/campaigns/${encodeURIComponent(id)}/cancel`, { method: "POST" });
 
 export const getCartRecovery = (days = 30) => http<CartOverview>(`/api/cart-recovery?days=${days}`, { timeoutMs: 60_000 });
+export const activateImportedCarts = (checkout_id?: string) =>
+  http<{ queued: number; blocked: number }>("/api/cart-recovery/activate", { method: "POST", ...json(checkout_id ? { checkout_id } : {}) });
 export const saveCartSettings = (patch: Partial<CartSettings>) =>
   http<{ settings: CartSettings }>("/api/cart-recovery/settings", { method: "PUT", ...json(patch) });
 export const registerCartWebhooks = () =>
