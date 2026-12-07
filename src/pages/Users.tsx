@@ -35,7 +35,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState<"active" | "inactive" | "all">("active");
-  const [areas, setAreas] = useState<{ catalog: string[]; by_user: Record<string, string[]> } | null>(null);
+  const [areas, setAreas] = useState<{ catalog: string[]; by_user: Record<string, string[]>; can_edit_internal?: boolean } | null>(null);
   const [areasFor, setAreasFor] = useState<TeamMember | null>(null);
   const [linking, setLinking] = useState(false);
 
@@ -188,7 +188,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
           <td><b>{m.name || m.login}</b>{m.name ? <small>{m.login}</small> : null}</td>
           <td>{m.is_global_role ? "Equipe Mugô" : m.preset_label}</td>
           <td><DepartmentChips areas={areas?.by_user[m.user_id] || []} />
-            {areas && canManage && (!m.is_global_role || isTeam) ? <button type="button" className="ds-link is-quiet usersAreasEdit"
+            {areas && canManage && (!m.is_global_role || (isTeam && areas.can_edit_internal !== false)) ? <button type="button" className="ds-link is-quiet usersAreasEdit"
               onClick={() => setAreasFor(m)}>Editar áreas</button> : null}</td>
           <td><small>{m.is_global_role || m.access_total ? "Acesso total" : `${m.codes.length} permissões${m.view_all ? " · vê tudo" : ""}`}</small></td>
           <td><StatusBadge label={m.status === "active" ? "Ativo" : "Inativo"} tone={m.status === "active" ? "success" : "neutral"} /></td>

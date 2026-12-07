@@ -180,11 +180,22 @@ async def team_departments(client_id: Optional[str] = Query(default=None),
                            x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
                            authorization: Optional[str] = Header(default=None)):
     """Áreas de cada integrante desta empresa (para a Nova tarefa e para a tela de Usuários)."""
-    from services.member_departments import DEPARTMENTS, departments_of
+    from services.member_departments import DEPARTMENTS, departments_of, global_department_admin
     cid = await require_client_read(client_id or x_client_id, authorization)
-    include_internal = await is_agency_user(authorization, cid)
-    members = (await team_admin.list_members(cid, include_internal=include_internal)).get("items") or []
-    return {"catalog": list(DEPARTMENTS), "by_user": await departments_of([str(m.get("user_id") or "") for m in members])}
+    uid = await require_user_id(authorization)
+    try:
+        global_actor = await global_department_admin(uid)
+        scoped_manager = False
+        if not global_actor:
+            access = await ta._member_access(cid, uid, fresh=True)
+            if not access or access["status"] != "active" or (access["role"] != "account_manager" and "team.view" not in access["codes"]):
+                raise HTTPException(403, "Seu usuário não tem permissão para consultar as áreas.")
+            scoped_manager = access["role"] == "account_manager"
+        members = (await team_admin.list_members(cid, include_internal=global_actor or scoped_manager)).get("items") or []
+        return {"catalog": list(DEPARTMENTS), "by_user": await departments_of(cid, members),
+                "can_edit_internal": global_actor}
+    except AccessError as exc:
+        raise _fail(exc) from None
 
 
 @router.put("/members/{user_id}/departments")
@@ -192,16 +203,28 @@ async def team_set_departments(user_id: str, body: Departments, client_id: Optio
                                x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
                                authorization: Optional[str] = Header(default=None)):
     """Define as áreas de um integrante desta empresa (só quem administra usuários)."""
-    from services.member_departments import set_departments
+    from services.member_departments import set_departments, global_department_admin
     cid, actor = await _manager(client_id or x_client_id, authorization)
-    include_internal = await is_agency_user(authorization, cid)
-    members = (await team_admin.list_members(cid, include_internal=include_internal)).get("items") or []
-    if not any(str(m.get("user_id")) == user_id for m in members):
-        raise HTTPException(status_code=404, detail="Usuário não encontrado nesta empresa.")
+    uid = actor["user_id"]
     try:
-        return {"user_id": user_id, "departments": await set_departments(user_id, body.departments, actor_id=actor.get("user_id"))}
+        global_actor = await global_department_admin(uid)
+        scoped_manager = False
+        if not global_actor:
+            access = await ta._member_access(cid, uid, fresh=True)
+            if not access or access["status"] != "active" or (access["role"] != "account_manager" and "team.edit" not in access["codes"]):
+                raise HTTPException(403, "Seu usuário não tem permissão para editar as áreas.")
+            scoped_manager = access["role"] == "account_manager"
+        members = (await team_admin.list_members(cid, include_internal=global_actor or scoped_manager)).get("items") or []
+        target = next((m for m in members if str(m.get("user_id")) == user_id), None)
+        if not target:
+            raise HTTPException(404, "Usuário não encontrado nesta empresa.")
+        if target.get("is_global_role") and not global_actor:
+            raise HTTPException(403, "As áreas da equipe Mugô só podem ser alteradas por um administrador global.")
+        return {"user_id": user_id, "departments": await set_departments(cid, user_id, body.departments, actor_id=uid)}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    except AccessError as exc:
+        raise _fail(exc) from None
 
 
 @router.post("/members/{user_id}/status")

@@ -17,21 +17,40 @@ class DepartmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(md.clean_departments(["design", "Design", "Social Media", "Marketing de guerrilha", None]), ["Design", "Social Media"])
         self.assertEqual(md.clean_departments("Design"), [])
 
-    async def test_set_replaces_all_areas_of_the_person(self):
-        delete, insert = AsyncMock(), AsyncMock()
-        with patch.object(md, "sb_delete", delete), patch.object(md, "sb_insert", insert):
-            out = await md.set_departments(U1, ["Design", "Redação"], actor_id=U2)
+    async def test_set_is_atomic_and_tenant_scoped(self):
+        rpc = AsyncMock(return_value={"scope":"tenant","departments":["Design","Redação"]})
+        with patch.object(md, "sb_rpc", rpc):
+            out = await md.set_departments("a", U1, ["Design", "Redação"], actor_id=U2)
         self.assertEqual(out, ["Design", "Redação"])
-        delete.assert_awaited_once_with(md.TABLE, filters={"user_id": f"eq.{U1}"})
-        self.assertEqual([c.args[1]["department"] for c in insert.await_args_list], ["Design", "Redação"])
+        rpc.assert_awaited_once_with("save_scoped_member_departments", {
+            "p_client_id":"a", "p_user_id":U1, "p_departments":["Design","Redação"], "p_actor_id":U2})
         with self.assertRaises(ValueError):
-            await md.set_departments("nao-e-uuid", ["Design"], actor_id=U2)
+            await md.set_departments("a", "nao-e-uuid", ["Design"], actor_id=U2)
 
-    async def test_read_groups_by_person_and_survives_missing_table(self):
-        with patch.object(md, "sb_select", AsyncMock(return_value=[{"user_id": U1, "department": "Social Media"}, {"user_id": U1, "department": "Design"}])):
-            self.assertEqual(await md.departments_of([U1, U2, "lixo"]), {U1: ["Design", "Social Media"], U2: []})
-        with patch.object(md, "sb_select", AsyncMock(side_effect=RuntimeError("relation does not exist"))):
-            self.assertEqual(await md.departments_of([U1]), {U1: []})
+    async def test_read_splits_local_and_shared_agency_without_fallback(self):
+        select = AsyncMock(side_effect=[
+            [{"client_id":"a","user_id":U1,"department":"Design"}],
+            [{"user_id":U2,"department":"Social Media"}],
+        ])
+        members = [{"user_id":U1,"is_global_role":False},{"user_id":U2,"is_global_role":True},{"user_id":"lixo"}]
+        with patch.object(md, "sb_select", select):
+            self.assertEqual(await md.departments_of("a", members), {U1:["Design"],U2:["Social Media"]})
+        self.assertEqual(select.await_args_list[0].args[0],md.SCOPED_TABLE)
+        self.assertEqual(select.await_args_list[0].kwargs["filters"],{"client_id":"eq.a","user_id":f"in.({U1})"})
+        self.assertEqual(select.await_args_list[1].args[0],md.TABLE)
+        self.assertEqual(select.await_args_list[1].kwargs["filters"],{"user_id":f"in.({U2})"})
+        with patch.object(md,"sb_select",AsyncMock(side_effect=RuntimeError("unavailable"))) as failed:
+            with self.assertRaises(md.AccessError):
+                await md.departments_of("a",[members[0]])
+            self.assertEqual(failed.await_count,1)
+        with patch.object(md,"sb_select",AsyncMock(return_value=[{"client_id":"b","user_id":U1,"department":"Design"}])):
+            with self.assertRaises(md.AccessError):
+                await md.departments_of("a",[members[0]])
+
+    async def test_reject_unconfirmed_save(self):
+        with patch.object(md,"sb_rpc",AsyncMock(return_value={"scope":"tenant"})):
+            with self.assertRaises(md.AccessError):
+                await md.set_departments("a",U1,[],actor_id=U2)
 
 
 class ChangeNoteTests(unittest.IsolatedAsyncioTestCase):
