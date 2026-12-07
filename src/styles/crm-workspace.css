@@ -1,0 +1,7 @@
+.crmWorkspaceNav { padding: 12px 24px; border-bottom: 1px solid currentColor; border-color: var(--ds-border, #d8d8d8); }
+.crmWorkspaceTabs,.crmWorkspaceLinks { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.crmWorkspaceTabs button[aria-pressed="true"] { font-weight:700; border-color:currentColor; }
+.crmWorkspaceLinks { padding-top:12px; gap:20px; }
+.crmWorkspaceLinks a { color:inherit; text-decoration:none; padding:6px 0; }
+.crmWorkspaceLinks a[aria-current="page"] { font-weight:700; border-bottom:2px solid currentColor; }
+@media(max-width:600px){.crmWorkspaceNav{padding:10px 12px;}.crmWorkspaceTabs{flex-wrap:nowrap;overflow-x:auto;}.crmWorkspaceTabs button{white-space:nowrap;}}

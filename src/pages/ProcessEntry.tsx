@@ -162,29 +162,26 @@ export default function ProcessEntry({ kind, canView, canUse, onOpen }: Props) {
     </div></Shell>;
   }
 
+  if (kind === "analysis") {
+    const actions: Tool[] = [
+      { label: "Recuperar carrinhos", description: "Acompanhe checkouts e libere a recuperação.", route: "crm_carts", icon: ShoppingCart },
+      { label: "Ativar jornadas", description: "Configure recompra, pós-venda e reativação.", route: "crm_flows", icon: Sparkles },
+      { label: "Consultar clientes", description: "Conheça a base e o histórico de compras.", route: "customers", icon: Users },
+      { label: "Responder conversas", description: "Acesse o atendimento da marca.", route: "whatsapp", icon: MessageCircle },
+    ];
+    return <Shell title="CRM" variant="editorial"><div className="ds-page processEntryPage">
+      <PageHeader company={getActiveClientName() || "empresa"} title="Visão geral do CRM" />
+      <p className="processEntryLead">Acompanhe a operação comercial e escolha sua próxima ação.</p>
+      <section className="planningStart"><div className="planningSectionHeading"><div><h2>Oportunidades de venda</h2></div></div>
+      <div className="planningStartGrid">{actions.filter(a => canView(a.route)).map(a => { const Icon = a.icon; return <a key={a.route} className="planningStartCard" href={getPathForRoute(a.route)} onClick={e => open(e, a.route)}><span className="planningStartIcon"><Icon size={21}/></span><span><strong>{a.label}</strong><small>{a.description}</small></span><ArrowRight size={18}/></a>; })}</div></section>
+      <nav className="processHomeInformation" aria-label="Análises complementares">{tools.filter(t => t.route === "social_report" || t.route === "brand_health").map(t => <a key={t.route} href={getPathForRoute(t.route)} onClick={e => open(e,t.route)}>{t.label}<ArrowRight size={15}/></a>)}</nav>
+    </div></Shell>;
+  }
+
   return <Shell title={process.title} variant="editorial"><div className="ds-page processEntryPage">
     <PageHeader company={getActiveClientName() || "empresa"} title={process.title} />
     <p className="processEntryLead">{process.lead}</p>
-    {kind === "analysis" ? [
-      { title: "Base de clientes", labels: ["Clientes", "Captação", "Segmentações"] },
-      { title: "Operação comercial", labels: ["E-commerce", "Carrinhos abandonados", "Automações"] },
-      { title: "Inteligência comercial", labels: ["Origem das vendas", "Valor do cliente", "Histórico de ações"] },
-      { title: "Análises complementares", labels: ["Relatórios", "Saúde da Marca"] },
-    ].map(group => {
-      const items = group.labels.map(label => tools.find(tool => tool.label === label)).filter((tool): tool is (typeof tools)[number] => Boolean(tool));
-      return items.length ? <section key={group.title} style={{ marginBlock: 20 }}><h2>{group.title}</h2><div className="processToolGrid">      {items.map((tool, index) => {
-        const Icon = tool.icon;
-        return <a key={`${tool.label}:${tool.route}`} className="processToolCard" data-accent={index % 6} href={`${getPathForRoute(tool.route)}${tool.query ? `?${tool.query}` : ""}`} onClick={(event) => {
-          if (tool.query && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); openAppRoute(tool.route, tool.query); return; }
-          open(event, tool.route);
-        }}>
-          <span className="processToolIcon"><Icon size={20} aria-hidden="true" /></span>
-          <span><strong>{tool.label}</strong><small>{tool.description}</small></span>
-          <ArrowRight size={18} aria-hidden="true" className="processToolArrow" />
-        </a>;
-      })}
-</div></section> : null;
-    }) : <>    {tools.length ? <div className="processToolGrid" aria-label={`Ferramentas de ${process.title}`}>
+    {tools.length ? <div className="processToolGrid" aria-label={`Ferramentas de ${process.title}`}>
       {tools.map((tool, index) => {
         const Icon = tool.icon;
         return <a key={`${tool.label}:${tool.route}`} className="processToolCard" data-accent={index % 6} href={`${getPathForRoute(tool.route)}${tool.query ? `?${tool.query}` : ""}`} onClick={(event) => {
@@ -197,7 +194,6 @@ export default function ProcessEntry({ kind, canView, canUse, onOpen }: Props) {
         </a>;
       })}
     </div> : null}
-</>}
     {kind === "content" && canView("creators") ? <nav className="processHomeInformation" aria-label="Ferramentas relacionadas">
       <a href={getPathForRoute("creators")} onClick={(event) => open(event, "creators")}><Users size={17} aria-hidden="true" />Criadores<ArrowRight size={15} aria-hidden="true" /></a>
     </nav> : null}
