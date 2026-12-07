@@ -49,7 +49,7 @@ export function canViewAppRoute(route: string, can: (code: string) => boolean): 
 // Stage B1: exact commercial screen rules (distinct from permission aliases).
 // Unknown or mixed-source screens remain unavailable during the pilot.
 const COMMERCIAL_ROUTES: Record<string, string[]> = {
-  home: [], users: [], tasks: [], my_tasks: [], briefing: [], library: [], brand_ai: [],
+  home: [], users: [], tasks: [], my_tasks: [], agency_tasks: [], briefing: [], library: [], brand_ai: [],
   meta: ["meta"],
   google: ["google"], ecommerce: ["ecommerce"],
   customers: ["crm"], origins: ["crm"], customer_value: ["crm"], crm_carts: ["crm"],

@@ -51,6 +51,7 @@ const ProcessEntry = lazy(() => import("./pages/ProcessEntry"));
 const ApprovalWorkspace = lazy(() => import("./pages/ApprovalWorkspace"));
 const MediaOn = lazy(() => import("./pages/MediaOn"));
 const Tasks = lazy(() => import("./pages/Tasks"));
+const AgencyTasks = lazy(() => import("./pages/AgencyTasks"));
 const MyTasks = lazy(() => import("./pages/MyTasks"));
 const Central = lazy(() => import("./pages/Central"));
 const Clipping = lazy(() => import("./pages/Clipping"));
@@ -935,6 +936,7 @@ function PrivateApp() {
     return code.endsWith(".view") && code !== "team.view";
   };
   const canView = (target: AppRoute): boolean => {
+    if (target === "agency_tasks") return agencyAdmin;
     // Aprovação Interna é só da equipe Mugô.
     if (target === "internal_approval" && !teamHere && !localMode) return false;
     if (!teamHere && !localMode && accessForClient?.commercial?.enforced) {
@@ -1147,6 +1149,12 @@ function PrivateApp() {
           ? <Tasks key={`tasks:${activeClientId}`} canManage={teamHere || canEdit("tasks")} isAgency={teamHere}
               onOpenWhatsApp={canView("whatsapp") ? () => openRoute("whatsapp") : undefined} />
           : <ClientTasksPage key={`tasks:${activeClientId}`} />
+      ) : route === "agency_tasks" && agencyAdmin ? (
+        <AgencyTasks clients={clients} onOpenTask={(clientId, taskId) => {
+          if (!clients.some(c => c.client_id === clientId)) return;
+          if (clientId !== activeClientId) handleClientChange(clientId);
+          openAppRoute("tasks", `task=${encodeURIComponent(taskId)}`);
+        }} />
       ) : route === "my_tasks" ? (
         <MyTasks onOpenIn={openRouteIn} onOpenTask={(clientId, taskId) => {
           // Abre no quadro da empresa da tarefa: troca a empresa (se preciso) e o quadro abre o detalhe pelo ?task=.
