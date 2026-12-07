@@ -82,14 +82,23 @@ async def sync_existing_customers(client_id: str) -> dict:
     for start in range(0, len(values), BATCH):
         await sb_upsert(TABLE, values[start:start + BATCH], on_conflict="client_id,provider,identity_hash")
     return {"provider": provider, "source_records": len(rows), "contacts_synchronized": len(values),
+            "with_phone": sum(1 for r in values if r.get("phone_ciphertext")),
+            "with_email": sum(1 for r in values if r.get("email_ciphertext")),
             "eligible_for_marketing": 0, "note": "Consentimento não inferido por cadastro ou compra."}
 
 
 async def contacts_status(client_id: str) -> dict:
     """Resumo sem PII, limitado ao tenant."""
-    rows, truncated = await _paged(TABLE, select="provider,identity_hash,last_synced_at", filters={
+    rows, truncated = await _paged(TABLE, select="provider,identity_hash,last_synced_at,phone_ciphertext,email_ciphertext", filters={
         "client_id": f"eq.{client_id}"}, order="last_synced_at.desc", max_rows=LIMIT)
     return {"total": len(rows), "truncated": truncated,
+            "with_phone": sum(1 for r in rows if r.get("phone_ciphertext")),
+            "with_email": sum(1 for r in rows if r.get("email_ciphertext")),
+            "coverage_by_provider": {provider: {
+                "total": sum(1 for r in rows if r.get("provider") == provider),
+                "with_phone": sum(1 for r in rows if r.get("provider") == provider and r.get("phone_ciphertext")),
+                "with_email": sum(1 for r in rows if r.get("provider") == provider and r.get("email_ciphertext")),
+            } for provider in sorted({str(r.get("provider") or "") for r in rows})},
             "by_provider": {provider: sum(1 for r in rows if r.get("provider") == provider)
                             for provider in sorted({str(r.get("provider") or "") for r in rows})},
             "last_synced_at": rows[0].get("last_synced_at") if rows else None}

@@ -37,6 +37,8 @@ class RelationshipCustomersTests(unittest.IsolatedAsyncioTestCase):
              patch.object(rc, "encrypt_secret", return_value="cipher"):
             result = await rc.sync_existing_customers("curavino")
         self.assertEqual(result["provider"], "fbits")
+        self.assertEqual(result["with_phone"], 1)
+        self.assertEqual(result["with_email"], 0)
         self.assertEqual(result["contacts_synchronized"], 1)
         self.assertEqual(upsert.await_args.args[1][0]["phone_ciphertext"], "cipher")
 

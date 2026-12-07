@@ -695,7 +695,10 @@ async def import_shopify_checkouts(client_id: str) -> Dict[str, int]:
           nodes {
             id createdAt updatedAt completedAt abandonedCheckoutUrl
             totalPriceSet { shopMoney { amount currencyCode } }
-            customer { firstName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } }
+            lineItems(first: 20) {
+              nodes { title variantTitle quantity originalUnitPriceSet { shopMoney { amount } } }
+            }
+            customer { firstName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } defaultAddress { phone } }
           }
         }
       }
@@ -728,8 +731,12 @@ async def import_shopify_checkouts(client_id: str) -> Dict[str, int]:
                 data = minimize({
                     "id": checkout_id,
                     "email": (customer.get("defaultEmailAddress") or {}).get("emailAddress"),
-                    "phone": (customer.get("defaultPhoneNumber") or {}).get("phoneNumber"),
+                    "phone": (customer.get("defaultPhoneNumber") or {}).get("phoneNumber") or (customer.get("defaultAddress") or {}).get("phone"),
                     "customer": {"first_name": customer.get("firstName")},
+                    "line_items": [{"title": item.get("title"), "variant_title": item.get("variantTitle"),
+                                    "quantity": item.get("quantity"),
+                                    "price": ((item.get("originalUnitPriceSet") or {}).get("shopMoney") or {}).get("amount")}
+                                   for item in (checkout.get("lineItems") or {}).get("nodes", [])],
                     "total_price": money.get("amount"),
                     "currency": money.get("currencyCode"),
                     "abandoned_checkout_url": checkout.get("abandonedCheckoutUrl"),
@@ -738,7 +745,7 @@ async def import_shopify_checkouts(client_id: str) -> Dict[str, int]:
                     await sb_insert(CARTS, {
                         "client_id": client_id, "checkout_id": checkout_id, "status": "pausado",
                         "created_at_shop": created.isoformat(), "updated_at_shop": checkout.get("updatedAt"),
-                        "value": data["total_price"], "currency": data["currency"],
+                        "value": data["total_price"], "currency": data["currency"], "items": data["line_items"],
                         "recovery_url": data["abandoned_checkout_url"], "contact_enc": data["contact_enc"],
                         "email_hash": data["email_hash"], "phone_key": data["phone_key"],
                     }, returning="minimal")
@@ -746,6 +753,37 @@ async def import_shopify_checkouts(client_id: str) -> Dict[str, int]:
                     if exc.response.status_code != 409 or exc.response.json().get("code") != "23505":
                         raise
                     result["existing"] += 1
+                    if _now() - created > timedelta(days=EXPIRE_DAYS):
+                        continue
+                    filters = {"client_id": f"eq.{client_id}", "checkout_id": f"eq.{checkout_id}",
+                               "status": "eq.pausado", "steps_done": "eq.0"}
+                    if data.get("contact_enc"):
+                        rows = await sb_select(CARTS, select="contact_enc,email_hash,phone_key",
+                                               filters=filters, limit=1)
+                        if rows:
+                            current = rows[0]
+                            existing_contact = _contact(current)
+                            incoming_contact = _contact(data)
+                            # Never replace an encrypted contact that could not be decoded.
+                            if not current.get("contact_enc") or existing_contact:
+                                merged = {**incoming_contact, **{k: v for k, v in existing_contact.items() if v}}
+                                if merged != existing_contact:
+                                    from .crypto import encrypt_secret
+                                    patch = {"contact_enc": encrypt_secret(json.dumps(merged))}
+                                    if not existing_contact.get("email") and incoming_contact.get("email"):
+                                        patch["email_hash"] = data["email_hash"]
+                                    if not existing_contact.get("phone") and incoming_contact.get("phone"):
+                                        patch["phone_key"] = data["phone_key"]
+                                    previous = current.get("contact_enc")
+                                    await sb_update(CARTS, filters={**filters, "contact_enc": f"eq.{previous}" if previous else "is.null"},
+                                                    patch=patch, returning="minimal")
+                    if data["line_items"]:
+                        await sb_update(CARTS, filters={**filters, "items": "eq.[]"},
+                                        patch={"items": data["line_items"]}, returning="minimal")
+                    if valid_recovery_url(data.get("abandoned_checkout_url")):
+                        await sb_update(CARTS, filters={**filters, "recovery_url": "is.null"},
+                                        patch={"recovery_url": data["abandoned_checkout_url"]},
+                                        returning="minimal")
                 else:
                     result["imported"] += 1
             info = page["pageInfo"]
