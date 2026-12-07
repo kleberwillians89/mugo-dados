@@ -14,7 +14,7 @@ export type TeamMember = {
   status: "active" | "inactive"; permission_overrides: number; codes: string[];
   last_sign_in_at: string | null; created_at: string | null;
 };
-export type MyAccess = { client_id: string; team: boolean; access_total: boolean; preset?: TeamPreset | null; codes: string[] };
+export type MyAccess = { client_id: string; team: boolean; access_total: boolean; preset?: TeamPreset | null; codes: string[]; commercial?: { enforced: true; module_keys: string[] } };
 export type PermissionInput = { preset: TeamPreset; view_all: boolean; access_total: boolean; codes: string[] };
 
 const json = (method: string, body?: unknown) => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });

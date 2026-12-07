@@ -21,6 +21,7 @@ const backend = vi.hoisted(() => ({
   pendingInvitations: [] as Array<Record<string, unknown>>,
   acceptedRole: "client_admin",
   platformAdmin: false,
+  myAccess: null as import("./app/team").MyAccess | null,
 }));
 
 function supabaseResult(table: string) {
@@ -102,6 +103,7 @@ vi.mock("./app/activeClient", () => ({
   },
 }));
 
+vi.mock("./app/team", async (original) => ({ ...await original<typeof import("./app/team")>(), getMyAccess: async () => backend.myAccess }));
 vi.mock("./app/connectionState", () => ({ setActiveConnectionId: vi.fn() }));
 vi.mock("./app/DashboardDataContext", () => ({
   DashboardDataProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -205,6 +207,7 @@ beforeEach(() => {
   ];
   backend.acceptedRole = "client_admin";
   backend.platformAdmin = false;
+  backend.myAccess = null;
 });
 
 afterEach(async () => {
@@ -728,4 +731,19 @@ it("empresa Amalie inativa não é reintroduzida pela membership nem pelo tenant
  await renderApp();
  expect(container.querySelector(".appSidebar .clientSwitcher")?.getAttribute("aria-label")).toBe("Empresa ativa: Roove");
  expect(container.querySelector(".appSidebar")?.textContent).not.toContain("Amalie");
+});
+
+it("contrato do piloto restringe navegação e acesso por URL mesmo com acesso total", async () => {
+  backend.pendingInvitations = [];
+  backend.myAccess = { client_id:"amalie", team:false, access_total:true, codes:["team.view","team.edit","tasks.view","calendar.view","meta.view","ecommerce.view","social_report.view"], commercial:{enforced:true,module_keys:["meta"]} };
+  window.history.replaceState({}, "", "/ecommerce");
+  await renderApp();
+  await flush();
+  expect(container.querySelector('[data-testid="ecommerce-stub"]')).toBeNull();
+  expect(findNavItem("Relatório")).toBeUndefined();
+  // Dashboard is the cross-source Central, not the isolated Meta page.
+  expect(findNavItem("Dashboard")).toBeUndefined();
+  expect(findNavItem("Início")).toBeTruthy();
+  expect(findNavItem("Calendário")).toBeUndefined();
+  expect(findNavItem("Usuários")).toBeTruthy();
 });

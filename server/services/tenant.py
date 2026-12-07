@@ -80,6 +80,8 @@ async def resolve_client_id(client_id: Optional[str], authorization: Optional[st
         return explicit_client_id
     try:
         resolved = await sb_get_client_id_for_user(user_id, requested_client_id=client_id)
+        from .commercial_access import enforce
+        await enforce(resolved, user_id)
         source = "explicit" if (client_id or "").strip() else "default_single_membership"
         print(
             f"[tenant] user_id={user_id} requested_client_id={requested} "
@@ -133,7 +135,10 @@ async def require_user_client_access(user_id: str, client_id: str, *, fresh: boo
         if not rows:
             raise PermissionError("Empresa selecionada não existe.")
         return cid
-    return await sb_get_client_id_for_user(uid, requested_client_id=cid)
+    resolved = await sb_get_client_id_for_user(uid, requested_client_id=cid)
+    from .commercial_access import enforce
+    await enforce(resolved, uid)
+    return resolved
 
 
 @measured("authorization")
