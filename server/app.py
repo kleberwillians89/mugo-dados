@@ -1216,8 +1216,23 @@ async def api_campaigns_muse_analysis(
                 return {"analysis": "## Diagnóstico\n\n" + "As métricas da Meta foram consultadas, mas os provedores de IA não responderam. Nenhuma recomendação automática foi gerada. Consulte as evidências e tente atualizar mais tarde.", "date_range": result.get("date_range"), "campaigns": campaigns, "read_only": True, "providers": [], "partial": True, "recommendations": []}
             return {"analysis": analysis, "date_range": result.get("date_range"), "campaigns": campaigns,
                     "read_only": True, "providers": ["Muse"], "partial": True}
-    return {"analysis": analysis, "date_range": result.get("date_range"), "campaigns": campaigns,
+    report = {"analysis": analysis, "date_range": result.get("date_range"), "campaigns": campaigns,
             "read_only": True, "providers": (["Muse", "Mugô IA"] if muse_available else ["Mugô IA"]) if unified else ["Muse"], "partial": not muse_available, "recommendations": recommendations if unified else []}
+
+    if unified:
+        from services.media_history import save_report
+        return await save_report(cid, days, report)
+    return report
+
+
+@app.get("/api/campaigns/muse-history")
+async def api_campaigns_muse_history(client_id: str, authorization: str | None = Header(default=None)):
+    from services.media_history import list_reports
+    cid = await require_client_role(client_id, authorization, allowed_roles=("agency_admin", "client_admin"))
+    try:
+        return {"available": True, "reports": await list_reports(cid)}
+    except Exception:
+        return {"available": False, "reports": []}
 
 
 @app.get("/api/ads")
