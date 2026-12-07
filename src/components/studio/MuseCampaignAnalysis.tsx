@@ -3,7 +3,7 @@ import { Sparkles, Clock, FileText, RefreshCw } from "lucide-react";
 import "./MuseCampaignAnalysis.css";
 import { getPlan, type PlanVsActual } from "../../app/media";
 import { getActiveClientId } from "../../app/activeClient";
-import { analyzeMetaMuse } from "../../app/api";
+import { analyzeMetaMuse, getMetaMuseHistory } from "../../app/api";
 import { approveMetaReduction } from "../../app/metaAds";
 
 function inlineText(value: string) {
@@ -20,7 +20,7 @@ function AnalysisText({ value }: { value: string }) {
 }
 
 type Report = Awaited<ReturnType<typeof analyzeMetaMuse>>;
-const reports = new Map<string, { result: Report; at: string; days: number }[]>();
+type HistoryEntry = { result: Report; at: string; days: number };
 
 export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId: string; onManage?: (campaignId?: string) => void }) {
   const [plan, setPlan] = useState<PlanVsActual | null>(null);
@@ -34,23 +34,37 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
       .catch(() => { if (active) setPlanError(true); });
     return () => { active = false; };
   }, [clientId]);
-  const [days, setDays] = useState(() => reports.get(clientId)?.[0]?.days ?? 30);
+  const [days, setDays] = useState(30);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [history, setHistory] = useState(() => reports.get(clientId) ?? []);
-  const [result, setResult] = useState<Report | null>(() => reports.get(clientId)?.[0]?.result ?? null);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [result, setResult] = useState<Report | null>(null);
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  const [historyAvailable, setHistoryAvailable] = useState(false);
+  const historyRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    historyRequest.current = controller;
+    setHistory([]); setResult(null); setHistoryAvailable(false);
+    getMetaMuseHistory(clientId, controller.signal).then(data => {
+      if (controller.signal.aborted || getActiveClientId() !== clientId) return;
+      setHistoryAvailable(data.available);
+      setHistory(data.reports);
+      setResult(data.reports[0]?.result ?? null);
+      if (data.reports[0]) setDays(data.reports[0].days);
+    }).catch(() => {});
+    return () => { controller.abort(); request.current?.abort(); };
+  }, [clientId]);
   async function run() {
     if (request.current) return;
+    historyRequest.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setBusy(true); setError("");
     try {
       const response = await analyzeMetaMuse(clientId, days, controller.signal);
       if (!controller.signal.aborted && getActiveClientId() === clientId) {
-        const next = [{ result: response, at: new Date().toISOString(), days }, ...(reports.get(clientId) ?? [])].slice(0, 5);
-        reports.set(clientId, next); setHistory(next); setResult(response);
+        setHistory(old => [{ result: response, at: new Date().toISOString(), days }, ...old].slice(0, 5)); setResult(response);
       }
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Não foi possível analisar.");
@@ -104,7 +118,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
       <div className="muse-summary"><h3>Diagnóstico da gestão</h3><AnalysisText value={result.analysis.split(/\n##\s+(?:Evidências|Próximas ações|Limitações)/i)[0]}/></div>
       {result.recommendations?.length ? <div className="muse-recommendations"><h3>Prioridades das campanhas ativas</h3>{result.recommendations.map((item,i) => <div className="muse-recommendation" key={`${item.campaign_id}-${i}`}><small>Prioridade {i+1} · Meta Ads</small><strong>{item.campaign_name || item.campaign_id}</strong><p>{item.action}</p>{item.operation === "reduce_budget" && typeof item.current_daily_budget === "number" && typeof item.proposed_daily_budget === "number" ? <div className="muse-plan-context"><strong>Proposta de redução diária</strong><p>{item.current_daily_budget.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} → {item.proposed_daily_budget.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</p>{onManage && !approval[item.campaign_id] ? <button type="button" className="ds-button" onClick={() => void approve(item.campaign_id, item.current_daily_budget!, item.proposed_daily_budget!)}>Aprovar redução na Meta</button> : null}{approval[item.campaign_id] ? <p role="status">{approval[item.campaign_id]}</p> : null}</div> : item.operation === "pause" ? <p><strong>Proposta: revisar pausa da campanha</strong></p> : null}<p><strong>Justificativa:</strong> {item.reason}</p><p><strong>Risco:</strong> {item.risk}</p><small>Alterações exigem confirmação do gestor.</small>{onManage ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Revisar verba e criativos desta campanha</button> : null}</div>)}</div> : null}
       <details className="muse-diagnostic"><summary>Relatório completo e evidências</summary><AnalysisText value={result.analysis}/></details>
-      <details className="muse-diagnostic"><summary>Histórico desta sessão ({history.length})</summary>{history.map((entry, i) => <details key={entry.at + i}><summary>{new Date(entry.at).toLocaleString("pt-BR")} · {entry.days} dias</summary><AnalysisText value={entry.result.analysis}/></details>)}</details>
+      <details className="muse-diagnostic"><summary>{historyAvailable ? "Histórico de análises" : "Histórico disponível nesta sessão"} ({history.length})</summary>{history.map((entry, i) => <details key={entry.at + i}><summary>{new Date(entry.at).toLocaleString("pt-BR")} · {entry.days} dias</summary><AnalysisText value={entry.result.analysis}/></details>)}</details>
       {!result.recommendations?.length ? <p className="ds-caption">Nenhuma recomendação operacional validada para campanhas ativas neste relatório.</p> : null}
       {onManage ? <button type="button" className="ds-button is-primary" onClick={() => onManage()}>Revisar campanhas no Meta Ads</button> : null}
       <p className="ds-caption muse-note">Análise gerada por IA. Revise as recomendações antes de alterar campanhas.</p>
