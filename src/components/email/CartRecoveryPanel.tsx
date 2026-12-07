@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Mail, MessageCircle, Plus, Trash2 } from "lucide-react";
 import { formatDateTimeSaoPaulo } from "../../app/dataFormat";
 import {
-  CART_STATUS_LABEL, CART_VARIABLE_HINT, delayLabel, getCartRecovery, getWaTemplates, importShopifyCarts, previewCartEmail, registerCartWebhooks, saveCartSettings,
+  activateImportedCarts, CART_STATUS_LABEL, CART_VARIABLE_HINT, delayLabel, getCartRecovery, getWaTemplates, importShopifyCarts, previewCartEmail, registerCartWebhooks, saveCartSettings,
   type CartOverview, type CartStatus, type CartSettings, type CartStep, type HtmlReport, type WaNumber, type WaTemplate,
 } from "../../app/emailMarketing";
 import BlockEditor from "./BlockEditor";
@@ -16,7 +16,7 @@ const WA_VARS: { id: CartSettings["whatsapp_variables"][number]; label: string }
 ];
 const TOUCH_LABEL: Record<string, string> = { enviado: "enviado", simulado: "simulado", pulado: "pulado", falhou: "falhou" };
 
-export default function CartRecoveryPanel({ canEdit, }: { canEdit: boolean; onOpenLists?: () => void }) {
+export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean; onOpenLists?: () => void }) {
   const [emailOpen, setEmailOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
   const [cartStatus, setCartStatus] = useState<CartStatus | "todos">("todos");
@@ -53,7 +53,7 @@ export default function CartRecoveryPanel({ canEdit, }: { canEdit: boolean; onOp
   const hasWa = settings.steps.some((st) => st.channel === "whatsapp");
   const hasEmail = settings.steps.some((st) => st.channel === "email");
   const approved = (wa?.templates || []).filter((t) => t.status === "APPROVED");
-  const canAutoSendWa = wa?.send_supported !== false;
+  const canAutoSendWa = wa?.send_supported === true;
   const chosen = approved.find((t) => t.name === settings.whatsapp_template);
   const usingHtml = htmlMode ?? !!settings.email_custom_html;
 
@@ -77,6 +77,10 @@ export default function CartRecoveryPanel({ canEdit, }: { canEdit: boolean; onOp
             if (!data.settings.enabled) { setConfigOpen(true); return; }
             void run("pause", async () => { await saveCartSettings({ ...data.settings, enabled: false }); await load(); setMessage("Recuperação automática pausada."); });
           }}>{data.settings.enabled ? "Pausar recuperação" : "Configurar e ativar"}</button> : null}
+          {canEdit && data.settings.enabled ? <button type="button" className="ds-button is-primary" disabled={!!busy || (hasWa && (!canAutoSendWa || data.simulated.whatsapp)) || (hasEmail && data.simulated.email)} onClick={() => {
+            if (!window.confirm("Colocar os carrinhos elegíveis na fila de recuperação?")) return;
+            void run("activate", async () => { const out = await activateImportedCarts(); await load(); setMessage(out.queued + " liberados · " + out.blocked + " bloqueados."); });
+          }}>Ativar todos</button> : null}
           <button type="button" className="ds-button" aria-expanded={configOpen} onClick={() => setConfigOpen(!configOpen)}>{configOpen ? "Recolher configurações" : "Configurações"}</button>
         </div>
       </section>
@@ -104,7 +108,7 @@ export default function CartRecoveryPanel({ canEdit, }: { canEdit: boolean; onOp
           visibleCarts.length === 0 ? <p className="emEmpty">Nenhum carrinho recente nesta situação.</p> :
           <div className="emTableWrap">
             <table className="emTable">
-              <thead><tr><th>Quando</th><th>Itens</th><th>Valor</th><th>Último contato</th><th>Situação</th></tr></thead>
+              <thead><tr><th>Quando</th><th>Itens</th><th>Valor</th><th>Último contato</th><th>Situação</th><th>Ação</th></tr></thead>
               <tbody>
                 {visibleCarts.map((c) => (
                   <tr key={c.checkout_id}>
@@ -113,6 +117,10 @@ export default function CartRecoveryPanel({ canEdit, }: { canEdit: boolean; onOp
                     <td>{money(c.value)}</td>
                     <td>{c.last_touch ? `${c.last_touch.channel === "email" ? "E-mail" : "WhatsApp"} · ${TOUCH_LABEL[c.last_touch.status]}${c.last_touch.reason ? ` (${c.last_touch.reason})` : ""}` : "—"}</td>
                     <td><span className={`emPill is-${c.status}`}>{CART_STATUS_LABEL[c.status]}</span>{c.recovered_value ? <small> {money(c.recovered_value)}</small> : null}</td>
+                    <td>{canEdit && c.status === "pausado" ? <button type="button" className="ds-button is-primary" disabled={!!busy || !data.settings.enabled || (hasWa && (!canAutoSendWa || data.simulated.whatsapp)) || (hasEmail && data.simulated.email)} onClick={() => {
+                      if (!window.confirm("Liberar este carrinho para a sequência de recuperação?")) return;
+                      void run("activate-one", async () => { const out = await activateImportedCarts(String(c.checkout_id)); await load(); setMessage(out.queued ? "Carrinho liberado para recuperação." : "Carrinho não elegível."); });
+                    }}>Recuperar</button> : null}</td>
                   </tr>
                 ))}
               </tbody>
