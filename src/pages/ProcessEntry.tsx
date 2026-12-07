@@ -63,17 +63,17 @@ const PROCESSES: Record<ProcessKind, { title: string; lead: string; tools: Tool[
     title: "CRM",
     lead: "Centralize clientes, recuperação de vendas, segmentações e jornadas comerciais.",
     tools: [
-      { label: "Carrinhos abandonados", description: "Consulte e recupere checkouts por WhatsApp e e-mail.", route: "email_marketing", query: "tab=carrinho", icon: ShoppingCart },
-      { label: "Fluxos automáticos", description: "Configure jornadas de relacionamento multicanal.", route: "email_marketing", query: "tab=fluxos", icon: Sparkles },
-      { label: "Segmentações e listas", description: "Organize públicos de relacionamento.", route: "email_marketing", query: "tab=listas", icon: Users },
-      { label: "Captação de leads", description: "Acesse contatos e landing pages.", route: "capture", icon: UserPlus },
-      { label: "LTV, CAC e recompra", description: "Analise recorrência e valor dos clientes.", route: "customer_value", icon: BarChart3 },
-      { label: "Vendas", description: "Entenda a origem das vendas registradas.", route: "origins", icon: ShoppingCart },
+      { label: "Carrinhos abandonados", description: "Consulte e recupere checkouts por WhatsApp e e-mail.", route: "crm_carts", icon: ShoppingCart },
+      { label: "Automações", description: "Configure jornadas de relacionamento multicanal.", route: "crm_flows", icon: Sparkles },
+      { label: "Segmentações", description: "Organize públicos de relacionamento.", route: "crm_segments", icon: Users },
+      { label: "Captação", description: "Acesse contatos e landing pages.", route: "capture", icon: UserPlus },
+      { label: "Valor do cliente", description: "Analise recorrência e valor dos clientes.", route: "customer_value", icon: BarChart3 },
+      { label: "Origem das vendas", description: "Entenda a origem das vendas registradas.", route: "origins", icon: ShoppingCart },
       { label: "E-commerce", description: "Acompanhe loja, pedidos e produtos.", route: "ecommerce", icon: ShoppingCart },
       { label: "Clientes", description: "Consulte clientes, recorrência e relacionamento.", route: "customers", icon: Users },
       { label: "Relatórios", description: "Abra os relatórios consolidados disponíveis.", route: "social_report", icon: FileText },
       { label: "Saúde da Marca", description: "Acompanhe os indicadores de presença e consistência.", route: "brand_health", icon: HeartPulse },
-      { label: "O que a IA fez", description: "Propostas e ações da IA na base de clientes.", route: "ai_actions", icon: Sparkles },
+      { label: "Histórico de ações", description: "Propostas e ações da IA na base de clientes.", route: "ai_actions", icon: Sparkles },
     ],
   },
   social: {
@@ -165,7 +165,26 @@ export default function ProcessEntry({ kind, canView, canUse, onOpen }: Props) {
   return <Shell title={process.title} variant="editorial"><div className="ds-page processEntryPage">
     <PageHeader company={getActiveClientName() || "empresa"} title={process.title} />
     <p className="processEntryLead">{process.lead}</p>
-    {tools.length ? <div className="processToolGrid" aria-label={`Ferramentas de ${process.title}`}>
+    {kind === "analysis" ? [
+      { title: "Base de clientes", labels: ["Clientes", "Captação", "Segmentações"] },
+      { title: "Operação comercial", labels: ["E-commerce", "Carrinhos abandonados", "Automações"] },
+      { title: "Inteligência comercial", labels: ["Origem das vendas", "Valor do cliente", "Histórico de ações"] },
+      { title: "Análises complementares", labels: ["Relatórios", "Saúde da Marca"] },
+    ].map(group => {
+      const items = group.labels.map(label => tools.find(tool => tool.label === label)).filter((tool): tool is (typeof tools)[number] => Boolean(tool));
+      return items.length ? <section key={group.title} style={{ marginBlock: 20 }}><h2>{group.title}</h2><div className="processToolGrid">      {items.map((tool, index) => {
+        const Icon = tool.icon;
+        return <a key={`${tool.label}:${tool.route}`} className="processToolCard" data-accent={index % 6} href={`${getPathForRoute(tool.route)}${tool.query ? `?${tool.query}` : ""}`} onClick={(event) => {
+          if (tool.query && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); openAppRoute(tool.route, tool.query); return; }
+          open(event, tool.route);
+        }}>
+          <span className="processToolIcon"><Icon size={20} aria-hidden="true" /></span>
+          <span><strong>{tool.label}</strong><small>{tool.description}</small></span>
+          <ArrowRight size={18} aria-hidden="true" className="processToolArrow" />
+        </a>;
+      })}
+</div></section> : null;
+    }) : <>    {tools.length ? <div className="processToolGrid" aria-label={`Ferramentas de ${process.title}`}>
       {tools.map((tool, index) => {
         const Icon = tool.icon;
         return <a key={`${tool.label}:${tool.route}`} className="processToolCard" data-accent={index % 6} href={`${getPathForRoute(tool.route)}${tool.query ? `?${tool.query}` : ""}`} onClick={(event) => {
@@ -178,6 +197,7 @@ export default function ProcessEntry({ kind, canView, canUse, onOpen }: Props) {
         </a>;
       })}
     </div> : null}
+</>}
     {kind === "content" && canView("creators") ? <nav className="processHomeInformation" aria-label="Ferramentas relacionadas">
       <a href={getPathForRoute("creators")} onClick={(event) => open(event, "creators")}><Users size={17} aria-hidden="true" />Criadores<ArrowRight size={15} aria-hidden="true" /></a>
     </nav> : null}

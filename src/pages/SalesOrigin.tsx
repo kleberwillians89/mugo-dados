@@ -75,11 +75,11 @@ export default function SalesOrigin({ canView }: { canView?: (route: AppRoute) =
   const maxCampaignOrders = Math.max(1, ...campaignBars.map((row) => row.orders));
 
   return (
-    <Shell title="CRM" variant="editorial">
+    <Shell title="Origem das vendas" variant="editorial">
       <div className="ds-page salesOriginPage" data-testid="sales-origin-page">
         <PageHeader
           company={getActiveClientName()}
-          title="CRM"
+          title="Origem das vendas"
           dateline={
             <span>
               {data?.provider ? `Pedidos da loja (${PROVIDER_LABELS[data.provider] || data.provider}) · ` : ""}
@@ -89,7 +89,7 @@ export default function SalesOrigin({ canView }: { canView?: (route: AppRoute) =
           controls={<PeriodSelector />}
         />
         <ClientsSalesTabs current="origins" canView={canView} />
-        <IntelDigest consumer="crm" title="Oportunidades do mercado" canDraft={["agency_admin", "platform_admin", "client_admin", "owner", "admin", "account_manager"].includes(String(getActiveClient()?.role || "").toLowerCase())} />
+        <IntelDigest consumer="crm" title="Oportunidades comerciais" canDraft={["agency_admin", "platform_admin", "client_admin", "owner", "admin", "account_manager"].includes(String(getActiveClient()?.role || "").toLowerCase())} />
         {totals ? <p className="plainHeadline" role="status">{salesOriginHeadline(totals)}</p> : null}
 
         {current.error ? (

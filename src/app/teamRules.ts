@@ -13,7 +13,7 @@ export function normalizeLoginIdentifier(raw: string): string {
 /** Tela (rota do app) → código de permissão para ver. Telas fora da lista não dependem de permissão. */
 export const ROUTE_MODULE: Record<string, string> = {
   central: "central", goals: "central", ecommerce: "ecommerce", customers: "customers", meta: "meta",
-  google: "google", channels: "meta", tiktok: "meta", pinterest: "meta", linkedin: "meta", origins: "origins", whatsapp: "origins", email_marketing: "customers", capture: "customers", customer_value: "customers", ai_actions: "customers", plan: "central", calendar: "calendar", approval: "calendar", brand_ai: "brand_ai", mugo_ia: "brand_ai",
+  google: "google", channels: "meta", tiktok: "meta", pinterest: "meta", linkedin: "meta", origins: "origins", whatsapp: "origins", email_marketing: "customers", crm_carts: "customers", crm_flows: "customers", crm_segments: "customers", capture: "customers", customer_value: "customers", ai_actions: "customers", plan: "central", calendar: "calendar", approval: "calendar", brand_ai: "brand_ai", mugo_ia: "brand_ai",
   media: "media", social_report: "social_report", tasks: "tasks", briefing: "tasks", library: "calendar", planning: "tasks", production: "tasks", clipping: "clipping", radar: "clipping", brand_health: "clipping", benchmark: "clipping", creators: "creators",
   engagement: "engagement", users: "team", campaigns: "social_media", redacao: "social_media",
   final_approval: "final_approval",
@@ -27,7 +27,7 @@ const PROCESS_ROUTES: Record<string, string[]> = {
   process_content: ["campaigns", "redacao", "production", "briefing", "creators"],
   process_campaign: ["media"],
   process_relationship: ["email_marketing", "capture", "engagement", "whatsapp"],
-  process_analysis: ["origins", "ecommerce", "customers", "social_report", "brand_health", "ai_actions", "email_marketing", "capture", "customer_value"],
+  process_analysis: ["origins", "ecommerce", "customers", "social_report", "brand_health", "ai_actions", "email_marketing", "capture", "customer_value", "crm_carts", "crm_flows", "crm_segments"],
   process_social: ["meta", "tiktok", "pinterest", "linkedin", "google"],
 };
 

@@ -47,6 +47,9 @@ export type AppRoute =
   | "ai_usage"
   | "intel_admin"
   | "integration_health"
+  | "crm_carts"
+  | "crm_flows"
+  | "crm_segments"
   | "email_marketing"
   | "capture"
   | "customer_value"
@@ -137,6 +140,9 @@ export function getAppRouteFromPath(pathname: string): AppRoute {
   if (normalized.startsWith("/origem-das-vendas")) return "origins";
   if (normalized === "/crm" || normalized.startsWith("/crm/origem")) return "origins";
   if (normalized.startsWith("/crm/clientes")) return "customers";
+  if (normalized === "/crm/carrinhos-abandonados") return "crm_carts";
+  if (normalized === "/crm/automacoes") return "crm_flows";
+  if (normalized === "/crm/segmentacoes") return "crm_segments";
   if (normalized.startsWith("/crm/ltv")) return "customer_value";
   if (normalized === "/whatsapp" || normalized.startsWith("/whatsapp/")) return "whatsapp";
   if (normalized.startsWith("/inteligencia")) return "intelligence";
@@ -163,6 +169,9 @@ export function getPathForRoute(route: AppRoute): string {
   if (route === "intel_admin") return "/inteligencia-externa";
   if (route === "integration_health") return "/saude-integracoes";
   if (route === "capture") return "/captacao";
+  if (route === "crm_carts") return "/crm/carrinhos-abandonados";
+  if (route === "crm_flows") return "/crm/automacoes";
+  if (route === "crm_segments") return "/crm/segmentacoes";
   if (route === "email_marketing") return "/email-marketing";
   if (route === "ai_actions") return "/acoes-ia";
   if (route === "plan") return "/plano";
