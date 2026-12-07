@@ -2580,7 +2580,9 @@ async def generate_analysis(
     if strategic:
         from .strategic_report import _period, collect_evidence
         first,last=_period({"period_start":period["start"],"period_end":period["end"]})
-        evidence=await collect_evidence(client_id,first,last)
+        from .strategic_memory import prior_context
+        evidence,memory=await asyncio.gather(collect_evidence(client_id,first,last),prior_context(client_id,first,last,snapshot))
+        evidence={**evidence,"memory":memory}
         snapshot={**snapshot,"strategic_input":{"version":strategic_synthesis.VERSION,
             "evidence":evidence,"references":strategic_synthesis.projection(evidence,snapshot)}}
     fingerprint = context_fingerprint(snapshot)
@@ -2704,8 +2706,10 @@ async def _generate_with_provider(
         schema=ANALYSIS_SCHEMA
         instructions=ANALYSIS_INSTRUCTIONS
         if strategic_input is not None:
+            from .strategic_memory import model_context
             schema=strategic_synthesis.schema_for(ANALYSIS_SCHEMA)
             instructions+=strategic_synthesis.INSTRUCTIONS
+            payload={**payload,"strategic_decisions":model_context(strategic_input["evidence"].get("memory") or {})}
         analysis = await _call_analysis_with_numeric_repair(
             client_id=client_id,
             payload={**payload,**({"strategic_evidence":strategic_input["references"]} if strategic_input is not None else {})},

@@ -1724,6 +1724,7 @@ ERRORS.update({
     "STRATEGIC_PERIOD_INVALID": (422,"Selecione uma semana ou um mês completo."),
     "STRATEGIC_PERIOD_OPEN": (422,"Selecione um período encerrado."),
     "STRATEGIC_NOTE_INVALID": (422,"Comentário inválido."),
+    "STRATEGIC_DECISION_INVALID": (422,"Recomendação ou decisão inválida."),
     "STRATEGIC_SAVE_FAILED": (502,"Não foi possível preservar as evidências."),
 })
 
@@ -1803,6 +1804,34 @@ async def strategic_report_note(client_id: str, analysis_id: UUID, body: Strateg
     uid=await require_user_id(authorization)
     try:
         return await sr.save_note(cid,str(analysis_id),uid,_chat_author(authorization,uid),body.topic,body.body)
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+class StrategicDecisionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action_key: str = Field(min_length=64,max_length=64,pattern=r"^[a-f0-9]{64}$")
+    decision: Literal["adopted","completed","declined","reconsider"]
+
+
+@router.get("/social-report/strategic/{analysis_id}/memory")
+async def strategic_memory_read(client_id: str, analysis_id: UUID, authorization: str | None = Header(default=None)):
+    from services import strategic_memory as memory
+    cid=await require_client_read(client_id,authorization)
+    try:
+        return await memory.state(cid,str(analysis_id))
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/social-report/strategic/{analysis_id}/memory")
+async def strategic_memory_register(client_id: str, analysis_id: UUID, body: StrategicDecisionInput, authorization: str | None = Header(default=None)):
+    from services import strategic_memory as memory
+    cid=await require_client_role(client_id,authorization,allowed_roles=WRITERS)
+    await require_client_read(cid,authorization)
+    uid=await require_user_id(authorization)
+    try:
+        return await memory.register(cid,str(analysis_id),uid,_chat_author(authorization,uid),body.action_key,body.decision)
     except StudioError as exc:
         raise _http(exc) from None
 
