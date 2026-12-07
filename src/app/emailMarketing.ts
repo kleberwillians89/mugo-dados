@@ -219,3 +219,5 @@ export async function importEmailConsents(file: File) {
 export const importShopifyCarts = () => http<{ imported: number; existing: number; skipped: number }>(
   "/api/cart-recovery/shopify/import", { method: "POST", timeoutMs: 120_000 },
 );
+
+export const recoverCartNow = (checkout_id: string) => http<{status:string;reason:string}>("/api/cart-recovery/recover-now", {method:"POST", ...json({checkout_id})});
