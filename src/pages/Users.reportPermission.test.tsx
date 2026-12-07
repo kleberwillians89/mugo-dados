@@ -3,7 +3,7 @@ import {act} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import type {TeamCatalog,TeamMember} from "../app/team";
-const api=vi.hoisted(()=>({getTeamCatalog:vi.fn(),listTeamMembers:vi.fn(),getTeamDepartments:vi.fn(),updateTeamMember:vi.fn(),changeIndependentMemberLifecycle:vi.fn()}));
+const api=vi.hoisted(()=>({getTeamCatalog:vi.fn(),listTeamMembers:vi.fn(),getTeamDepartments:vi.fn(),updateTeamMember:vi.fn(),changeIndependentMemberLifecycle:vi.fn(),createIndependentMember:vi.fn()}));
 vi.mock("../app/team",async original=>({...await original<typeof import("../app/team")>(),...api}));
 vi.mock("../app/activeClient",()=>({getActiveClientId:()=>"a",getActiveClientName:()=>"Empresa"}));
 vi.mock("../components/Shell",()=>({default:({children}:{children:React.ReactNode})=><div>{children}</div>}));
@@ -48,7 +48,7 @@ it("administrador independente gerencia somente vínculos comuns da empresa",asy
  await act(async()=>root.render(<Users canManage independentPilot myAccessTotal myUserId="admin"/>));
  expect(host.querySelectorAll(".usersActions")).toHaveLength(1);
  expect(button("Nova senha")).toBeUndefined();
- expect(button("+ Novo usuário")).toBeUndefined();
+ expect(button("+ Novo usuário")).toBeDefined();
  await act(async()=>button("Desativar").click());
  expect(api.changeIndependentMemberLifecycle).toHaveBeenCalledWith("a","ordinary","deactivate","active");
  await act(async()=>button("Remover").click());
@@ -60,4 +60,14 @@ it("gestor delegado independente não administra ciclo de vida",async()=>{
  expect(button("Permissões")).toBeDefined();
  expect(button("Desativar")).toBeUndefined();
  expect(button("Remover")).toBeUndefined();
+});
+
+it("criação independente usa login interno, sem perfil amplo ou concessão automática",async()=>{
+ await act(async()=>root.render(<Users canManage independentPilot myAccessTotal myUserId="admin"/>));
+ await act(async()=>button("+ Novo usuário").click());
+ expect(host.textContent).toContain("login exclusivo");
+ expect(host.textContent).not.toContain("Acesso total (inclusive");
+ expect(host.textContent).not.toContain("Ver tudo (todas");
+ expect(host.querySelector("select")).toBeNull();
+ expect(api.createIndependentMember).not.toHaveBeenCalled();
 });
