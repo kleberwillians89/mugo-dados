@@ -154,6 +154,9 @@
 .postPreviewTikTok{background:#f5f6f8}
 .postPreviewTikTok .igAvatar{background:#1e3f5a;box-shadow:none}
 .postPreviewTikTok .igMedia.is-vertical{width:min(100%,calc(62vh * 9 / 16));border-radius:14px;flex-shrink:0}
+.postEditorSection{border:1px solid var(--border,#e3dfd7);border-radius:9px;padding:0 12px}
+.postEditorSection>summary{padding:10px 0;font-size:13px;font-weight:600;cursor:pointer}
+.postEditorSectionBody{display:grid;gap:12px;padding-bottom:12px;min-width:0}
 .postPanelHead{display:flex;gap:8px;align-items:center;padding-right:28px}
 .postWhy{background:#f7f6f3;border-radius:8px;padding:10px 12px;font-size:13px}
 .postWhy summary{cursor:pointer;font-weight:600}
