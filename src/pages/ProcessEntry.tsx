@@ -1,7 +1,7 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { ArrowRight, BarChart3, CalendarDays, FileText, HeartPulse, Instagram, Linkedin, Mail, Megaphone, MessageCircle, MessageSquare, Music2, PenLine, Pin, Search, ShoppingCart, Sparkles, Target, UserPlus, Users } from "lucide-react";
 import { getActiveClientName } from "../app/activeClient";
-import { getPathForRoute, type AppRoute } from "../app/routes";
+import { getPathForRoute, openAppRoute, type AppRoute } from "../app/routes";
 import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
 import { requestGoalsSection, requestNewProject } from "../app/newProjectRequest";
@@ -15,6 +15,7 @@ type Tool = {
   route: AppRoute;
   icon: typeof Sparkles;
   permission?: string;
+  query?: string;
 };
 
 // Cada ferramenta mora em um card só. A Mugô IA fica no menu lateral, abaixo de Meu trabalho.
@@ -60,8 +61,13 @@ const PROCESSES: Record<ProcessKind, { title: string; lead: string; tools: Tool[
   },
   analysis: {
     title: "CRM",
-    lead: "Vendas, clientes e saúde da marca: o resultado do negócio.",
+    lead: "Centralize clientes, recuperação de vendas, segmentações e jornadas comerciais.",
     tools: [
+      { label: "Carrinhos abandonados", description: "Consulte e recupere checkouts por WhatsApp e e-mail.", route: "email_marketing", query: "tab=carrinho", icon: ShoppingCart },
+      { label: "Fluxos automáticos", description: "Configure jornadas de relacionamento multicanal.", route: "email_marketing", query: "tab=fluxos", icon: Sparkles },
+      { label: "Segmentações e listas", description: "Organize públicos de relacionamento.", route: "email_marketing", query: "tab=listas", icon: Users },
+      { label: "Captação de leads", description: "Acesse contatos e landing pages.", route: "capture", icon: UserPlus },
+      { label: "LTV, CAC e recompra", description: "Analise recorrência e valor dos clientes.", route: "customer_value", icon: BarChart3 },
       { label: "Vendas", description: "Entenda a origem das vendas registradas.", route: "origins", icon: ShoppingCart },
       { label: "E-commerce", description: "Acompanhe loja, pedidos e produtos.", route: "ecommerce", icon: ShoppingCart },
       { label: "Clientes", description: "Consulte clientes, recorrência e relacionamento.", route: "customers", icon: Users },
@@ -162,7 +168,10 @@ export default function ProcessEntry({ kind, canView, canUse, onOpen }: Props) {
     {tools.length ? <div className="processToolGrid" aria-label={`Ferramentas de ${process.title}`}>
       {tools.map((tool, index) => {
         const Icon = tool.icon;
-        return <a key={`${tool.label}:${tool.route}`} className="processToolCard" data-accent={index % 6} href={getPathForRoute(tool.route)} onClick={(event) => open(event, tool.route)}>
+        return <a key={`${tool.label}:${tool.route}`} className="processToolCard" data-accent={index % 6} href={`${getPathForRoute(tool.route)}${tool.query ? `?${tool.query}` : ""}`} onClick={(event) => {
+          if (tool.query && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); openAppRoute(tool.route, tool.query); return; }
+          open(event, tool.route);
+        }}>
           <span className="processToolIcon"><Icon size={20} aria-hidden="true" /></span>
           <span><strong>{tool.label}</strong><small>{tool.description}</small></span>
           <ArrowRight size={18} aria-hidden="true" className="processToolArrow" />

@@ -177,10 +177,13 @@ describe("nova entrada e processos", () => {
     expect(host.textContent).not.toContain("Disparos em massa");  // sem WhatsApp, sem atalho
   });
 
-  it("CRM e Redes sociais: cada ferramenta em um lugar só", async () => {
+  it("CRM centraliza acessos comerciais e Redes sociais preserva permissões", async () => {
     await act(async () => root.render(<ProcessEntry kind="analysis" canView={() => true} canUse={() => true} onOpen={vi.fn()} />));
     expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(
-      ["Vendas", "E-commerce", "Clientes", "Relatórios", "Saúde da Marca", "O que a IA fez"]);
+      ["Carrinhos abandonados", "Fluxos automáticos", "Segmentações e listas", "Captação de leads", "LTV, CAC e recompra", "Vendas", "E-commerce", "Clientes", "Relatórios", "Saúde da Marca", "O que a IA fez"]);
+    for (const tab of ["carrinho", "fluxos", "listas"]) expect(host.querySelector(`a[href="/email-marketing?tab=${tab}"]`)).not.toBeNull();
+    await act(async () => root.render(<ProcessEntry kind="analysis" canView={(route) => route === "customers"} canUse={() => true} onOpen={vi.fn()} />));
+    expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(["Clientes"]);
     for (const gone of ["Comentários", "Clipping", "Tira-dúvidas", "Meta", "Dashboard"]) expect(host.textContent).not.toContain(gone);
     await act(async () => root.render(<ProcessEntry kind="social" canView={(route) => route !== "tiktok"} canUse={() => true} onOpen={vi.fn()} />));
     expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(["Instagram e Facebook", "Pinterest", "LinkedIn", "Google"]);
