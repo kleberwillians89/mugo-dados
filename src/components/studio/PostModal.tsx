@@ -4,7 +4,7 @@ import TikTokDirectPost from "./TikTokDirectPost";
 import PostReferences from "./PostReferences";
 import PostReview from "./PostReview";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
-import { AUTO_PUBLISH_CHANNELS, STUDIO_CHANNELS, STUDIO_FORMATS, STUDIO_STATUS, cleanDirection, localParts, type CalendarItem, type StudioChannel, type StudioFormat, type StudioStatus } from "../../app/studio";
+import { AUTO_PUBLISH_CHANNELS, STUDIO_CHANNELS, STUDIO_FORMATS, STUDIO_STATUS, localParts, type CalendarItem, type StudioChannel, type StudioFormat, type StudioStatus } from "../../app/studio";
 import { PLATFORM_FORMATS } from "../../app/contentOps";
 import type { PostDraft } from "../../app/studioCalendar";
 import { getActiveClientName } from "../../app/activeClient";
@@ -80,7 +80,6 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
   const art = slides.length && slides[0] !== artFailed ? slides : null;
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
-  const directionPending = JSON.stringify(cleanDirection(draft.creative_direction)) !== JSON.stringify(cleanDirection(item?.creative_direction));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
@@ -174,7 +173,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (incompatible.length) return;
-    // Sem campo "Pauta": o nome interno vem da 1ª linha da legenda (ou formato + data).
+    // Mantém o título automático quando a pauta é salva sem nome.
     const firstLine = (draft.caption_draft || "").split("\n").map((l) => l.trim()).find(Boolean) || "";
     const title = draft.title?.trim() || (firstLine ? firstLine.slice(0, 80) : `${STUDIO_FORMATS[draft.format]} de ${draft.date.split("-").reverse().slice(0, 2).join("/")}`);
     if (await onSave({ ...draft, title }) && !item) onClose();
@@ -310,56 +309,8 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
             <small>Abra com acesso à marca {getActiveClientName() || "da pauta"} selecionada.</small>
           </label> : null}
         </div> : null}
-        {item && !clientMode && canManage ? <BriefingPanel key={item.id} item={item} hook={draft.hook} disabled={busy} pending={directionPending}
-          piece={draft.piece} onPiece={(piece) => set({ piece })} direction={draft.creative_direction || {}} onDirection={(creative_direction) => set({ creative_direction })} /> : null}
-        {canManage && !clientMode && !item ? <CreativeDirection value={draft.creative_direction || {}} onChange={(creative_direction) => set({ creative_direction })}
-          itemId={null} disabled={busy} /> : null}
         <label>Formato<select value={draft.format} disabled={!canManage || clientMode} onChange={(e) => set({ format: e.target.value as StudioFormat })}>
             {[...new Set([draft.format, ...formatsFor])].map((k) => <option key={k} value={k}>{STUDIO_FORMATS[k]}</option>)}</select></label>
-        {channel === "instagram" && draft.format === "stories" ? <div className="postArt" role="group" aria-label="Interação do Story">
-          <strong>Interação do Story</strong>
-          <label>Como este Story será publicado?
-            <select value={reelsOpts.story_sticker || ""} disabled={!canManage || clientMode || busy}
-              onChange={(e) => set({ reels_options: { ...reelsOpts, story_sticker: (e.target.value || undefined) as typeof reelsOpts.story_sticker, story_instruction: e.target.value ? reelsOpts.story_instruction : undefined } })}>
-              <option value="">Story simples — publicação automática</option>
-              <option value="poll">Enquete</option>
-              <option value="question">Caixa de perguntas</option>
-              <option value="quiz">Quiz</option>
-              <option value="emoji_slider">Controle deslizante de emoji</option>
-              <option value="link">Link clicável</option>
-              <option value="countdown">Contagem regressiva</option>
-              <option value="music">Música do Instagram</option>
-            </select>
-          </label>
-          {interactiveStory ? <>
-            <label>{["poll", "quiz"].includes(reelsOpts.story_sticker || "") ? "Pergunta e alternativas (uma por linha)" : "Texto ou instruções para o sticker"}
-              <textarea rows={3} maxLength={500} disabled={!canManage || clientMode || busy}
-                placeholder={reelsOpts.story_sticker === "poll" ? "Qual você prefere?\\nOpção A\\nOpção B" : reelsOpts.story_sticker === "quiz" ? "Qual é a resposta?\\nAlternativa 1\\nAlternativa 2\\nAlternativa 3" : "Texto, link ou orientação para o sticker"}
-                value={reelsOpts.story_instruction || ""}
-                onChange={(e) => set({ reels_options: { ...reelsOpts, story_instruction: e.target.value } })} />
-            </label>
-            <div className="storyStickerControls">
-              <small>Arraste a caixa sobre a arte para posicionar. Também é possível usar as setas do teclado.</small>
-              <button type="button" className="studioLink" disabled={!canManage || clientMode || busy}
-                onClick={() => placeSticker(50, 50)}>Centralizar caixa</button>
-            </div>
-            <div className="storyStickerSize" role="group" aria-label="Tamanho da caixa do Story">
-              <label htmlFor="story-sticker-size">Tamanho da caixa <b>{stickerScale}%</b></label>
-              <div className="storyStickerSizeRow">
-                <button type="button" className="ds-button" aria-label="Diminuir caixa" disabled={!canManage || clientMode || busy || stickerScale <= 60}
-                  onClick={() => setStickerScale(stickerScale - 10)}>−</button>
-                <input id="story-sticker-size" type="range" min={60} max={140} step={5} value={stickerScale}
-                  disabled={!canManage || clientMode || busy} onChange={(e) => setStickerScale(Number(e.target.value))}
-                  aria-valuetext={`${stickerScale}%`} />
-                <button type="button" className="ds-button" aria-label="Aumentar caixa" disabled={!canManage || clientMode || busy || stickerScale >= 140}
-                  onClick={() => setStickerScale(stickerScale + 10)}>+</button>
-                <button type="button" className="studioLink" disabled={!canManage || clientMode || busy || stickerScale === 100}
-                  onClick={() => setStickerScale(100)}>Tamanho original</button>
-              </div>
-            </div>
-            <p className="postArtWarn" role="status">Este Story precisa ser finalizado no aplicativo do Instagram. O Mugô Verso guarda a arte, o horário e as instruções. <b>No horário marcado, publique pelo Instagram e adicione o sticker nativo.</b></p>
-          </> : <small className="postArtHint">A imagem ou vídeo será publicado automaticamente, sem stickers interativos.</small>}
-        </div> : null}
         {canManage && !clientMode ? <div className="postArt">
           <span className="postArtTitle">{isReels ? "Vídeo do Reels" : "Arte do post"} {artList(draft.art_url).length ? <em>{artList(draft.art_url).length} arquivo{artList(draft.art_url).length > 1 ? "s" : ""}</em> : null}</span>
           <label className={`postArtDrop${dragArt ? " is-drag" : ""}${uploading ? " is-busy" : ""}`}
@@ -390,85 +341,158 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
           {folderLink ? <p className="postArtWarn">Esse é o link de uma <b>pasta</b> do Drive: não aparece na prévia, o cliente não vê a arte e não publica sozinho. No Drive, clique com o botão direito no <b>arquivo</b> → Compartilhar → Copiar link (deixe como "qualquer pessoa com o link"). Ou baixe e envie o arquivo aqui em cima.</p> : null}
           {!item && artList(draft.art_url).length ? <small className="postArtHint">A arte já subiu. Ela fica salva na pauta quando você clicar em <b>Criar pauta</b>.</small> : null}
         </div> : null}
-        {canManage && !clientMode && isReels ? <ReelsOptions part="capa" value={reelsOpts} onChange={(reels_options) => set({ reels_options })}
-          videoUrl={reelsVideo} itemId={item?.id || null} disabled={busy} /> : null}
         <div className="studioRow">
           <label>Data<input type="date" required value={draft.date} disabled={!canManage} onChange={(e) => set({ date: e.target.value })} /></label>
           <label>Horário<input type="time" required value={draft.time} disabled={!canManage} onChange={(e) => set({ time: e.target.value })} /></label>
         </div>
-        {canManage && !clientMode ? <fieldset className="postPlatformPicker">
-          <legend>Plataforma principal</legend>
-          <div className="postPlatformGrid" role="radiogroup" aria-label="Plataforma principal">
-            {(Object.entries(STUDIO_CHANNELS) as [StudioChannel, string][]).map(([key, label]) => (
-              <label key={key} className="postPlatformOption">
-                <input type="radio" name="post-primary-platform" value={key} checked={channel === key} disabled={busy}
-                  onChange={() => {
-                    const allowed = PLATFORM_FORMATS[key];
-                    set({ channel: key, destinations: destinations.filter((entry) => entry.channel !== key),
-                      format: allowed.includes(draft.format) ? draft.format : allowed[0] });
-                  }} />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset> : null}
-        {canManage && !clientMode && !item ? <fieldset className="postDestinations">
-          <legend>Publicar também em</legend>
-          {(Object.entries(STUDIO_CHANNELS) as [StudioChannel, string][]).filter(([key]) => key !== channel).map(([key, label]) => {
-            const target = destinations.find((entry) => entry.channel === key);
-            const update = (patch: Partial<NonNullable<PostDraft["destinations"]>[number]>) =>
-              set({ destinations: destinations.map((entry) => entry.channel === key ? { ...entry, ...patch } : entry) });
-            return <div key={key} className="postDestination">
-              <label className="postDestinationChoice"><input type="checkbox" checked={Boolean(target)} disabled={busy} onChange={(event) => set({
-                publication_group_id: draft.publication_group_id || crypto.randomUUID(),
-                destinations: event.target.checked ? [...destinations, { channel: key }] : destinations.filter((entry) => entry.channel !== key),
-              })} /><span>{label}</span>{key !== "instagram" ? <small>Manual</small> : null}</label>
-              {target ? <details><summary>Adaptar para {label}</summary>
-                <label>Formato<select value={target.format || ""} onChange={(event) => update({ format: (event.target.value || undefined) as StudioFormat | undefined })}>
-                  <option value="">Usar formato principal</option>
-                  {PLATFORM_FORMATS[key].map((format) => <option key={format} value={format}>{STUDIO_FORMATS[format]}</option>)}
-                </select></label>
-                <label>Legenda<textarea value={target.caption_draft ?? draft.caption_draft} onChange={(event) => update({ caption_draft: event.target.value })} /></label>
-                <label>URL da mídia<input value={target.art_url ?? draft.art_url ?? ""} onChange={(event) => update({ art_url: event.target.value })} /></label>
-                <label>Data e horário<input type="datetime-local" value={target.scheduled_at || `${draft.date}T${draft.time}`}
-                  onChange={(event) => update({ scheduled_at: event.target.value || undefined })} /></label>
-              </details> : null}
-            </div>;
-          })}
-          {incompatible.length ? <p role="alert">Escolha um formato compatível em {incompatible.map(({ channel: key }) => STUDIO_CHANNELS[key]).join(", ")}.</p> : null}
-        </fieldset> : null}
-        {channel !== "instagram" && canManage && !clientMode ? <small className="postManualNotice">{channel === "tiktok" ? "Para publicar pelo Verso, abra uma pauta aprovada e configure o envio ao TikTok." : `Publicação manual no ${channelLabel}. Após a aprovação, o agendamento envia um lembrete à equipe.`}</small> : null}
-        {canManage && !clientMode && channel === "instagram" ? <ReelsMusicPicker value={reelsOpts.music} format={draft.format} disabled={busy}
-          onChange={(music) => set({ reels_options: { ...reelsOpts, music } })} /> : null}
         <label>Legenda<textarea rows={7} maxLength={4000} value={draft.caption_draft} disabled={!canManage} onChange={(e) => set({ caption_draft: e.target.value })} /></label>
-        {canManage && !clientMode && channel === "instagram" ? <Collaborators value={draft.collaborators || []} onChange={(collaborators) => set({ collaborators })}
-          disabled={busy} isStory={draft.format === "stories"} /> : null}
-        {canManage && !clientMode && channel === "instagram" && draft.format !== "stories" ? <ProductTags value={draft.product_tags || []} onChange={(product_tags) => set({ product_tags })}
-          format={draft.format} slides={slides} disabled={busy} /> : null}
-        {canManage && !clientMode && isReels ? <ReelsOptions part="extras" value={reelsOpts} onChange={(reels_options) => set({ reels_options })}
-          videoUrl={reelsVideo} itemId={item?.id || null} disabled={busy} /> : null}
         <ArtLink url={artList(draft.art_url)[0] || null} preview={!art} count={artList(draft.art_url).length} />
 
-        {canManage && !clientMode ? <AiAssist draft={draft} disabled={busy} itemId={item?.id} onApply={(patch) => set(patch)} /> : null}
+        {canManage && !clientMode ? <>
+        <details className="postEditorSection">
+          <summary>Briefing e referências</summary>
+          <div className="postEditorSectionBody">
+            {item ? <BriefingPanel key={item.id} item={item} hook={draft.hook} disabled={busy} pending={dirty}
+              piece={draft.piece} onPiece={(piece) => set({ piece })} direction={draft.creative_direction || {}} onDirection={(creative_direction) => set({ creative_direction })} /> : null}
+            {!item ? <CreativeDirection value={draft.creative_direction || {}} onChange={(creative_direction) => set({ creative_direction })}
+              itemId={null} disabled={busy} /> : null}
+            {item ? <PostReferences itemId={item.id} isAgency={!clientMode} /> : null}
+          </div>
+        </details>
+        <details className="postEditorSection" open={!item || interactiveStory}>
+          <summary>Opções de publicação</summary>
+          <div className="postEditorSectionBody">
+            <fieldset className="postPlatformPicker">
+              <legend>Plataforma principal</legend>
+              <div className="postPlatformGrid" role="radiogroup" aria-label="Plataforma principal">
+                {(Object.entries(STUDIO_CHANNELS) as [StudioChannel, string][]).map(([key, label]) => (
+                  <label key={key} className="postPlatformOption">
+                    <input type="radio" name="post-primary-platform" value={key} checked={channel === key} disabled={busy}
+                      onChange={() => {
+                        const allowed = PLATFORM_FORMATS[key];
+                        set({ channel: key, destinations: destinations.filter((entry) => entry.channel !== key),
+                          format: allowed.includes(draft.format) ? draft.format : allowed[0] });
+                      }} />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {!item ? <fieldset className="postDestinations">
+              <legend>Publicar também em</legend>
+              {(Object.entries(STUDIO_CHANNELS) as [StudioChannel, string][]).filter(([key]) => key !== channel).map(([key, label]) => {
+                const target = destinations.find((entry) => entry.channel === key);
+                const update = (patch: Partial<NonNullable<PostDraft["destinations"]>[number]>) =>
+                  set({ destinations: destinations.map((entry) => entry.channel === key ? { ...entry, ...patch } : entry) });
+                return <div key={key} className="postDestination">
+                  <label className="postDestinationChoice"><input type="checkbox" checked={Boolean(target)} disabled={busy} onChange={(event) => set({
+                    publication_group_id: draft.publication_group_id || crypto.randomUUID(),
+                    destinations: event.target.checked ? [...destinations, { channel: key }] : destinations.filter((entry) => entry.channel !== key),
+                  })} /><span>{label}</span>{key !== "instagram" ? <small>Manual</small> : null}</label>
+                  {target ? <details><summary>Adaptar para {label}</summary>
+                    <label>Formato<select value={target.format || ""} onChange={(event) => update({ format: (event.target.value || undefined) as StudioFormat | undefined })}>
+                      <option value="">Usar formato principal</option>
+                      {PLATFORM_FORMATS[key].map((format) => <option key={format} value={format}>{STUDIO_FORMATS[format]}</option>)}
+                    </select></label>
+                    <label>Legenda<textarea value={target.caption_draft ?? draft.caption_draft} onChange={(event) => update({ caption_draft: event.target.value })} /></label>
+                    <label>URL da mídia<input value={target.art_url ?? draft.art_url ?? ""} onChange={(event) => update({ art_url: event.target.value })} /></label>
+                    <label>Data e horário<input type="datetime-local" value={target.scheduled_at || `${draft.date}T${draft.time}`}
+                      onChange={(event) => update({ scheduled_at: event.target.value || undefined })} /></label>
+                  </details> : null}
+                </div>;
+              })}
+              {incompatible.length ? <p role="alert">Escolha um formato compatível em {incompatible.map(({ channel: key }) => STUDIO_CHANNELS[key]).join(", ")}.</p> : null}
+            </fieldset> : null}
+            {channel !== "instagram" ? <small className="postManualNotice">{channel === "tiktok" ? "Para publicar pelo Verso, abra uma pauta aprovada e configure o envio ao TikTok." : `Publicação manual no ${channelLabel}. Após a aprovação, o agendamento envia um lembrete à equipe.`}</small> : null}
+            {channel === "instagram" ? <ReelsMusicPicker value={reelsOpts.music} format={draft.format} disabled={busy}
+              onChange={(music) => set({ reels_options: { ...reelsOpts, music } })} /> : null}
+            {channel === "instagram" && draft.format === "stories" ? <div className="postArt" role="group" aria-label="Interação do Story">
+              <strong>Interação do Story</strong>
+              <label>Como este Story será publicado?
+                <select value={reelsOpts.story_sticker || ""} disabled={!canManage || clientMode || busy}
+                  onChange={(e) => set({ reels_options: { ...reelsOpts, story_sticker: (e.target.value || undefined) as typeof reelsOpts.story_sticker, story_instruction: e.target.value ? reelsOpts.story_instruction : undefined } })}>
+                  <option value="">Story simples — publicação automática</option>
+                  <option value="poll">Enquete</option>
+                  <option value="question">Caixa de perguntas</option>
+                  <option value="quiz">Quiz</option>
+                  <option value="emoji_slider">Controle deslizante de emoji</option>
+                  <option value="link">Link clicável</option>
+                  <option value="countdown">Contagem regressiva</option>
+                  <option value="music">Música do Instagram</option>
+                </select>
+              </label>
+              {interactiveStory ? <>
+                <label>{["poll", "quiz"].includes(reelsOpts.story_sticker || "") ? "Pergunta e alternativas (uma por linha)" : "Texto ou instruções para o sticker"}
+                  <textarea rows={3} maxLength={500} disabled={!canManage || clientMode || busy}
+                    placeholder={reelsOpts.story_sticker === "poll" ? "Qual você prefere?\\nOpção A\\nOpção B" : reelsOpts.story_sticker === "quiz" ? "Qual é a resposta?\\nAlternativa 1\\nAlternativa 2\\nAlternativa 3" : "Texto, link ou orientação para o sticker"}
+                    value={reelsOpts.story_instruction || ""}
+                    onChange={(e) => set({ reels_options: { ...reelsOpts, story_instruction: e.target.value } })} />
+                </label>
+                <div className="storyStickerControls">
+                  <small>Arraste a caixa sobre a arte para posicionar. Também é possível usar as setas do teclado.</small>
+                  <button type="button" className="studioLink" disabled={!canManage || clientMode || busy}
+                    onClick={() => placeSticker(50, 50)}>Centralizar caixa</button>
+                </div>
+                <div className="storyStickerSize" role="group" aria-label="Tamanho da caixa do Story">
+                  <label htmlFor="story-sticker-size">Tamanho da caixa <b>{stickerScale}%</b></label>
+                  <div className="storyStickerSizeRow">
+                    <button type="button" className="ds-button" aria-label="Diminuir caixa" disabled={!canManage || clientMode || busy || stickerScale <= 60}
+                      onClick={() => setStickerScale(stickerScale - 10)}>−</button>
+                    <input id="story-sticker-size" type="range" min={60} max={140} step={5} value={stickerScale}
+                      disabled={!canManage || clientMode || busy} onChange={(e) => setStickerScale(Number(e.target.value))}
+                      aria-valuetext={`${stickerScale}%`} />
+                    <button type="button" className="ds-button" aria-label="Aumentar caixa" disabled={!canManage || clientMode || busy || stickerScale >= 140}
+                      onClick={() => setStickerScale(stickerScale + 10)}>+</button>
+                    <button type="button" className="studioLink" disabled={!canManage || clientMode || busy || stickerScale === 100}
+                      onClick={() => setStickerScale(100)}>Tamanho original</button>
+                  </div>
+                </div>
+                <p className="postArtWarn" role="status">Este Story precisa ser finalizado no aplicativo do Instagram. O Mugô Verso guarda a arte, o horário e as instruções. <b>No horário marcado, publique pelo Instagram e adicione o sticker nativo.</b></p>
+              </> : <small className="postArtHint">A imagem ou vídeo será publicado automaticamente, sem stickers interativos.</small>}
+            </div> : null}
+            {isReels ? <ReelsOptions part="capa" value={reelsOpts} onChange={(reels_options) => set({ reels_options })}
+              videoUrl={reelsVideo} itemId={item?.id || null} disabled={busy} /> : null}
+            {channel === "instagram" ? <Collaborators value={draft.collaborators || []} onChange={(collaborators) => set({ collaborators })}
+              disabled={busy} isStory={draft.format === "stories"} /> : null}
+            {channel === "instagram" && draft.format !== "stories" ? <ProductTags value={draft.product_tags || []} onChange={(product_tags) => set({ product_tags })}
+              format={draft.format} slides={slides} disabled={busy} /> : null}
+            {isReels ? <ReelsOptions part="extras" value={reelsOpts} onChange={(reels_options) => set({ reels_options })}
+              videoUrl={reelsVideo} itemId={item?.id || null} disabled={busy} /> : null}
+          </div>
+        </details>
+        <details className="postEditorSection">
+          <summary>Ajuda da IA</summary>
+          <div className="postEditorSectionBody">
+            <AiAssist draft={draft} disabled={busy} itemId={item?.id} onApply={(patch) => set(patch)} />
+            {item && onItemChange ? <AiSuggestionCard item={item} onItemChange={onItemChange} /> : null}
+          </div>
+        </details>
+        </> : null}
+        {item && (item.rationale || signals || (canManage && !clientMode)) ? (
+        <details className="postEditorSection">
+          <summary>Contexto e histórico</summary>
+          <div className="postEditorSectionBody">
+            {item && (item.rationale || signals) ? <details className="postWhy">
+              <summary>Por que esta pauta, neste dia</summary>
+              {item.rationale ? <p>{item.rationale}</p> : null}
+              <ul className="studioSignals">
+                {signals?.seasonal ? <li><CalendarDays className="uiGlyph" size={14} aria-hidden="true" /> {signals.seasonal}</li> : null}
+                {signals?.basis?.hours ? <li>⏱ Melhor faixa: {signals.basis.hours}{signals.basis.slot_reach_index ? ` (alcance ${signals.basis.slot_reach_index.toLocaleString("pt-BR")}x a média)` : ""}{signals.basis.confidence ? ` · confiança ${signals.basis.confidence}` : ""}</li> : null}
+                {signals?.trend ? <li><TrendingUp className="uiGlyph" size={14} aria-hidden="true" /> Em alta: <a href={signals.trend.source_url} target="_blank" rel="noreferrer noopener">{signals.trend.topic}</a></li> : null}
+                {(signals?.repetido || []).map((r) => <li key={r} className="is-warning">↻ Parece repetido: {r}</li>)}
+                {signals?.palavras_evitar_encontradas?.length ? <li className="is-warning"><TriangleAlert className="uiGlyph" size={14} aria-hidden="true" /> Palavra a evitar: {signals.palavras_evitar_encontradas.join(", ")}</li> : null}
+                {(signals?.fora_da_marca || []).map((g) => <li key={`${g.type}:${g.text}`} className="is-warning"><TriangleAlert className="uiGlyph" size={14} aria-hidden="true" /> {g.fix}</li>)}
+              </ul>
+            </details> : null}
+            {item && canManage && !clientMode ? <ItemHistory itemId={item.id} refreshKey={`${item.updated_at || ""}:${item.status}`} /> : null}
+          </div>
+        </details>
+        ) : null}
         {item?.client_edited_at ? <p className="postEdited">Editado pelo cliente em {new Date(item.client_edited_at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{item.client_edited_fields?.length ? ` (${item.client_edited_fields.map((f) => ({ title: "título", hook: "gancho", caption_draft: "legenda", scheduled_at: "data" } as Record<string, string>)[f] || f).join(", ")})` : ""}. {clientMode ? "A equipe Mugô já foi avisada." : "Confira antes de publicar."}</p> : null}
 
 
-        {item && (item.rationale || signals) ? <details className="postWhy" open>
-          <summary>Por que esta pauta, neste dia</summary>
-          {item.rationale ? <p>{item.rationale}</p> : null}
-          <ul className="studioSignals">
-            {signals?.seasonal ? <li><CalendarDays className="uiGlyph" size={14} aria-hidden="true" /> {signals.seasonal}</li> : null}
-            {signals?.basis?.hours ? <li>⏱ Melhor faixa: {signals.basis.hours}{signals.basis.slot_reach_index ? ` (alcance ${signals.basis.slot_reach_index.toLocaleString("pt-BR")}x a média)` : ""}{signals.basis.confidence ? ` · confiança ${signals.basis.confidence}` : ""}</li> : null}
-            {signals?.trend ? <li><TrendingUp className="uiGlyph" size={14} aria-hidden="true" /> Em alta: <a href={signals.trend.source_url} target="_blank" rel="noreferrer noopener">{signals.trend.topic}</a></li> : null}
-            {(signals?.repetido || []).map((r) => <li key={r} className="is-warning">↻ Parece repetido: {r}</li>)}
-            {signals?.palavras_evitar_encontradas?.length ? <li className="is-warning"><TriangleAlert className="uiGlyph" size={14} aria-hidden="true" /> Palavra a evitar: {signals.palavras_evitar_encontradas.join(", ")}</li> : null}
-            {(signals?.fora_da_marca || []).map((g) => <li key={`${g.type}:${g.text}`} className="is-warning"><TriangleAlert className="uiGlyph" size={14} aria-hidden="true" /> {g.fix}</li>)}
-          </ul>
-        </details> : null}
-        {item && canManage && !clientMode ? <ItemHistory itemId={item.id} refreshKey={`${item.updated_at || ""}:${item.status}`} /> : null}
         {item?.boost ? <p className="postBoost"><Zap className="uiGlyph" size={14} aria-hidden="true" /> Impulsionar de {item.boost.start.slice(8, 10)}/{item.boost.start.slice(5, 7)} a {item.boost.end.slice(8, 10)}/{item.boost.end.slice(5, 7)} com {item.boost.budget.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })} (plano do Mídia On). {item.boost.why}.</p> : null}
         {item?.review_note ? <p className="studioReview">Nota da revisão: {item.review_note}</p> : null}
-        {item && canManage && !clientMode && onItemChange ? <AiSuggestionCard item={item} onItemChange={onItemChange} /> : null}
         {error ? <p role="alert" className="studioError">{error}</p> : null}
 
         {item?.status === "aprovado" || item?.status === "publicado" ? <div className="studioPublish">
@@ -485,8 +509,22 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
             <button type="button" className="ds-button is-primary" disabled={busy || (clientMode && !rejectNote.trim())} onClick={() => void onStatus("rejeitado", rejectNote).then(() => setRejectNote(null))}>{clientMode ? "Enviar pedido de ajuste" : "Rejeitar"}</button></div>
         </div> : null}
 
-        {item ? <PostReferences itemId={item.id} isAgency={!clientMode} /> : null}
-        {item ? <PostComments itemId={item.id} clientMode={clientMode} /> : null}
+        {item && (!canManage || clientMode) ? <>
+        <details className="postEditorSection">
+          <summary>Referências</summary>
+          <div className="postEditorSectionBody">
+            {item ? <PostReferences itemId={item.id} isAgency={!clientMode} /> : null}
+          </div>
+        </details>
+        </> : null}
+        {item ? <>
+        <details className="postEditorSection">
+          <summary>Comentários</summary>
+          <div className="postEditorSectionBody">
+            <PostComments itemId={item.id} clientMode={clientMode} />
+          </div>
+        </details>
+        </> : null}
         {canManage && clientMode && item ? <div className="postActions">
           {dirty ? <button className="ds-button is-primary" disabled={busy}>{busy ? "Salvando…" : "Salvar alterações"}</button> : <>
             {item.status !== "aprovado" && item.status !== "publicado" ? <button type="button" className="ds-button is-primary" disabled={busy} onClick={() => void onStatus("aprovado")}>Aprovar</button> : null}
@@ -505,7 +543,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
             {channel === "tiktok" && item.status === "aprovado" && (!item.publish_status || item.publish_status === "publicando")
               ? <TikTokDirectPost key={item.id} itemId={item.id} processing={item.publish_status === "publicando"} scheduledAt={item.scheduled_at} /> : null}
             {item.status !== "aprovado" && item.status !== "publicado" ? <details className="postApprovalMenu">
-              <summary className="ds-button is-primary">Enviar para</summary>
+              <summary className="ds-button is-primary">Enviar para aprovação</summary>
               <div className="postApprovalOptions">
                 {["rascunho", "rejeitado"].includes(item.status) ? <button type="button" className="ds-button" disabled={busy} onClick={() => void onStatus("em_revisao")}>Aprovação interna</button> : null}
                 {onSendForApproval && ["rascunho", "em_revisao", "rejeitado"].includes(item.status) ? <button type="button" className="ds-button" disabled={busy} onClick={onSendForApproval}>Aprovação final</button> : null}
@@ -520,7 +558,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
             {item.publish_status === "simulado" ? <span className="libHint">Publicação simulada (IG_PUBLISH_ENABLED desligado).</span> : null}
             {item.publish_status === "falhou" || item.publish_status === "manual" ? <span className="studioError">{item.publish_status === "manual" ? "Publicação manual: " : "Falhou: "}{item.publish_error}</span> : null}
             {onRetryPublish && autoPublish && (item.publish_status === "falhou" || item.publish_status === "manual") ? <button type="button" className="ds-button" disabled={busy} onClick={() => void onRetryPublish()}>Tentar de novo</button> : null}
-            {item.status !== "aprovado" && item.status !== "publicado" ? <details className="postApprovalMenu"><summary className="ds-button">Registrar decisão</summary><div className="postApprovalOptions">
+            {item.status !== "aprovado" && item.status !== "publicado" ? <details className="postApprovalMenu"><summary className="ds-button">Aprovar ou pedir ajuste</summary><div className="postApprovalOptions">
               <button type="button" className="ds-button" disabled={busy} onClick={() => void onStatus("aprovado")}>Aprovar</button>
               {item.status !== "rejeitado" && rejectNote === null ? <button type="button" className="ds-button" disabled={busy} onClick={() => setRejectNote(item.review_note || "")}>Pedir ajuste</button> : null}
             </div></details> : null}
