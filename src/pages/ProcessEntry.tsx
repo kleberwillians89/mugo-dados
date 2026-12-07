@@ -169,11 +169,11 @@ export default function ProcessEntry({ kind, canView, canUse, onOpen }: Props) {
       { label: "Consultar clientes", description: "Conheça a base e o histórico de compras.", route: "customers", icon: Users },
       { label: "Responder conversas", description: "Acesse o atendimento da marca.", route: "whatsapp", icon: MessageCircle },
     ];
-    return <Shell title="CRM" variant="editorial"><div className="ds-page processEntryPage">
+    return <Shell title="CRM" variant="editorial"><div className="ds-page processEntryPage crmHome">
       <PageHeader company={getActiveClientName() || "empresa"} title="Visão geral do CRM" />
       <p className="processEntryLead">Acompanhe a operação comercial e escolha sua próxima ação.</p>
-      <section className="planningStart"><div className="planningSectionHeading"><div><h2>Oportunidades de venda</h2></div></div>
-      <div className="planningStartGrid">{actions.filter(a => canView(a.route)).map(a => { const Icon = a.icon; return <a key={a.route} className="planningStartCard" href={getPathForRoute(a.route)} onClick={e => open(e, a.route)}><span className="planningStartIcon"><Icon size={21}/></span><span><strong>{a.label}</strong><small>{a.description}</small></span><ArrowRight size={18}/></a>; })}</div></section>
+      <section className="crmHomeActions"><h2>O que você quer fazer hoje?</h2>
+      <div className="crmHomeGrid">{actions.filter(a => canView(a.route)).map(a => { const Icon = a.icon; return <a key={a.route} className="crmHomeCard planningStartCard" href={getPathForRoute(a.route)} onClick={e => open(e, a.route)}><span className="crmHomeIcon planningStartIcon"><Icon size={21}/></span><span><strong>{a.label}</strong><small>{a.description}</small></span><ArrowRight size={18}/></a>; })}</div></section>
       <nav className="processHomeInformation" aria-label="Análises complementares">{tools.filter(t => t.route === "social_report" || t.route === "brand_health").map(t => <a key={t.route} href={getPathForRoute(t.route)} onClick={e => open(e,t.route)}>{t.label}<ArrowRight size={15}/></a>)}</nav>
     </div></Shell>;
   }
