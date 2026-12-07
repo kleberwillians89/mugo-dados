@@ -290,25 +290,6 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
           <textarea className="postTitleField" rows={2} value={draft.title} maxLength={200} readOnly={!canManage || busy}
             onChange={(e) => set({ title: e.target.value.replace(/\r?\n/g, " ") })} />
         </label>
-        {item && canManage && !clientMode ? <div className="postTeamActions">
-          <BriefingAssignment key={item.id} itemId={item.id} disabled={busy} pending={dirty} />
-          <button type="button" className="ds-button" onClick={async () => {
-            const url = new URL("/calendario", window.location.origin);
-            url.searchParams.set("item", item.id);
-            url.searchParams.set("data", localParts(item.scheduled_at).date);
-            setShareUrl(url.href);
-            try {
-              await navigator.clipboard.writeText(url.href);
-              setShareCopied(true);
-            } catch {
-              setShareCopied(false);
-            }
-          }}>{shareCopied ? "Link copiado" : "Copiar link"}</button>
-          {shareUrl && !shareCopied ? <label className="postTeamLink">Link da pauta
-            <input value={shareUrl} readOnly onFocus={(event) => event.currentTarget.select()} />
-            <small>Abra com acesso à marca {getActiveClientName() || "da pauta"} selecionada.</small>
-          </label> : null}
-        </div> : null}
         {canManage && !clientMode ? (
         <details className="postEditorSection">
           <summary>Briefing e referências</summary>
@@ -542,6 +523,25 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
           : <p className="postPublishWarn">Aprovado. <b>{interactiveStory ? "Este Story exige sticker manual" : channelLabel + " não publica sozinho"}</b>: reserve o horário para a publicação manual, ou marque <b>Já publiquei à mão</b>.</p>) : null}
         {canManage && !clientMode && item && item.status === "publicado" && !item.publish_status ? <p className="postPublishWarn is-muted">
           Marcado como publicado à mão: o Mugoverso não enviou este post ao {channelLabel}.</p> : null}
+        {item && canManage && !clientMode && !dirty ? <div className="postTeamActions">
+          <BriefingAssignment key={item.id} itemId={item.id} disabled={busy} />
+          <button type="button" className="ds-button" onClick={async () => {
+            const url = new URL("/calendario", window.location.origin);
+            url.searchParams.set("item", item.id);
+            url.searchParams.set("data", localParts(item.scheduled_at).date);
+            setShareUrl(url.href);
+            try {
+              await navigator.clipboard.writeText(url.href);
+              setShareCopied(true);
+            } catch {
+              setShareCopied(false);
+            }
+          }}>{shareCopied ? "Link copiado" : "Copiar link"}</button>
+          {shareUrl && !shareCopied ? <label className="postTeamLink">Link da pauta
+            <input value={shareUrl} readOnly onFocus={(event) => event.currentTarget.select()} />
+            <small>Abra com acesso à marca {getActiveClientName() || "da pauta"} selecionada.</small>
+          </label> : null}
+        </div> : null}
         {canManage && !clientMode ? <div className="postActions">
           {dirty || !item ? <button className="ds-button is-primary" disabled={busy}>{busy ? "Salvando…" : item ? "Salvar alterações" : "Criar pauta"}</button> : null}
           {item && !dirty ? <>
