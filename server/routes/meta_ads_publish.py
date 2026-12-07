@@ -442,8 +442,9 @@ async def edit_published_meta_name(client_id: str, draft_id: UUID, body: UpdateL
 
 
 class UpdateLiveBudgetInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     daily_budget: float = Field(gt=0, le=1_000_000)
+    expected_daily_budget: float | None = Field(default=None, gt=0, le=1_000_000)
     confirm: bool
 
 
@@ -460,6 +461,14 @@ async def edit_published_meta_budget(client_id: str, draft_id: UUID, body: Updat
     if not body.confirm:
         raise HTTPException(status_code=422, detail="Confirme a alteração de orçamento na Meta.")
     try:
+        if body.expected_daily_budget is not None:
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            from services.media_plan import plan_vs_actual
+            current = await plan_vs_actual(cid, datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m"))
+            if (current.get("plan") or {}).get("status") != "aprovado":
+                raise HTTPException(409, "O planejamento mensal precisa estar aprovado.")
+            return await pub.edit_live_budget(cid, str(draft_id), body.daily_budget, expected_daily_budget=body.expected_daily_budget)
         return await pub.edit_live_budget(cid, str(draft_id), body.daily_budget)
     except StudioError as exc:
         raise _http(exc) from None
