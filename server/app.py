@@ -13,6 +13,10 @@ from services.env_loader import ensure_env_loaded, _is_production_runtime
 
 ensure_env_loaded()
 
+from services.error_monitoring import init_error_monitoring, tag_company
+
+init_error_monitoring("api")  # liga só com SENTRY_DSN
+
 # Defesa em profundidade: o painel do Render pode sobrescrever o comando do
 # blueprint. Desabilitar o logger aqui impede query strings sensíveis mesmo
 # quando o processo é iniciado com `uvicorn app:app`.
@@ -376,6 +380,13 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     tb = traceback.format_exc()
     print(f"[api][unhandled] method={request.method} path={request.url.path} error={repr(exc)}")
     print(tb)
+    try:
+        import sentry_sdk
+        tag_company(request.path_params.get("client_id"))
+        sentry_sdk.set_tag("request_id", str(getattr(request.state, "request_id", "") or "")[:64])
+        sentry_sdk.capture_exception(exc)
+    except Exception:  # noqa: BLE001 — monitoramento nunca muda a resposta
+        pass
     return JSONResponse(
         status_code=500,
         content={

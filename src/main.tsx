@@ -5,6 +5,7 @@ import { PeriodProvider } from "./app/PeriodContext";
 import AppErrorBoundary from "./components/AppErrorBoundary";
 import VersionUpdateNotice from "./components/VersionUpdateNotice";
 import { installChunkRecovery } from "./app/chunkRecovery";
+import { initErrorMonitoring } from "./app/errorMonitoring";
 
 import "./index.css"; // reset + base
 import "./styles/fonts.css";
@@ -17,6 +18,7 @@ import "./styles/shell.css";
 import "./styles/identity.css"; // identidade de botões e campos (por último)
 
 installChunkRecovery();
+initErrorMonitoring(); // Sentry: liga só com VITE_SENTRY_DSN
 
 function renderBootstrapFallback(message: string) {
   const container = document.createElement("div");

@@ -25,3 +25,4 @@ nh3>=0.2.21,<0.4
 qrcode>=8,<9
 
 jsonschema>=4.23,<5
+sentry-sdk[fastapi]>=2.20,<4

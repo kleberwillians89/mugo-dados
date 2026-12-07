@@ -9,6 +9,10 @@ from services.env_loader import ensure_env_loaded
 
 ensure_env_loaded()
 
+from services.error_monitoring import init_error_monitoring
+
+init_error_monitoring("jobs")  # liga só com SENTRY_DSN
+
 from services.ads_sync import sync_ads_for_client_period
 from services.cron_jobs import (
     run_daily_instagram_sync,
@@ -451,6 +455,21 @@ def provider_sync_failed(result: Any) -> bool:
 google_sync_failed = provider_sync_failed  # nome antigo, mantido para quem já importa
 
 
+def _report_job_failure(command: str, result: Any) -> None:
+    """Job que terminou com conta falhando vira um aviso no Sentry (sem dado pessoal: só o comando e as contagens)."""
+    try:
+        import sentry_sdk
+        failed = [r for r in (result or {}).get("results") or [] if isinstance(r, dict) and not r.get("ok") and not r.get("skipped")]
+        with sentry_sdk.new_scope() as scope:
+            scope.set_tag("job", command)
+            scope.set_extra("contas_com_falha", len(failed))
+            scope.fingerprint = ["job-falhou", command]
+            sentry_sdk.capture_message(f"Job {command}: {len(failed)} conta(s) com falha", level="error")
+        sentry_sdk.flush(timeout=5)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main() -> None:
     parser = _build_parser()
     args = parser.parse_args()
@@ -461,10 +480,12 @@ def main() -> None:
     # Google (GA4 e Ads): conta que falhou (ex.: autorização vencida) faz o job falhar e o GitHub abrir o alerta.
     # Antes saía "ok" mesmo com todas as contas falhando, e o GA4 ficou parado dias sem ninguém saber.
     if args.command in {"ga4-sync-all", "google-ads-sync"} and provider_sync_failed(result):
+        _report_job_failure(args.command, result)
         raise SystemExit(1)
     # Meta Ads: mesma regra. Antes a falha de uma conta virava só uma linha no resultado e o job saía "ok"
     # (Curavino ficou sem Meta de 07/11 em diante sem alerta). Conta travada por outro job não conta.
     if args.command == "ads-sync-hourly" and provider_sync_failed(result):
+        _report_job_failure(args.command, result)
         raise SystemExit(1)
     # IA dos comentários: se alguma marca ficou sem resposta por falha, o job falha e o GitHub abre o alerta.
     if args.command == "ig-ai-replies" and isinstance(result, dict) and result.get("ai_brands_failed"):
