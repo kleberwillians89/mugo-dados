@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Mail, MessageCircle, Plus, Trash2 } from "lucide-react";
 import { formatDateTimeSaoPaulo } from "../../app/dataFormat";
 import {
-  activateImportedCarts, CART_STATUS_LABEL, CART_VARIABLE_HINT, delayLabel, getCartRecovery, getWaTemplates, importShopifyCarts, previewCartEmail, registerCartWebhooks, saveCartSettings,
+  recoverCartNow, activateImportedCarts, CART_STATUS_LABEL, CART_VARIABLE_HINT, delayLabel, getCartRecovery, getWaTemplates, importShopifyCarts, previewCartEmail, registerCartWebhooks, saveCartSettings,
   type CartOverview, type CartStatus, type CartSettings, type CartStep, type HtmlReport, type WaNumber, type WaTemplate,
 } from "../../app/emailMarketing";
 import BlockEditor from "./BlockEditor";
@@ -117,10 +117,11 @@ export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean; onOpe
                     <td>{money(c.value)}</td>
                     <td>{c.last_touch ? `${c.last_touch.channel === "email" ? "E-mail" : "WhatsApp"} · ${TOUCH_LABEL[c.last_touch.status]}${c.last_touch.reason ? ` (${c.last_touch.reason})` : ""}` : "—"}</td>
                     <td><span className={`emPill is-${c.status}`}>{CART_STATUS_LABEL[c.status]}</span>{c.recovered_value ? <small> {money(c.recovered_value)}</small> : null}</td>
-                    <td>{canEdit && c.status === "pausado" ? <button type="button" className="ds-button is-primary" disabled={!!busy || !data.settings.enabled || (hasWa && (!canAutoSendWa || data.simulated.whatsapp)) || (hasEmail && data.simulated.email)} onClick={() => {
-                      if (!window.confirm("Liberar este carrinho para a sequência de recuperação?")) return;
-                      void run("activate-one", async () => { const out = await activateImportedCarts(String(c.checkout_id)); await load(); setMessage(out.queued ? "Carrinho liberado para recuperação." : "Carrinho não elegível."); });
-                    }}>Recuperar</button> : null}</td>
+                    <td>{canEdit && c.status === "pausado" && !c.steps_done ? <button type="button" className="ds-button is-primary" disabled={!!busy} onClick={() => {
+                      if (!settings.whatsapp_template || !settings.whatsapp_variables.includes("link")) { setConfigOpen(true); setError("Selecione o template de WhatsApp e a variável do link do carrinho."); return; }
+                      if (!window.confirm("Enviar agora o template "+settings.whatsapp_template+" com o link individual deste carrinho?")) return;
+                      void run("recover-now", async () => { const out = await recoverCartNow(String(c.checkout_id)); await load(); setMessage(out.status === "enviado" ? "Mensagem enviada." : "Não enviada: "+(out.reason || out.status)); });
+                    }}>Recuperar agora</button> : null}</td>
                   </tr>
                 ))}
               </tbody>
