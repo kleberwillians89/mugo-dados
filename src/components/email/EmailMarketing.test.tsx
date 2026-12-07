@@ -55,9 +55,16 @@ describe("E-mail marketing", () => {
     await act(async () => { root.render(<CartRecoveryPanel canEdit />); });
     await flush();
     const remove = host.querySelectorAll<HTMLButtonElement>('[aria-label="Remover passo"]');
+    expect(remove).toHaveLength(3);
     await act(async () => { remove[2].click(); });
-    await act(async () => { button("Salvar").click(); });
-    expect(api.saveCartSettings.mock.calls[0][0].steps).toEqual([{ channel: "email", delay_minutes: 60 }, { channel: "whatsapp", delay_minutes: 1440 }]);
+    const save = button("Salvar e ativar automação");
+    expect(save).toBeDefined();
+    expect(save.disabled).toBe(false);
+    await act(async () => { save.click(); });
+    expect(api.saveCartSettings).toHaveBeenCalledTimes(1);
+    expect(api.saveCartSettings).toHaveBeenCalledWith(expect.objectContaining({
+      enabled: true, steps: [{ channel: "email", delay_minutes: 60 }, { channel: "whatsapp", delay_minutes: 1440 }],
+    }));
     expect(host.textContent).toContain("Recuperação de carrinho salva.");
   });
 
