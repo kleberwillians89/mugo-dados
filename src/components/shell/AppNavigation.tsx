@@ -260,7 +260,7 @@ export default function AppNavigation({
           </button>
         </div>
 
-        {agencyAdmin ? <ul className="appNavList">{renderItem({ route: "agency_tasks", label: "Tarefas gerais" })}</ul> : null}
+        {agencyAdmin ? <ul className="appNavList">{renderItem({ route: "agency_tasks", label: "Minhas tarefas" })}</ul> : null}
         {clients && activeClientId && onClientChange ? (
           <div className="appSidebarCompany">
             <ClientSwitcher clients={clients} activeClientId={activeClientId} onChange={onClientChange} />
