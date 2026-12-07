@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type P
 import { AUTO_PUBLISH_CHANNELS, STUDIO_CHANNELS, STUDIO_FORMATS, STUDIO_STATUS, cleanDirection, localParts, type CalendarItem, type StudioChannel, type StudioFormat, type StudioStatus } from "../../app/studio";
 import { PLATFORM_FORMATS } from "../../app/contentOps";
 import type { PostDraft } from "../../app/studioCalendar";
+import { getActiveClientName } from "../../app/activeClient";
 import AiAssist from "./AiAssist";
 import BriefingPanel from "./BriefingPanel";
 import CreativeDirection from "./CreativeDirection";
@@ -64,6 +65,8 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
   const [captionOpen, setCaptionOpen] = useState(false);
   const [rejectNote, setRejectNote] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
   // Arte do Drive (ou link de imagem) vira a imagem grande da prévia; se não carregar, volta a capa com o gancho.
   const [artFailed, setArtFailed] = useState<string | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
@@ -284,6 +287,29 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
           {item?.origin === "matriz" ? <span className="studioChip">Da Matriz de conteúdo</span> : null}
           {channel !== "instagram" ? <span className={`studioChip is-platform is-${channel}`}>{channelLabel}</span> : null}
         </div>
+        <label>Título da pauta
+          <input value={draft.title} maxLength={200} readOnly={!canManage || busy}
+            onChange={(e) => set({ title: e.target.value })} />
+          <small>Nome que aparece no calendário.</small>
+        </label>
+        {item && canManage && !clientMode ? <div>
+          <button type="button" className="ds-button" onClick={async () => {
+            const url = new URL("/calendario", window.location.origin);
+            url.searchParams.set("item", item.id);
+            url.searchParams.set("data", localParts(item.scheduled_at).date);
+            setShareUrl(url.href);
+            try {
+              await navigator.clipboard.writeText(url.href);
+              setShareCopied(true);
+            } catch {
+              setShareCopied(false);
+            }
+          }}>{shareCopied ? "Link copiado" : "Copiar link para o time"}</button>
+          {shareUrl ? <label>Link da pauta
+            <input value={shareUrl} readOnly onFocus={(event) => event.currentTarget.select()} />
+            <small>Abra com acesso à marca {getActiveClientName() || "da pauta"} selecionada.</small>
+          </label> : null}
+        </div> : null}
         {item && !clientMode && canManage ? <BriefingPanel key={item.id} item={item} hook={draft.hook} disabled={busy} pending={directionPending}
           piece={draft.piece} onPiece={(piece) => set({ piece })} direction={draft.creative_direction || {}} onDirection={(creative_direction) => set({ creative_direction })} /> : null}
         {canManage && !clientMode && !item ? <CreativeDirection value={draft.creative_direction || {}} onChange={(creative_direction) => set({ creative_direction })}
@@ -417,7 +443,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
         <label>Legenda<textarea rows={7} maxLength={4000} value={draft.caption_draft} disabled={!canManage} onChange={(e) => set({ caption_draft: e.target.value })} /></label>
         {canManage && !clientMode && channel === "instagram" ? <Collaborators value={draft.collaborators || []} onChange={(collaborators) => set({ collaborators })}
           disabled={busy} isStory={draft.format === "stories"} /> : null}
-        {canManage && !clientMode && channel === "instagram" ? <ProductTags value={draft.product_tags || []} onChange={(product_tags) => set({ product_tags })}
+        {canManage && !clientMode && channel === "instagram" && draft.format !== "stories" ? <ProductTags value={draft.product_tags || []} onChange={(product_tags) => set({ product_tags })}
           format={draft.format} slides={slides} disabled={busy} /> : null}
         {canManage && !clientMode && isReels ? <ReelsOptions part="extras" value={reelsOpts} onChange={(reels_options) => set({ reels_options })}
           videoUrl={reelsVideo} itemId={item?.id || null} disabled={busy} /> : null}
