@@ -346,3 +346,10 @@ export type MediaNowUnavailable = { canal: string; code: string; message: string
 export function getMediaNow(googleOnly = false) {
   return http<{ campaigns: MediaNowCampaign[]; spend_7d: number; checked_at: string; unavailable?: MediaNowUnavailable[] }>(base(googleOnly ? "/now?google_only=true" : "/now"), { timeoutMs: 60_000 });
 }
+
+/** Explicit tenant path for a reviewed reduction; never follows a switched active tenant. */
+export async function approveMetaReduction(clientId: string, campaignId: string, current: number, proposed: number) {
+  const root = `/api/clients/${encodeURIComponent(clientId)}/studio/ads`;
+  const { draft } = await http<{ draft: AdDraft }>(root + "/import", { method: "POST", body: JSON.stringify({ campaign_id: campaignId }), timeoutMs: 60_000 });
+  return http<{ draft: AdDraft; meta_confirmed: true }>(root + `/${encodeURIComponent(draft.id)}/edit-budget`, { method: "POST", body: JSON.stringify({ daily_budget: proposed, expected_daily_budget: current, confirm: true }), timeoutMs: 60_000 });
+}
