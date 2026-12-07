@@ -373,3 +373,21 @@ async def fetch_ad_creatives(
         f"ad_account_id={act_id} pages={pages} rows={len(rows)}"
     )
     return rows
+
+
+def ad_account_variants(value: Any) -> List[str]:
+    """As duas grafias de uma conta de anúncios Meta ("act_123" e "123"), sem repetir.
+
+    Regra única: a sincronização (ads_sync) grava e o painel (dashboard_paid) lê com a mesma lista,
+    então nunca podem divergir sobre qual conta é a mesma."""
+    raw = str(value or "").strip()
+    if not raw:
+        return []
+    variants = [raw, raw.replace("act_", "", 1) if raw.startswith("act_") else f"act_{raw}"]
+    out: List[str] = []
+    for item in variants:
+        text = str(item or "").strip()
+        if text and text not in out:
+            out.append(text)
+    return out
+
