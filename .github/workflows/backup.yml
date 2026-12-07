@@ -71,6 +71,25 @@ jobs:
         env:
           RCLONE_CONFIG: ${{ secrets.RCLONE_CONFIG }}
 
+      - name: Conferir o destino antes de copiar
+        # Sem destino configurado o job copiava o banco inteiro e só falhava no envio, com uma mensagem do rclone
+        # ("didn't find section in config file"). Agora para no início dizendo o que falta.
+        if: steps.plan.outputs.what != 'verificar'
+        env:
+          RCLONE_CONFIG: ${{ secrets.RCLONE_CONFIG }}
+          BACKUP_PATH: ${{ secrets.BACKUP_PATH }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RCLONE_CONFIG" ]; then echo "falta o segredo RCLONE_CONFIG (destino do backup). Passo a passo: docs/BACKUP.md, seção Configurar"; exit 1; fi
+          if ! grep -q '^\[backup\]' ~/.config/rclone/rclone.conf; then echo "RCLONE_CONFIG precisa começar com a linha [backup] (nome do destino que o job usa)"; exit 1; fi
+          if [ -z "$BACKUP_PATH" ]; then echo "falta o segredo BACKUP_PATH (bucket/pasta no destino, ex.: mugoverso-backup/prod)"; exit 1; fi
+          if ! rclone lsf --max-depth 1 "backup:${BACKUP_PATH%%/*}" > /dev/null 2> err.txt; then
+            echo "o destino não respondeu: confira o bucket em BACKUP_PATH e a chave em RCLONE_CONFIG"
+            head -2 err.txt | sed -E 's/(key|secret|token|credentials)[^ ]*/<oculto>/Ig'
+            exit 1
+          fi
+          echo "destino ok"
+
       - name: Verificar conexão e senha (sem enviar nada)
         # Prova SUPABASE_DB_URL e BACKUP_PASSPHRASE antes de existir o destino: copia, criptografa,
         # abre de novo e confere o arquivo. Nada sai do runner e tudo é apagado no fim.
