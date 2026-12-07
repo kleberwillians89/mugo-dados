@@ -22,6 +22,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from . import email_builder, email_marketing, email_resend
 from .ig_supabase import sb_insert, sb_select, sb_update, sb_upsert
@@ -354,6 +355,8 @@ async def _send_email(client_id: str, cart: Dict[str, Any], contact: Dict[str, s
 
 
 async def _send_whatsapp(client_id: str, cart: Dict[str, Any], contact: Dict[str, str], settings: Dict[str, Any]) -> Tuple[str, str, Optional[str]]:
+    if not valid_recovery_url(cart.get("recovery_url")) or "link" not in settings.get("whatsapp_variables", []):
+        return "pulado", "link de recuperação inválido ou não configurado", None
     from . import whatsapp_native
     to = whatsapp_to(contact.get("phone"))
     if not to:
@@ -421,6 +424,38 @@ async def _advance(client_id: str, cart: Dict[str, Any], settings: Dict[str, Any
         patch["last_touch_at"] = _now().isoformat()
     await sb_update(CARTS, filters=filters, patch=patch, returning="minimal")
     return status
+
+
+def valid_recovery_url(value: Any) -> bool:
+    if not isinstance(value, str) or not value or any(c.isspace() for c in value):
+        return False
+    try:
+        url = urlsplit(value)
+        return bool(url.scheme == "https" and url.hostname and not url.username and not url.password and (url.path not in ("", "/") or url.query))
+    except ValueError:
+        return False
+
+
+async def activate_imported(client_id: str, checkout_id: Optional[str] = None) -> Dict[str, int]:
+    settings = await get_settings(client_id)
+    if not settings["enabled"] or not settings["steps"]:
+        raise CartError("RECOVERY_DISABLED", "Configure e ative a recuperação antes de liberar carrinhos.")
+    filters = {"client_id": f"eq.{client_id}", "status": "eq.pausado"}
+    if checkout_id is not None:
+        if not checkout_id.isdecimal():
+            raise CartError("INVALID_CHECKOUT", "Checkout inválido.")
+        filters["checkout_id"] = f"eq.{checkout_id}"
+    rows = await sb_select(CARTS, select="checkout_id,created_at_shop,recovery_url,contact_enc,accepts_marketing,phone_key,steps_done", filters=filters, limit=200)
+    result = {"queued": 0, "blocked": 0}
+    for cart in rows:
+        created = _dt(cart.get("created_at_shop"))
+        contact = _contact(cart)
+        if not created or _now() - created > timedelta(days=EXPIRE_DAYS) or not valid_recovery_url(cart.get("recovery_url")) or not (contact.get("email") or contact.get("phone")) or cart.get("steps_done"):
+            result["blocked"] += 1
+            continue
+        await sb_update(CARTS, filters={"client_id": f"eq.{client_id}", "checkout_id": f"eq.{cart['checkout_id']}", "status": "eq.pausado"}, patch={"status": "aberto", "next_step_at": first_due(created, settings["steps"], 0), "updated_at": _now().isoformat()}, returning="minimal")
+        result["queued"] += 1
+    return result
 
 
 async def process_due() -> Dict[str, Any]:

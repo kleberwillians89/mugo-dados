@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Mail, MessageCircle, Plus, Trash2 } from "lucide-react";
 import { formatDateTimeSaoPaulo } from "../../app/dataFormat";
 import {
-  CART_STATUS_LABEL, CART_VARIABLE_HINT, delayLabel, getCartRecovery, getWaTemplates, importShopifyCarts, previewCartEmail, registerCartWebhooks, saveCartSettings,
+  activateImportedCarts, CART_STATUS_LABEL, CART_VARIABLE_HINT, delayLabel, getCartRecovery, getWaTemplates, importShopifyCarts, previewCartEmail, registerCartWebhooks, saveCartSettings,
   type CartOverview, type CartStatus, type CartSettings, type CartStep, type HtmlReport, type WaNumber, type WaTemplate,
 } from "../../app/emailMarketing";
 import BlockEditor from "./BlockEditor";
@@ -16,7 +16,9 @@ const WA_VARS: { id: CartSettings["whatsapp_variables"][number]; label: string }
 ];
 const TOUCH_LABEL: Record<string, string> = { enviado: "enviado", simulado: "simulado", pulado: "pulado", falhou: "falhou" };
 
-export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: boolean; onOpenLists?: () => void }) {
+export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean; onOpenLists?: () => void }) {
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
   const [cartStatus, setCartStatus] = useState<CartStatus | "todos">("todos");
   const [data, setData] = useState<CartOverview | null>(null);
   const [settings, setSettings] = useState<CartSettings | null>(null);
@@ -51,7 +53,7 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
   const hasWa = settings.steps.some((st) => st.channel === "whatsapp");
   const hasEmail = settings.steps.some((st) => st.channel === "email");
   const approved = (wa?.templates || []).filter((t) => t.status === "APPROVED");
-  const canAutoSendWa = wa?.send_supported !== false;
+  const canAutoSendWa = wa?.send_supported === true;
   const chosen = approved.find((t) => t.name === settings.whatsapp_template);
   const usingHtml = htmlMode ?? !!settings.email_custom_html;
 
@@ -69,6 +71,64 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
         <p className="emNotice">Modo simulado{data.simulated.email && hasEmail ? " no e-mail" : ""}{data.simulated.email && hasEmail && data.simulated.whatsapp && hasWa ? " e" : ""}{data.simulated.whatsapp && hasWa ? " no WhatsApp" : ""}: a sequência roda e registra cada passo, mas nada é enviado até liberar no servidor.</p>
       ) : null}
 
+      <section className="emCard">
+        <div className="emCardHead"><strong>Recuperação automática: {data.settings.enabled ? "Ativa" : "Pausada"}</strong>
+          {canEdit ? <button type="button" className="ds-button is-primary" disabled={!!busy} onClick={() => {
+            if (!data.settings.enabled) { setConfigOpen(true); return; }
+            void run("pause", async () => { await saveCartSettings({ ...data.settings, enabled: false }); await load(); setMessage("Recuperação automática pausada."); });
+          }}>{data.settings.enabled ? "Pausar recuperação" : "Configurar e ativar"}</button> : null}
+          {canEdit && data.settings.enabled ? <button type="button" className="ds-button is-primary" disabled={!!busy || (hasWa && (!canAutoSendWa || data.simulated.whatsapp)) || (hasEmail && data.simulated.email)} onClick={() => {
+            if (!window.confirm("Colocar os carrinhos elegíveis na fila de recuperação?")) return;
+            void run("activate", async () => { const out = await activateImportedCarts(); await load(); setMessage(out.queued + " liberados · " + out.blocked + " bloqueados."); });
+          }}>Ativar todos</button> : null}
+          <button type="button" className="ds-button" aria-expanded={configOpen} onClick={() => setConfigOpen(!configOpen)}>{configOpen ? "Recolher configurações" : "Configurações"}</button>
+        </div>
+      </section>
+      {error ? <p className="emError" role="alert">{error}</p> : null}
+      {message ? <p className="emOk" role="status">{message}</p> : null}
+      <section className="emCard">
+        <div className="emCardHead">
+          <h2>Carrinhos da loja</h2>
+          {shopify && canEdit && <button className="ds-button" type="button" disabled={!!busy}
+            onClick={() => void run("import", async () => {
+              const result = await importShopifyCarts();
+              await load();
+              setCartStatus("todos");
+              setMessage(`${result.imported} importados para revisão · ${result.existing} já cadastrados.`);
+            })}>{busy === "import" ? "Importando…" : "Sincronizar loja"}</button>}
+          
+        </div>
+        <label className="emField">Filtrar por situação
+          <select value={cartStatus} onChange={event => setCartStatus(event.target.value as CartStatus | "todos")}>
+            <option value="todos">Todas as situações</option>
+            {Object.entries(CART_STATUS_LABEL).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+          </select>
+        </label>
+        {data.recent.length === 0 ? <p className="emEmpty">Nenhum carrinho abandonado nos últimos 30 dias{settings.webhooks_registered_at ? "" : " (o aviso de checkout ainda não foi ligado)"}.</p> : (
+          visibleCarts.length === 0 ? <p className="emEmpty">Nenhum carrinho recente nesta situação.</p> :
+          <div className="emTableWrap">
+            <table className="emTable">
+              <thead><tr><th>Quando</th><th>Itens</th><th>Valor</th><th>Último contato</th><th>Situação</th><th>Ação</th></tr></thead>
+              <tbody>
+                {visibleCarts.map((c) => (
+                  <tr key={c.checkout_id}>
+                    <td>{c.created_at ? formatDateTimeSaoPaulo(c.created_at) : "—"}</td>
+                    <td>{c.first_item || "—"}{c.items > 1 ? <small> + {c.items - 1}</small> : null}</td>
+                    <td>{money(c.value)}</td>
+                    <td>{c.last_touch ? `${c.last_touch.channel === "email" ? "E-mail" : "WhatsApp"} · ${TOUCH_LABEL[c.last_touch.status]}${c.last_touch.reason ? ` (${c.last_touch.reason})` : ""}` : "—"}</td>
+                    <td><span className={`emPill is-${c.status}`}>{CART_STATUS_LABEL[c.status]}</span>{c.recovered_value ? <small> {money(c.recovered_value)}</small> : null}</td>
+                    <td>{canEdit && c.status === "pausado" ? <button type="button" className="ds-button is-primary" disabled={!!busy || !data.settings.enabled || (hasWa && (!canAutoSendWa || data.simulated.whatsapp)) || (hasEmail && data.simulated.email)} onClick={() => {
+                      if (!window.confirm("Liberar este carrinho para a sequência de recuperação?")) return;
+                      void run("activate-one", async () => { const out = await activateImportedCarts(String(c.checkout_id)); await load(); setMessage(out.queued ? "Carrinho liberado para recuperação." : "Carrinho não elegível."); });
+                    }}>Recuperar</button> : null}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <div hidden={!configOpen}>
       {!shopify ? <section className="emCard emInbound" aria-label="Ligar a loja">
         <h2>Ligar a loja{data.provider ? ` (${data.provider === "fbits" ? "Wake/FBITS" : data.provider})` : ""}</h2>
         <p className="emMuted">Funciona com qualquer plataforma: Wake/FBITS, Nuvemshop, VTEX, Tray, WooCommerce, Loja Integrada ou uma automação (Zapier, Make, n8n).
@@ -90,7 +150,7 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
           <section className="emCard">
             <header className="emCardHead">
               <div>
-                <h2>Sequência</h2>
+                <h2>Sequência de recuperação</h2>
                 <p className="emMuted">Contado a partir do abandono. Antes de cada passo o MUGOVERSO confere se a pessoa já comprou.</p>
               </div>
               <label className="emSwitch">
@@ -120,46 +180,16 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
             {canEdit && settings.steps.length < 5 ? (
               <button type="button" className="emChip" onClick={() => {
                 const last = settings.steps[settings.steps.length - 1]?.delay_minutes || 60;
-                change({ steps: [...settings.steps, { channel: "email", delay_minutes: DELAYS.find((d) => d > last) || 10080 }] });
+                change({ steps: [...settings.steps, { channel: "whatsapp", delay_minutes: DELAYS.find((d) => d > last) || 10080 }] });
               }}><Plus size={13} aria-hidden="true" /> Passo</button>
             ) : null}
             <p className="emHint">Instagram não entra: a Meta só deixa a marca mandar Direct para quem escreveu nas últimas 24 h, e o checkout não traz o @ da pessoa.</p>
           </section>
 
-          {hasEmail ? (
-            <section className="emCard">
-              <h3>E-mail do carrinho</h3>
-              <label className="emField"><span>Assunto</span>
-                <input value={settings.email_subject} disabled={!canEdit} onChange={(e) => change({ email_subject: e.target.value })} /></label>
-              <label className="emField"><span>Quem recebe</span>
-                <select value={settings.email_consent} disabled={!canEdit} onChange={(e) => change({ email_consent: e.target.value as CartSettings["email_consent"] })}>
-                  <option value="todos">Todos que deixaram o e-mail no checkout (lembrete, com descadastro)</option>
-                  <option value="consentimento">Só quem aceitou receber marketing</option>
-                </select></label>
-              <div className="emCardHead">
-                <span className="emMuted">Conteúdo</span>
-                <div className="ds-segmented" role="group" aria-label="Modo do e-mail do carrinho">
-                  <button type="button" aria-pressed={!usingHtml} disabled={!canEdit} onClick={() => { setHtmlMode(false); change({ email_custom_html: null }); }}>Blocos</button>
-                  <button type="button" aria-pressed={usingHtml} disabled={!canEdit} onClick={() => setHtmlMode(true)}>HTML próprio</button>
-                </div>
-              </div>
-              {usingHtml ? (
-                <HtmlInput value={settings.email_custom_html || ""} disabled={!canEdit} report={report}
-                  hint={`Variáveis: ${CART_VARIABLE_HINT} · {{produtos}} insere os itens do carrinho`}
-                  onChange={(email_custom_html) => change({ email_custom_html })} />
-              ) : (
-                <>
-                  <p className="emHint">Variáveis: {CART_VARIABLE_HINT}</p>
-                  <BlockEditor design={settings.email_design} allowProducts disabled={!canEdit} onChange={(email_design) => change({ email_design })} />
-                </>
-              )}
-            </section>
-          ) : null}
-
           {hasWa && !canAutoSendWa ? <p className="emNotice" role="status">Modelos desta marca disponíveis para consulta, mas a recuperação automática ainda não envia pelo CRM próprio. O WhatsApp ficará em modo de simulação até integrar esse transmissor.</p> : null}
         {hasWa ? (
             <section className="emCard">
-              <h3>WhatsApp do carrinho</h3>
+              <h3>WhatsApp — canal principal</h3>
               {waError ? <p className="emError" role="alert">Não foi possível carregar os templates do WhatsApp.</p>
                 : !wa ? <p className="emMuted">Carregando templates do WhatsApp…</p>
                 : approved.length === 0 ? <p className="emNotice">Nenhum template aprovado foi encontrado para esta marca.</p> : null}
@@ -203,8 +233,39 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
             </section>
           ) : null}
 
-          {error ? <p className="emError" role="alert">{error}</p> : null}
-          {message ? <p className="emOk">{message}</p> : null}
+          {hasEmail ? (
+            <section className="emCard">
+              <button type="button" className="ds-button" aria-expanded={emailOpen} onClick={() => setEmailOpen(!emailOpen)}>{emailOpen ? "Recolher e-mail" : "Configurar e-mail"}</button>
+              <div hidden={!emailOpen}>
+              <label className="emField"><span>Assunto</span>
+                <input value={settings.email_subject} disabled={!canEdit} onChange={(e) => change({ email_subject: e.target.value })} /></label>
+              <label className="emField"><span>Quem recebe</span>
+                <select value={settings.email_consent} disabled={!canEdit} onChange={(e) => change({ email_consent: e.target.value as CartSettings["email_consent"] })}>
+                  <option value="todos">Todos que deixaram o e-mail no checkout (lembrete, com descadastro)</option>
+                  <option value="consentimento">Só quem aceitou receber marketing</option>
+                </select></label>
+              <div className="emCardHead">
+                <span className="emMuted">Conteúdo</span>
+                <div className="ds-segmented" role="group" aria-label="Modo do e-mail do carrinho">
+                  <button type="button" aria-pressed={!usingHtml} disabled={!canEdit} onClick={() => { setHtmlMode(false); change({ email_custom_html: null }); }}>Blocos</button>
+                  <button type="button" aria-pressed={usingHtml} disabled={!canEdit} onClick={() => setHtmlMode(true)}>HTML próprio</button>
+                </div>
+              </div>
+              {usingHtml ? (
+                <HtmlInput value={settings.email_custom_html || ""} disabled={!canEdit} report={report}
+                  hint={`Variáveis: ${CART_VARIABLE_HINT} · {{produtos}} insere os itens do carrinho`}
+                  onChange={(email_custom_html) => change({ email_custom_html })} />
+              ) : (
+                <>
+                  <p className="emHint">Variáveis: {CART_VARIABLE_HINT}</p>
+                  <BlockEditor design={settings.email_design} allowProducts disabled={!canEdit} onChange={(email_design) => change({ email_design })} />
+                </>
+              )}
+              </div>
+            </section>
+          ) : null}
+
+
           {canEdit ? (
             <div className="emActions">
               {shopify ? <button type="button" className="ds-button" disabled={!!busy}
@@ -214,56 +275,19 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
                   await load();
                 })}>{busy === "hooks" ? "Ligando…" : settings.webhooks_registered_at ? "Religar aviso de checkout" : "Ligar aviso de checkout na Shopify"}</button> : null}
               <button type="button" className="ds-button is-primary" disabled={!!busy}
-                onClick={() => void run("save", async () => { setSettings((await saveCartSettings(settings)).settings); setMessage("Recuperação de carrinho salva."); })}>
-                {busy === "save" ? "Salvando…" : "Salvar"}</button>
+                onClick={() => void run("save", async () => { await saveCartSettings(settings); await load(); setMessage("Recuperação de carrinho salva."); })}>
+                {busy === "save" ? "Salvando…" : settings.enabled ? "Salvar e ativar automação" : "Salvar configurações"}</button>
             </div>
           ) : null}
         </div>
 
-        {hasEmail ? (
+        {hasEmail && emailOpen ? (
           <EmailPreview deps={[settings.email_design, settings.email_subject, usingHtml ? settings.email_custom_html : null]} onReport={setReport}
             load={() => previewCartEmail(settings.email_design, settings.email_subject, usingHtml ? settings.email_custom_html : null)} />
         ) : <div />}
       </div>
 
-      <section className="emCard">
-        <div className="emCardHead">
-          <h2>Últimos carrinhos</h2>
-          {shopify && canEdit && <button className="ds-button" type="button" disabled={!!busy}
-            onClick={() => void run("import", async () => {
-              const result = await importShopifyCarts();
-              await load();
-              setCartStatus("todos");
-              setMessage(`${result.imported} importados para revisão · ${result.existing} já cadastrados.`);
-            })}>{busy === "import" ? "Importando…" : "Importar carrinhos da Shopify"}</button>}
-          {onOpenLists && <button className="ds-button" type="button" onClick={onOpenLists}>Listas de clientes</button>}
-        </div>
-        <label className="emField">Filtrar por situação
-          <select value={cartStatus} onChange={event => setCartStatus(event.target.value as CartStatus | "todos")}>
-            <option value="todos">Todas as situações</option>
-            {Object.entries(CART_STATUS_LABEL).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
-          </select>
-        </label>
-        {data.recent.length === 0 ? <p className="emEmpty">Nenhum carrinho abandonado nos últimos 30 dias{settings.webhooks_registered_at ? "" : " (o aviso de checkout ainda não foi ligado)"}.</p> : (
-          visibleCarts.length === 0 ? <p className="emEmpty">Nenhum carrinho recente nesta situação.</p> :
-          <div className="emTableWrap">
-            <table className="emTable">
-              <thead><tr><th>Quando</th><th>Itens</th><th>Valor</th><th>Último contato</th><th>Situação</th></tr></thead>
-              <tbody>
-                {visibleCarts.map((c) => (
-                  <tr key={c.checkout_id}>
-                    <td>{c.created_at ? formatDateTimeSaoPaulo(c.created_at) : "—"}</td>
-                    <td>{c.first_item || "—"}{c.items > 1 ? <small> + {c.items - 1}</small> : null}</td>
-                    <td>{money(c.value)}</td>
-                    <td>{c.last_touch ? `${c.last_touch.channel === "email" ? "E-mail" : "WhatsApp"} · ${TOUCH_LABEL[c.last_touch.status]}${c.last_touch.reason ? ` (${c.last_touch.reason})` : ""}` : "—"}</td>
-                    <td><span className={`emPill is-${c.status}`}>{CART_STATUS_LABEL[c.status]}</span>{c.recovered_value ? <small> {money(c.recovered_value)}</small> : null}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      </div>
     </div>
   );
 }
