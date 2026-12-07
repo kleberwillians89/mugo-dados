@@ -1,0 +1,11 @@
+# C2a — política de delegação por contrato
+
+Base pura, sem ativação de rotas ou mudança no Cadastro atual. O contrato limita os módulos disponíveis; os códigos individuais continuam no catálogo canônico. A elegibilidade é somente um limite de concessão, não uma autorização de leitura, execução ou consumo de IA.
+
+- Administrador local pleno: pode conceder e retirar explicitamente códigos elegíveis, inclusive os opt-ins Social Media e aprovação interna quando contratados. Relatório com IA continua autorização explícita e separada. Não ganha papel interno.
+- Gestor delegado: precisa de team.view e team.edit, não altera administrador pleno, não modifica autorização paga, não amplia nem revoga direitos acima dos próprios códigos.
+- Contas internas e edição do próprio acesso ficam fora do plano. A exceção existente de geração própria de relatório requer revisão separada.
+- Presets, acesso total e ver tudo não são convertidos em novas concessões implícitas pelo planejador; o futuro escritor deve tratar essas flags e dependências canônicas, sem criar permissões latentes fora do contrato. Direitos antigos fora do contrato não se tornam autorizados por este plano; a projeção efetiva e a revogação precisam ser integradas.
+- CRM/WhatsApp compartilham origins, CRM/e-mail compartilham customers, Clipping/Benchmark compartilham clipping. A elegibilidade por qualquer produto não autoriza os demais: a rota deve checar o produto exato e suas fontes. Calendário/Aprovação Final dependem de Social Media. Tarefas básicas e Cadastro são infraestrutura; tasks.approve ainda depende do contrato editorial. Central, IA da marca e Integrações ficam fora da delegação enquanto a revisão das fontes e ações não estiver concluída.
+
+Próxima entrega: integrar a política à API de Cadastro, com leitura fresca de ator, alvo e contrato; projeção de permissões efetivas, escrita atômica e proteção de mudanças concorrentes; testar criação, atualização, revogação e remoção. Expor no Cadastro existente somente os controles pertinentes ao contrato. Não habilitar a allowlist comercial de clientes reais até concluir a revisão das rotas e fontes. Nenhuma migration ou modificação de configuração de produção nesta PR.
