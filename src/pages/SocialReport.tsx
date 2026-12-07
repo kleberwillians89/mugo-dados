@@ -297,7 +297,7 @@ function LegacySocialReport({ isAgency = false, onPreview }: { isAgency?: boolea
 
   return <Shell title="Relatório social" variant="editorial"><div className="ds-page studioPage srPage">
     <PageHeader company={brand} title="Relatório social" controls={<div className="studioControls">
-      {onPreview?<button type="button" className="ds-button" onClick={onPreview}>Relatório estratégico · prévia</button>:null}
+      {onPreview?<button type="button" className="ds-button" onClick={onPreview}>Relatório estratégico</button>:null}
       <label className="srMonthPick">Mês<input type="month" value={month} max={new Date().toISOString().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} /></label>
       {isAgency ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => void closeMonth()}>{busy === "close" ? "Fechando o mês… (até 3 min)" : monthly?.exists ? "Atualizar números do mês" : "Fechar o mês"}</button> : null}
       {isAgency && !monthly?.exists ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => void build()}>{busy === "build" ? "Buscando na Meta… (até 2 min)" : d ? "Atualizar só o social" : "Gerar só o social"}</button> : null}
@@ -335,13 +335,12 @@ function LegacySocialReport({ isAgency = false, onPreview }: { isAgency?: boolea
 
 /** Strategic report follows existing module permissions; legacy release is unchanged. */
 export default function SocialReport({isAgency=false,canEditReport=false}:{isAgency?:boolean;canEditReport?:boolean}){
-  const [preview,setPreview]=useState(false);
+  const [legacy,setLegacy]=useState(false);
   const clientId=getActiveClientId();
   const brand=getActiveClientName()||"Marca";
-  if(preview)return <Shell title="Relatório" variant="editorial"><div className="ds-page studioPage">
-    <PageHeader company={brand} title="Relatório estratégico" controls={<button type="button" className="ds-button" onClick={()=>setPreview(false)}>Voltar ao relatório mensal</button>}/>
-    <p className="libHint">Prévia do relatório estratégico. O relatório mensal permanece intacto.</p>
+  if(legacy)return <LegacySocialReport isAgency={isAgency} onPreview={()=>setLegacy(false)}/>;
+  return <Shell title="Relatório" variant="editorial"><div className="ds-page studioPage">
+    <PageHeader company={brand} title="Relatório estratégico" controls={<button type="button" className="ds-button" onClick={()=>setLegacy(true)}>Relatório social anterior</button>}/>
     <StrategicReport key={clientId} clientId={clientId} canEdit={canEditReport}/>
   </div></Shell>;
-  return <LegacySocialReport isAgency={isAgency} onPreview={()=>setPreview(true)}/>;
 }
