@@ -140,6 +140,23 @@ def metrics(rows):
     return result
 
 
+def freshness_row(key, row):
+    """Situação de uma fonte para get_data_freshness.
+
+    Conectada, já sincronizou um dia e parou: é "atrasada" mesmo sem dado no período. Antes saía
+    stale=false e "sem_dados", e uma fonte parada (ex.: Meta da Curavino desde 07/11) parecia só vazia.
+    """
+    from services.freshness import source_freshness
+    has_data = row.get("status") in {"available", "partial"}
+    provider = "meta_ads" if key == "meta" else key
+    fresh = source_freshness(provider, row.get("last_sync_at"), data_available=has_data)
+    sync_stalled = bool(row.get("connected") and row.get("last_sync_at")
+                        and source_freshness(provider, row.get("last_sync_at"), data_available=True).get("stale"))
+    stale = bool(fresh.get("stale") or sync_stalled)
+    status = "atrasada" if stale else "ok" if has_data else "sem_dados"
+    return {**row, "status": status, "stale": stale, "coverage_status": row.get("status")}
+
+
 async def snapshot(cid, window):
     if (date.fromisoformat(window["end"]) - date.fromisoformat(window["start"])).days >= 366:
         raise ToolFailure("O serviço canônico existente suporta até 366 dias. Reduza o período; os dados não foram recortados nem somados artificialmente.")
@@ -469,14 +486,10 @@ async def _read(uid, name, cid, window, provider, pilots):
                 "by_hour": [{"hour": h.get("hour"), "followers_online": number(h.get("followers_online"))} for h in online.get("by_hour", [])[:24] if hours_ok.fullmatch(str(h.get("hour")))]},
             "observacoes": [str(n)[:200] for n in data.get("observacoes", [])[:6]]}
     if name == "get_data_freshness":
-        from services.freshness import source_freshness
         by_id = {r["id"]: r for r in sources}
         result = []
         for key in ("meta", "google_ads", "ga4", "shopify", "fbits", "instagram"):
-            row = by_id.get(key, {"id": key, "connected": False, "status": "unavailable"})
-            fresh = source_freshness("meta_ads" if key == "meta" else key, row.get("last_sync_at"), data_available=row.get("status") in {"available", "partial"})
-            result.append({**row, "status": "sem_dados" if row.get("status") not in {"available", "partial"} else "atrasada" if fresh.get("stale") else "ok",
-                "stale": fresh.get("stale"), "coverage_status": row.get("status")})
+            result.append(freshness_row(key, by_id.get(key, {"id": key, "connected": False, "status": "unavailable"})))
         return {"sources": result, "observacoes": ["Consulte a cobertura antes de comparar fontes; tentativa ou coleta parcial não atesta sucesso integral."]}
     if name == "get_customer_summary":
         return {"total": None, "repurchase_rate": None, "ticket_by_group": None,

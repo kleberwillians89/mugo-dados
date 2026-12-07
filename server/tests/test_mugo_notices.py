@@ -77,7 +77,7 @@ class RuleTests(unittest.TestCase):
         for piece in ("falhou ao publicar", "Motivo: Mídia inválida", "pagamento pendente", "Meta Ads caiu",
                       "sai em 5 dias e ainda está em rascunho", "1 post dos próximos 3 dias"):
             self.assertIn(piece, text)
-        self.assertTrue(all(n["urgent"] == (n["kind"] in ("publicacao_falhou", "conta_sem_saldo")) for n in out))
+        self.assertTrue(all(n["urgent"] == (n["kind"] in ("publicacao_falhou", "conta_sem_saldo", "integracao_caida")) for n in out))
         self.assertFalse(any(n["client_visible"] for n in out))
 
     def test_spend_cap_and_nothing_when_all_is_fine(self):
