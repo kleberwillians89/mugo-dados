@@ -1,3 +1,4 @@
+import CrmOverview from "../components/CrmOverview";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { ArrowRight, BarChart3, CalendarDays, FileText, HeartPulse, Instagram, Linkedin, Mail, Megaphone, MessageCircle, MessageSquare, Music2, PenLine, Pin, Search, ShoppingCart, Sparkles, Target, UserPlus, Users } from "lucide-react";
 import { getActiveClientName } from "../app/activeClient";
@@ -163,18 +164,10 @@ export default function ProcessEntry({ kind, canView, canUse, onOpen }: Props) {
   }
 
   if (kind === "analysis") {
-    const actions: Tool[] = [
-      { label: "Recuperar carrinhos", description: "Acompanhe checkouts e libere a recuperação.", route: "crm_carts", icon: ShoppingCart },
-      { label: "Ativar automações", description: "Deixe sua loja trabalhar automaticamente.", route: "crm_flows", icon: Sparkles },
-      { label: "Consultar clientes", description: "Conheça a base e o histórico de compras.", route: "customers", icon: Users },
-      { label: "Conversar com clientes", description: "Responda e envie mensagens.", route: "whatsapp", icon: MessageCircle },
-    ];
     return <Shell title="CRM" variant="editorial"><div className="ds-page processEntryPage crmHome">
-      <PageHeader company={getActiveClientName() || "empresa"} title="Central de vendas" />
-      <p className="processEntryLead">Suas oportunidades comerciais em um só lugar.</p>
-      <section className="crmHomeActions"><h2>Ações rápidas</h2>
-      <div className="crmHomeGrid">{actions.filter(a => canView(a.route)).map(a => { const Icon = a.icon; return <a key={a.route} className="crmHomeCard planningStartCard" href={getPathForRoute(a.route)} onClick={e => open(e, a.route)}><span className="crmHomeIcon planningStartIcon"><Icon size={21}/></span><span><strong>{a.label}</strong><small>{a.description}</small></span><ArrowRight size={18}/></a>; })}</div></section>
-      <nav className="processHomeInformation" aria-label="Análises complementares">{tools.filter(t => t.route === "social_report" || t.route === "brand_health").map(t => <a key={t.route} href={getPathForRoute(t.route)} onClick={e => open(e,t.route)}>{t.label}<ArrowRight size={15}/></a>)}</nav>
+      <PageHeader company={getActiveClientName() || "empresa"} title="CRM" />
+      <p className="processEntryLead">Relacionamento, vendas e retenção em um só lugar.</p>
+      <CrmOverview canView={canView} onOpen={onOpen}/>
     </div></Shell>;
   }
 
