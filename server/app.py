@@ -1173,7 +1173,7 @@ async def api_campaigns_muse_analysis(
         logging.getLogger(__name__).warning("Muse analysis unavailable: %s", exc.code)
     # Keep the existing specialist endpoint compatible; opt into synthesis explicitly.
     if unified:
-        from services.studio_llm import STR, arr, llm_json, obj
+        from services.studio_llm import STR, NUM, arr, llm_json, obj
         try:
             consolidated = await llm_json(
                 client_id=cid, brand="estrategia", guidance=False, timeout=45,
@@ -1187,11 +1187,13 @@ async def api_campaigns_muse_analysis(
                 "Compare resultados apenas entre objetivos equivalentes; CTR de tráfego não é referência de sucesso para reconhecimento. Não infira vendas por cliques nem causalidade por correlação. "
                 "Se não houver plano aprovado ou mensuração confiável, não proponha aumento ou realocação de verba; priorize investigação. "
                 "Em português brasileiro, proponha até quatro ações fundamentadas, sem executar alterações. "
-                "Para cada recomendação estruturada, use campaign_id real, ação, justificativa e risco. Não invente IDs.",
+                "Para cada recomendação estruturada, use campaign_id real, ação, justificativa e risco. Não invente IDs. "
+                "operation deve ser review, pause ou reduce_budget. proposed_daily_budget é zero exceto para reduce_budget. "
+                "Só proponha redução com plano aprovado, orçamento diário conhecido em BRL e evidência suficiente. Nunca proponha pausa apenas por ausência de compras.",
                 prompt=json.dumps({"context": {**result["context"], "ad_evidence": (result["context"].get("ad_evidence") or [])[:12]}, "campaigns": campaigns[:30],
                                    "specialist_analysis": analysis[:8000]}, ensure_ascii=False, default=str),
                 schema_name="media_unified_analysis",
-                schema=obj({"diagnostico": STR, "evidencias": arr(STR), "acoes": arr(STR), "limitacoes": arr(STR), "recommendations": arr(obj({"campaign_id": STR, "action": STR, "reason": STR, "risk": STR}))}),
+                schema=obj({"diagnostico": STR, "evidencias": arr(STR), "acoes": arr(STR), "limitacoes": arr(STR), "recommendations": arr(obj({"campaign_id": STR, "action": STR, "reason": STR, "risk": STR, "operation": STR, "proposed_daily_budget": NUM}))}),
             )
             known = {str(row["id"]): row for row in campaigns if row.get("id") and row.get("status") == "ACTIVE"}
             recommendations = []
@@ -1200,7 +1202,9 @@ async def api_campaigns_muse_analysis(
                     break
                 target = known.get(item.get("campaign_id"))
                 if target and all(isinstance(item.get(k), str) and item[k].strip() for k in ("action", "reason", "risk")):
-                    recommendations.append({"campaign_id": str(target["id"]), "campaign_name": target.get("name"), "action": item["action"][:500], "reason": item["reason"][:1000], "risk": item["risk"][:500]})
+                    from services.media_review import review_operation
+                    operation = review_operation(item, target, planning, result["context"].get("currency"))
+                    recommendations.append({"campaign_id": str(target["id"]), "campaign_name": target.get("name"), "action": item["action"][:500], "reason": item["reason"][:1000], "risk": item["risk"][:500], **operation})
             analysis = "\n\n".join(
                 ["## Diagnóstico", consolidated["diagnostico"]] +
                 [part for key, title in (("evidencias", "Evidências"), ("acoes", "Próximas ações"), ("limitacoes", "Limitações"))
