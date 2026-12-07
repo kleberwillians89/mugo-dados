@@ -16,10 +16,10 @@ import "../styles/emailMarketing.css";
 type Tab = "campanhas" | "listas" | "fluxos" | "carrinho" | "remetente";
 const TABS = [
   { id: "campanhas", label: "Campanhas" },
-  { id: "listas", label: "Listas" },
-  { id: "fluxos", label: "Fluxos automáticos" },
-  { id: "carrinho", label: "Carrinho abandonado" },
-  { id: "remetente", label: "Remetente" },
+  { id: "listas", label: "Segmentações" },
+  { id: "fluxos", label: "Automações" },
+  { id: "carrinho", label: "Carrinhos abandonados" },
+  { id: "remetente", label: "Configurações de envio" },
 ];
 
 /** E-mail marketing (Resend) e recuperação de carrinho (e-mail + WhatsApp) da marca ativa. */
@@ -41,7 +41,7 @@ export default function EmailMarketing({ initialTab, canOpenIntegrations = false
         <PageHeader company={getActiveClientName()} title="E-mail marketing"
           dateline={<span>Campanhas, fluxos automáticos e recuperação de carrinho por e-mail e WhatsApp. E-mail pelo Resend.</span>}
           controls={<SegmentedControl ariaLabel="Seções" value={tab} onSelect={(id) => setTab(id as Tab)} options={TABS} />} />
-        <IntelDigest consumer="email" title="Ideias de e-mail" draftLabel="Criar rascunho de e-mail" canDraft={canEdit} />
+        {tab === "campanhas" ? <IntelDigest consumer="email" title="Sugestões da Mugô IA" draftLabel="Criar rascunho de e-mail" canDraft={canEdit} /> : null}
         {/* O status do remetente é lido uma vez e vale para as três abas. */}
         <div hidden={tab !== "remetente"}><SenderPanel canEdit={canEdit} onStatus={onStatus} /></div>
         {notice ? <p className="emNotice">{notice}</p> : null}
