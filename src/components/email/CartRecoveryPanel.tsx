@@ -17,6 +17,7 @@ const WA_VARS: { id: CartSettings["whatsapp_variables"][number]; label: string }
 const TOUCH_LABEL: Record<string, string> = { enviado: "enviado", simulado: "simulado", pulado: "pulado", falhou: "falhou" };
 
 export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: boolean; onOpenLists?: () => void }) {
+  const [view, setView] = useState<"carrinhos" | "configuracao">("carrinhos");
   const [cartStatus, setCartStatus] = useState<CartStatus | "todos">("todos");
   const [data, setData] = useState<CartOverview | null>(null);
   const [settings, setSettings] = useState<CartSettings | null>(null);
@@ -57,6 +58,13 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
 
   return (
     <div className="emCart">
+      <div className="ds-segmented" role="group" aria-label="Recuperação de carrinhos">
+        <button type="button" aria-pressed={view === "carrinhos"} onClick={() => setView("carrinhos")}>Carrinhos e resultados</button>
+        <button type="button" aria-pressed={view === "configuracao"} onClick={() => setView("configuracao")}>Configurar automação</button>
+      </div>
+      <p className="emHint">Automação salva: {data.settings.enabled ? "Ativa" : "Desativada"} · Envio aceito não significa entrega confirmada.</p>
+      {error ? <p className="emError" role="alert">{error}</p> : null}
+      {message ? <p className="emOk" role="status">{message}</p> : null}
       <dl className="emKpis">
         <div><dt>Carrinhos abandonados</dt><dd>{s.carts.toLocaleString("pt-BR")}</dd><small>{money(s.abandoned_value)} deixados</small></div>
         <div><dt>Contatados</dt><dd>{s.contacted.toLocaleString("pt-BR")}</dd><small>{s.open} em andamento</small></div>
@@ -69,6 +77,7 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
         <p className="emNotice">Modo simulado{data.simulated.email && hasEmail ? " no e-mail" : ""}{data.simulated.email && hasEmail && data.simulated.whatsapp && hasWa ? " e" : ""}{data.simulated.whatsapp && hasWa ? " no WhatsApp" : ""}: a sequência roda e registra cada passo, mas nada é enviado até liberar no servidor.</p>
       ) : null}
 
+      <div hidden={view !== "configuracao"}>
       {!shopify ? <section className="emCard emInbound" aria-label="Ligar a loja">
         <h2>Ligar a loja{data.provider ? ` (${data.provider === "fbits" ? "Wake/FBITS" : data.provider})` : ""}</h2>
         <p className="emMuted">Funciona com qualquer plataforma: Wake/FBITS, Nuvemshop, VTEX, Tray, WooCommerce, Loja Integrada ou uma automação (Zapier, Make, n8n).
@@ -90,7 +99,7 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
           <section className="emCard">
             <header className="emCardHead">
               <div>
-                <h2>Sequência</h2>
+                <h2>Jornada de recuperação</h2>
                 <p className="emMuted">Contado a partir do abandono. Antes de cada passo o MUGOVERSO confere se a pessoa já comprou.</p>
               </div>
               <label className="emSwitch">
@@ -128,7 +137,7 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
 
           {hasEmail ? (
             <section className="emCard">
-              <h3>E-mail do carrinho</h3>
+              <h3>Mensagem por e-mail</h3>
               <label className="emField"><span>Assunto</span>
                 <input value={settings.email_subject} disabled={!canEdit} onChange={(e) => change({ email_subject: e.target.value })} /></label>
               <label className="emField"><span>Quem recebe</span>
@@ -159,7 +168,7 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
           {hasWa && !canAutoSendWa ? <p className="emNotice" role="status">Modelos desta marca disponíveis para consulta, mas a recuperação automática ainda não envia pelo CRM próprio. O WhatsApp ficará em modo de simulação até integrar esse transmissor.</p> : null}
         {hasWa ? (
             <section className="emCard">
-              <h3>WhatsApp do carrinho</h3>
+              <h3>Mensagem por WhatsApp</h3>
               {waError ? <p className="emError" role="alert">Não foi possível carregar os templates do WhatsApp.</p>
                 : !wa ? <p className="emMuted">Carregando templates do WhatsApp…</p>
                 : approved.length === 0 ? <p className="emNotice">Nenhum template aprovado foi encontrado para esta marca.</p> : null}
@@ -203,8 +212,7 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
             </section>
           ) : null}
 
-          {error ? <p className="emError" role="alert">{error}</p> : null}
-          {message ? <p className="emOk">{message}</p> : null}
+
           {canEdit ? (
             <div className="emActions">
               {shopify ? <button type="button" className="ds-button" disabled={!!busy}
@@ -215,7 +223,7 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
                 })}>{busy === "hooks" ? "Ligando…" : settings.webhooks_registered_at ? "Religar aviso de checkout" : "Ligar aviso de checkout na Shopify"}</button> : null}
               <button type="button" className="ds-button is-primary" disabled={!!busy}
                 onClick={() => void run("save", async () => { setSettings((await saveCartSettings(settings)).settings); setMessage("Recuperação de carrinho salva."); })}>
-                {busy === "save" ? "Salvando…" : "Salvar"}</button>
+                {busy === "save" ? "Salvando…" : settings.enabled ? "Salvar e manter automação ativa" : "Salvar automação desativada"}</button>
             </div>
           ) : null}
         </div>
@@ -226,7 +234,8 @@ export default function CartRecoveryPanel({ canEdit, onOpenLists }: { canEdit: b
         ) : <div />}
       </div>
 
-      <section className="emCard">
+      </div>
+      <section className="emCard" hidden={view !== "carrinhos"}>
         <div className="emCardHead">
           <h2>Últimos carrinhos</h2>
           {shopify && canEdit && <button className="ds-button" type="button" disabled={!!busy}
