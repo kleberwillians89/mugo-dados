@@ -137,6 +137,10 @@ def compose_source(provider, connection, jobs, locks, daily, start, end, *, now,
     elif not success or (not data_at and not coverage_end): state = "no_data"
     elif not coverage_end or coverage_end < end: state = "attention"
     else: state = "synced"
+    # Google autorizado sem propriedade (GA4) ou conta (Ads) escolhida nunca coleta: não conta como conectado.
+    setup_key = {"ga4": "ga4_property_id", "google_ads": "google_ads_customer_id"}.get(provider)
+    if connection and setup_key and not str(metadata.get(setup_key) or "").strip():
+        connection, state, code = None, "no_data", "SETUP_REQUIRED"
     return {"provider": provider, "dataset": provider, "connected": bool(connection) and not row.get("disconnected_at") and row.get("status") != "disconnected",
             "last_attempt_at": attempt, "last_successful_sync_at": success, "last_data_at": data_at,
             "last_data_semantics": "latest_persisted_metric_day_in_selected_period",

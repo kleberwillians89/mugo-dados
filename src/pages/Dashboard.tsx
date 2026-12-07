@@ -8,7 +8,6 @@ import PeriodTransition from "../components/data/PeriodTransition";
 import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import Shell from "../components/Shell";
-import MediaTable from "../components/MediaTable";
 import CommentsPanel from "../components/CommentsPanel";
 import NotesPanel from "../components/NotesPanel";
 import MetaBlockBoundary from "../components/dashboard/MetaBlockBoundary";
@@ -23,7 +22,6 @@ import HeroFigure from "../components/data/HeroFigure";
 import KpiFigure from "../components/data/KpiFigure";
 import PageHeader from "../components/data/PageHeader";
 import PeriodSelector from "../components/data/PeriodSelector";
-import SegmentedControl from "../components/data/SegmentedControl";
 import TrendChart from "../components/data/TrendChart";
 import useClientIntegrations from "../hooks/useClientIntegrations";
 import { readOnce } from "../hooks/dashboard/readOnce";
@@ -31,9 +29,7 @@ import useSectionDemand from "../hooks/useSectionDemand";
 import {
   formatCalendarRange,
   formatCompactInteger,
-  formatCurrency,
   formatInteger,
-  formatPercent,
   uniquePeak,
 } from "../app/dataFormat";
 
@@ -63,8 +59,8 @@ import {
 import { useDashboardSnapshot } from "../app/DashboardDataContext";
 import { hasInstagramSnapshotData } from "../app/dashboardDataState";
 
-import { getMonth, monthsList, pct } from "../app/aggregate";
-import { aggregateInstagramOrganic, topInstagramContent, type ContentMetric } from "../app/instagramOrganic";
+import { getMonth, monthsList } from "../app/aggregate";
+import { aggregateInstagramOrganic } from "../app/instagramOrganic";
 import { followerGrowthForPeriod } from "../app/followerGrowth";
 
 import type {
@@ -92,6 +88,9 @@ import "../styles/dashboard.css";
 import "../styles/channel-report.css";
 
 import InstagramTrend from "./dashboard/InstagramTrend";
+import MetaCreativesSection from "./dashboard/MetaCreativesSection";
+import InstagramContentSection from "./dashboard/InstagramContentSection";
+import MonthCompareSection from "./dashboard/MonthCompareSection";
 import {
   dashLog,
   safe,
@@ -101,9 +100,6 @@ import {
   formatUpdatedAtLabel,
   type MetaMetricKey,
   type ChartGranularity,
-  mediaInsightValue,
-  CONTENT_RANKING_OPTIONS,
-  MONTH_COMPARE_ROWS,
   pickMetaIntegration,
   isWholeMonthRange,
   periodPresetFromRange,
@@ -145,7 +141,6 @@ export default function Dashboard({
   } = usePeriod();
   const period = getSelectedPeriodRange(ensureDashboardPeriod(periodState));
   const [activeMetric, setActiveMetric] = useState<MetaMetricKey>(metricFromKpi("reach"));
-  const [topContentMetric, setTopContentMetric] = useState<ContentMetric>("reach");
   const [chartGranularity, setChartGranularity] = useState<ChartGranularity>("daily");
   const [paidCampaignFilter, setPaidCampaignFilter] = useState("");
   const [paidAdsetFilter, setPaidAdsetFilter] = useState("");
@@ -973,16 +968,6 @@ export default function Dashboard({
   const deferredComments = useDeferredValue(comments);
   const deferredTopWords = useDeferredValue(topWords);
   const deferredNotes = useDeferredValue(notes);
-  const contentMetricCards = useMemo(() => [
-    { label: "Publicações", value: organicContent.eligibleContentCount, coverage: null },
-    { label: "Reels", value: organicContent.reelsCount, coverage: null },
-    { label: "Feed", value: organicContent.feedCount, coverage: null },
-    { label: "Alcance dos conteúdos", value: organicContent.metrics.reach.value, coverage: organicContent.metrics.reach },
-    { label: "Views", value: organicContent.metrics.views.value, coverage: organicContent.metrics.views },
-    { label: "Interações", value: organicContent.metrics.total_interactions.value, coverage: organicContent.metrics.total_interactions },
-    { label: "Salvamentos", value: organicContent.metrics.saved.value, coverage: organicContent.metrics.saved },
-    { label: "Compartilhamentos", value: organicContent.metrics.shares.value, coverage: organicContent.metrics.shares },
-  ], [organicContent]);
   const mediaPanelLoading = loadingMedia || secondaryOrganicLoading;
   const commentsPanelLoading = loadingComments || (hasActiveConnection !== false && !commentsDemand.enabled && !comments.length);
   const monthlyPanelLoading = loadingMonthly || (hasActiveConnection !== false && !monthlyDemand.enabled && !monthlyRows.length);
@@ -992,33 +977,6 @@ export default function Dashboard({
 
 
 
-  const topPostRanking = useMemo(() => {
-    if (!deferredMediaFiltered.length) return [];
-    const ranked = topInstagramContent(deferredMediaFiltered, topContentMetric)
-      .map((media) => {
-        const score = Number(media.insights?.[topContentMetric] || 0);
-        const reach = mediaInsightValue(media, "reach");
-        const interactions = mediaInsightValue(media, "total_interactions");
-        const rawLabel = String(media.caption || "").replace(/\s+/g, " ").trim();
-        const fallbackLabel = String(media.media_product_type || media.media_type || "Post").trim() || "Post";
-        const label = rawLabel ? (rawLabel.length > 52 ? `${rawLabel.slice(0, 52)}…` : rawLabel) : fallbackLabel;
-        return {
-          id: String(media.id || ""),
-          media,
-          score,
-          reach,
-          interactions,
-          label,
-        };
-      })
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 6);
-    const maxScore = Math.max(...ranked.map((item) => safe(item.score)), 1);
-    return ranked.map((item) => ({
-      ...item,
-      widthPct: Math.max(10, Math.round((safe(item.score) / maxScore) * 100)),
-    }));
-  }, [deferredMediaFiltered, topContentMetric]);
 
   const organicExecutiveAvailable = hasDash && hasPersistedOrganicData;
   const paidExecutiveAvailable = Boolean(paidData && (paidHasRows || hasPaidData));
@@ -1409,68 +1367,17 @@ export default function Dashboard({
             {/* Criativos e filtros só existem quando a fonte devolve criativos
                 (hoje o read model devolve lista vazia): sem dados, sem filtro. */}
             {paidFilterRows.length ? (
-              <section className="ds-section" aria-labelledby="meta-creatives-title">
-                <h2 id="meta-creatives-title" className="ds-sectionTitle">Criativos com investimento no período</h2>
-                <div className="ds-filters" aria-label="Filtros Meta Ads">
-                  <label className="ds-field">
-                    <span>Campanha</span>
-                    <input type="search" list="paid-campaign-options" placeholder="Buscar campanha" value={paidCampaignFilter} onChange={(event) => setPaidCampaignFilter(event.target.value)} />
-                    <datalist id="paid-campaign-options">{paidFilterOptions.campaigns.map((option) => <option key={option} value={option} />)}</datalist>
-                  </label>
-                  <label className="ds-field">
-                    <span>Conjunto</span>
-                    <input type="search" list="paid-adset-options" placeholder="Buscar conjunto" value={paidAdsetFilter} onChange={(event) => setPaidAdsetFilter(event.target.value)} />
-                    <datalist id="paid-adset-options">{paidFilterOptions.adsets.map((option) => <option key={option} value={option} />)}</datalist>
-                  </label>
-                  <label className="ds-field">
-                    <span>Anúncio</span>
-                    <input type="search" list="paid-ad-options" placeholder="Buscar anúncio" value={paidAdFilter} onChange={(event) => setPaidAdFilter(event.target.value)} />
-                    <datalist id="paid-ad-options">{paidFilterOptions.ads.map((option) => <option key={option} value={option} />)}</datalist>
-                  </label>
-                  <label className="ds-field">
-                    <span>Plataforma</span>
-                    <select value={paidPlatformFilter} onChange={(event) => setPaidPlatformFilter(event.target.value)}>
-                      <option value="">Todas as plataformas</option>
-                      {paidFilterOptions.platforms.map((option) => <option key={option} value={option}>{option}</option>)}
-                    </select>
-                  </label>
-                </div>
-                {paidTopCreatives.length ? (
-                  <div className="ds-tableWrap">
-                    <table className="ds-table">
-                      <thead>
-                        <tr>
-                          <th scope="col">Criativo</th>
-                          <th scope="col" className="is-number">Investimento</th>
-                          <th scope="col" className="is-number">Alcance</th>
-                          <th scope="col" className="is-number">Impressões</th>
-                          <th scope="col" className="is-number">Cliques</th>
-                          <th scope="col" className="is-number">CTR</th>
-                          <th scope="col" className="is-number">CPC</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {paidTopCreatives.slice(0, 12).map((creative, index) => (
-                          <tr key={String(creative.ad_id || creative.post_id || `creative-${index}`)}>
-                            <td className="is-primary">
-                              {String(creative.ad_name || "Criativo sem nome")}
-                              <span className="ds-tableSub">{creative.post_id ? `Post ${creative.post_id}` : String(creative.ad_id || "Sem ID")}</span>
-                            </td>
-                            <td className="is-number">{formatCurrency(safe(creative.spend))}</td>
-                            <td className="is-number">{formatInteger(safe(creative.reach))}</td>
-                            <td className="is-number">{formatInteger(safe(creative.impressions))}</td>
-                            <td className="is-number">{formatInteger(safe(creative.clicks))}</td>
-                            <td className="is-number">{formatPercent(safe(creative.ctr))}</td>
-                            <td className="is-number">{formatCurrency(safe(creative.cpc))}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <p className="ds-emptyLine">Nenhum criativo corresponde aos filtros.</p>
-                )}
-              </section>
+              <MetaCreativesSection
+                creatives={paidTopCreatives}
+                options={paidFilterOptions}
+                filters={{ campaign: paidCampaignFilter, adset: paidAdsetFilter, ad: paidAdFilter, platform: paidPlatformFilter }}
+                onFilter={(patch) => {
+                  if (patch.campaign !== undefined) setPaidCampaignFilter(patch.campaign);
+                  if (patch.adset !== undefined) setPaidAdsetFilter(patch.adset);
+                  if (patch.ad !== undefined) setPaidAdFilter(patch.ad);
+                  if (patch.platform !== undefined) setPaidPlatformFilter(patch.platform);
+                }}
+              />
             ) : null}
             </div>
           ) : metaAdsConnected ? (
@@ -1540,70 +1447,13 @@ export default function Dashboard({
                 <p className="ds-emptyLine">Sem cobertura histórica das métricas da conta neste período.</p>
               )}
 
-              <section className="ds-section" aria-labelledby="instagram-content-title">
-                <div className="ds-sectionHead">
-                  <div className="ds-sectionHeadText">
-                    <h3 id="instagram-content-title" className="ds-sectionTitle">
-                      {organicContent.eligibleContentCount
-                        ? `${formatInteger(organicContent.eligibleContentCount)} ${organicContent.eligibleContentCount === 1 ? "publicação" : "publicações"} no período`
-                        : "Nenhuma publicação no período"}
-                    </h3>
-                    <p className="ds-caption">
-                      {formatInteger(organicContent.reelsCount)} Reels · {formatInteger(organicContent.feedCount)} no feed · {formatInteger(organicContent.stories.length)} stories
-                      {mediaLastUpdatedLabel ? ` · ${freshness(mediaLastUpdatedLabel)}` : ""}
-                    </p>
-                  </div>
-                  {topPostRanking.length ? (
-                    <SegmentedControl
-                      ariaLabel="Métrica do ranking de conteúdos"
-                      value={topContentMetric}
-                      onSelect={(id) => setTopContentMetric(id as ContentMetric)}
-                      options={CONTENT_RANKING_OPTIONS}
-                    />
-                  ) : null}
-                </div>
-                {mediaError && deferredMediaFiltered.length ? (
-                  <DataNotice tone="warning" title="Publicações anteriores mantidas">Exibindo a última leitura disponível.</DataNotice>
-                ) : null}
-                {organicContent.eligibleContentCount ? (
-                  <dl className="ds-inlineStats">
-                    {contentMetricCards.slice(3).map((card) => (
-                      <div key={card.label}>
-                        <dt>{card.label}</dt>
-                        <dd>
-                          {card.value == null ? "—" : formatInteger(card.value)}
-                          {card.coverage && card.coverage.availableCount < card.coverage.eligibleCount
-                            ? <span className="ds-kpiHint"> · {card.coverage.availableCount} de {card.coverage.eligibleCount} com dados</span>
-                            : null}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                ) : null}
-                {topPostRanking.length ? (
-                  <ol className="ds-rankList" aria-label="Conteúdos com melhor resultado">
-                    {topPostRanking.map((item, index) => (
-                      <li key={item.id || `top-post-${index}`} className="ds-rankRow">
-                        <span className="ds-rankName">{item.label}</span>
-                        <span className="ds-rankValue">{formatInteger(item.score)}</span>
-                        <span className="ds-rankMeta">Alcance {formatInteger(item.reach)} · Interações {formatInteger(item.interactions)}</span>
-                        <span className="ds-rankBar" aria-hidden="true"><span style={{ width: `${item.widthPct}%` }} /></span>
-                      </li>
-                    ))}
-                  </ol>
-                ) : null}
-                {deferredMediaFiltered.length ? <MediaTable media={deferredMediaFiltered} /> : null}
-                {!deferredMediaFiltered.length && mediaPanelLoading ? <p className="ds-status" role="status">Carregando publicações...</p> : null}
-                {!deferredMediaFiltered.length && !mediaPanelLoading && mediaError ? (
-                  <DataNotice tone="negative" title="Publicações indisponíveis">Não foi possível carregar posts e reels agora.</DataNotice>
-                ) : null}
-                {!deferredMediaFiltered.length && !mediaPanelLoading && !mediaError ? (
-                  <p className="ds-emptyLine">Nenhum post ou reel publicado neste período.</p>
-                ) : null}
-                {organicContent.stories.length > 0 && organicContent.storyWithInsightsCount === 0 ? (
-                  <p className="ds-footnote">Insights históricos de Stories indisponíveis para este período.</p>
-                ) : null}
-              </section>
+              <InstagramContentSection
+                content={organicContent}
+                media={deferredMediaFiltered}
+                loading={mediaPanelLoading}
+                mediaError={mediaError}
+                updatedLabel={mediaLastUpdatedLabel ? freshness(mediaLastUpdatedLabel) : null}
+              />
 
               <MetaBlockBoundary resetKey={`monthly:${metaRenderKey}`} title="Conteúdo por mês" description="Série mensal de conteúdo">
                 <section ref={monthlyDemand.observe} data-testid="monthly-demand" className="ds-section ds-chartSection" aria-labelledby="instagram-monthly-title">
@@ -1650,48 +1500,16 @@ export default function Dashboard({
                 </section>
 
                 {months.length > 1 && a && b ? (
-                  <section className="ds-section" aria-labelledby="instagram-compare-title">
-                    <div className="ds-sectionHead">
-                      <h3 id="instagram-compare-title" className="ds-sectionTitle">Comparar meses</h3>
-                      <div className="ds-customPeriod">
-                        <label className="ds-field">
-                          <span>Mês de referência</span>
-                          <select value={monthA} onChange={(event) => setMonthA(event.target.value)} disabled={!enableExtrasStage}>
-                            {months.map((month) => <option key={month} value={month}>{monthLabelPt(month)}</option>)}
-                          </select>
-                        </label>
-                        <label className="ds-field">
-                          <span>Mês comparado</span>
-                          <select value={monthB} onChange={(event) => setMonthB(event.target.value)} disabled={!enableExtrasStage}>
-                            {months.map((month) => <option key={month} value={month}>{monthLabelPt(month)}</option>)}
-                          </select>
-                        </label>
-                      </div>
-                    </div>
-                    <div className="ds-tableWrap">
-                      <table className="ds-table">
-                        <thead>
-                          <tr>
-                            <th scope="col">Métrica</th>
-                            <th scope="col" className="is-number">{monthLabelPt(monthA)}</th>
-                            <th scope="col" className="is-number">{monthLabelPt(monthB)}</th>
-                            <th scope="col" className="is-number">Variação</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {MONTH_COMPARE_ROWS.map((row) => (
-                            <tr key={row.key}>
-                              <td className="is-primary">{row.label}</td>
-                              <td className="is-number">{formatInteger(a[row.key])}</td>
-                              <td className="is-number">{formatInteger(b[row.key])}</td>
-                              {/* Sem base no mês de referência: "—", nunca 0% ou 100% inventados. */}
-                              <td className="is-number"><Delta change={a[row.key] > 0 ? pct(b[row.key], a[row.key]) : null} reference={monthLabelPt(monthA)} /></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
+                  <MonthCompareSection
+                    months={months}
+                    monthA={monthA}
+                    monthB={monthB}
+                    a={a}
+                    b={b}
+                    onMonthA={setMonthA}
+                    onMonthB={setMonthB}
+                    disabled={!enableExtrasStage}
+                  />
                 ) : null}
               </MetaBlockBoundary>
 

@@ -64,7 +64,8 @@ class SilentReauthNoticeTests(unittest.IsolatedAsyncioTestCase):
                 return [{"provider": "ga4", "status": "connected"}]
             return []
 
-        with patch.object(mn, "sb_select", side_effect=select):
+        with patch.object(mn, "sb_select", side_effect=select), \
+             patch("services.data_health.client_data_health", AsyncMock(return_value={"sources": []})):
             notices = await mn.compute("tenant-a", now=NOW, with_account=False)
         caidas = {n["key"]: n for n in notices if n["kind"] == "integracao_caida"}
         self.assertEqual(set(caidas), {"integracao_caida:meta_ads", "integracao_caida:ga4"})
@@ -97,3 +98,94 @@ class McpFreshnessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PaidCoverageTests(unittest.TestCase):
+    """Roove/Ruah: dia sem campanha rodando não é buraco de dado."""
+
+    def test_days_without_spend_between_data_and_last_sync_are_covered(self):
+        from datetime import date
+        from services.intelligence import paid_days_without_spend
+        filled = paid_days_without_spend(["2026-11-18", "2026-11-20", "2026-12-01"], "2026-12-07",
+                                         date(2026, 11, 8), date(2026, 12, 7))
+        self.assertIn("2026-11-19", filled)          # entre dias com gasto
+        self.assertIn("2026-12-05", filled)          # depois do último gasto, até a última coleta
+        self.assertNotIn("2026-11-10", filled)       # antes do primeiro dado continua buraco
+        self.assertEqual(len(filled) + 3, 20)        # 18/11..07/12
+
+    def test_no_data_never_invents_coverage(self):
+        from datetime import date
+        from services.intelligence import paid_days_without_spend
+        self.assertEqual(paid_days_without_spend([], "2026-12-07", date(2026, 11, 8), date(2026, 12, 7)), set())
+
+    def test_meta_screen_counts_continuous_window(self):
+        from services.dashboard_paid import _covered_paid_days
+        self.assertEqual(_covered_paid_days(["2026-11-18", "2026-11-25"]), 8)
+        self.assertEqual(_covered_paid_days([]), 0)
+
+
+class GoogleWithoutSelectionTests(unittest.IsolatedAsyncioTestCase):
+    """Ruah: Google autorizado sem propriedade/conta escolhida não é "conectado" nem falha de job."""
+
+    async def test_ads_job_skips_connection_without_account(self):
+        from services import cron_jobs
+
+        async def companies(*_a, **_k):
+            return [{"id": "ruah", "status": "active"}]
+
+        sync = AsyncMock()
+        with patch("services.client_lifecycle.sb_select", side_effect=companies), \
+             patch.object(cron_jobs, "sb_select", AsyncMock(return_value=[{"id": "g1", "client_id": "ruah", "metadata": {}}])), \
+             patch("services.google_ads.sync_google_ads", sync):
+            result = await cron_jobs.run_google_ads_sync_all(window_days=7)
+        sync.assert_not_awaited()
+        self.assertFalse(run_jobs.provider_sync_failed(result))
+
+    def test_data_health_ga4_without_property_is_not_connected(self):
+        row = {"id": "conn-a", "client_id": "ruah", "provider": "ga4", "status": "connected", "metadata": {}}
+        result = health.compose_source("ga4", row, [], [], [], "2026-11-08", "2026-12-07", now=NOW)
+        self.assertFalse(result["connected"])
+        self.assertEqual(result["error_code"], "SETUP_REQUIRED")
+
+    async def test_mcp_lists_pending_google_setup(self):
+        from mcp_readonly import tools
+        rows = [{"client_id": "ruah", "provider": "ga4", "status": "connected", "metadata": {}},
+                {"client_id": "ruah", "provider": "google_ads", "status": "connected", "metadata": {"google_ads_customer_id": "1"}}]
+        with patch("services.ig_supabase.sb_select", AsyncMock(return_value=rows)):
+            self.assertEqual(await tools.google_setup_pending("ruah"), {"ga4"})
+
+
+class StalledSourceNoticeTests(unittest.TestCase):
+    """Fonte que parou por qualquer motivo (não só autorização vencida) vira aviso urgente."""
+
+    def src(self, provider, **kw):
+        return {"provider": provider, "connected": True, "state": "attention", **kw}
+
+    def test_rule(self):
+        old = (NOW - timedelta(days=7)).isoformat()
+        fresh = (NOW - timedelta(hours=2)).isoformat()
+        stalled = mn.stalled_sources([
+            self.src("ga4", last_successful_sync_at=old),                           # parada há 7 dias
+            self.src("shopify", last_successful_sync_at=fresh),                     # em dia
+            self.src("meta_ads", last_successful_sync_at=old, state="reauth_required"),  # já avisada como reconexão
+            self.src("google_ads", last_successful_sync_at=None, last_attempt_at=old),   # tenta e nunca conseguiu
+            self.src("fbits", last_successful_sync_at=None, last_attempt_at=None),       # conexão nova
+            {"provider": "instagram", "connected": False, "last_successful_sync_at": old},  # desconectada
+            self.src("instagram_content", last_successful_sync_at=old),             # derivada, sem relógio próprio
+        ], NOW)
+        self.assertEqual({s["provider"] for s in stalled}, {"ga4", "google_ads"})
+        self.assertEqual(next(s for s in stalled if s["provider"] == "ga4")["days"], 7)
+
+    def test_notice_text_level_and_no_duplicate(self):
+        base = dict(now=NOW, stats=[], requests=[], review_items=[], failed=[], soon_posts=[], soon_emails=[], account=None)
+        since = datetime(2026, 11, 30, 15, tzinfo=timezone.utc).isoformat()
+        out = mn.build("tenant-a", connections=[{"provider": "meta_ads", "status": "needs_reauth", "label": "precisa reconectar"}],
+                       stalled=[{"provider": "ga4", "since": since, "days": 7},
+                                {"provider": "meta_ads", "since": since, "days": 7}], **base)
+        keys = {n["key"]: n for n in out}
+        self.assertIn("integracao_caida:parado:ga4", keys)
+        self.assertNotIn("integracao_caida:parado:meta_ads", keys)  # já tem o aviso de reconexão
+        ga4 = keys["integracao_caida:parado:ga4"]
+        self.assertIn("Google Analytics não atualizam desde segunda (30/11)", ga4["message"])
+        self.assertEqual(ga4["level"], 3)  # sobe a cada 3 dias: WhatsApp não repete toda hora
+        self.assertTrue(ga4["urgent"])

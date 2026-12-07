@@ -6,6 +6,9 @@ Regras (todas por números do banco, conferíveis):
 - aprovacao_parada: posts esperando o cliente há mais de 48 h num pedido de aprovação aberto;
 - publicacao_falhou: post que falhou ao publicar nos últimos 7 dias (urgente: vai também por WhatsApp);
 - data_com_rascunho: post dos próximos 3 dias ainda em rascunho ou ajuste, ou e-mail dos próximos 5 dias em rascunho;
+- integracao_caida (chave "parado:<fonte>"): fonte conectada sem sincronizar com sucesso há mais de 24 h (erro de
+  API, job parado, limite), pelo mesmo relógio da Saúde dos dados; não repete a fonte que já pede reconexão.
+  Usa o tipo existente para não exigir migration (a tabela restringe "kind");
 - integracao_caida: conexão que pede reconexão ou está com erro — inclusive as que continuam "connected"/"active" mas
   vencidas (Google grava GOOGLE_REAUTH_REQUIRED_* em last_error; Meta marca requires_reauth) e ficam fora dos jobs;
 - conta_sem_saldo: conta de anúncios com pagamento pendente, desativada ou no limite de gastos (urgente).
@@ -36,6 +39,9 @@ ICON = {"publicacao_falhou": "🚫", "conta_sem_saldo": "💳", "custo_subindo":
 # integracao_caida é urgente: fonte parada some do painel em silêncio (Curavino ficou um mês sem Meta, nov/2026).
 # Vai por WhatsApp só para a equipe Mugô que ativou o aviso, uma vez por nível.
 URGENT = {"publicacao_falhou", "conta_sem_saldo", "integracao_caida"}
+STALLED_HOURS = 24
+# Fontes com relógio de sincronização (Saúde dos dados). As derivadas (conteúdo, KPI oficial FBITS) não entram.
+STALL_PROVIDERS = {"meta_ads", "instagram", "ga4", "google_ads", "shopify", "fbits"}
 COST_MIN_SPEND_3D = 50.0
 COST_JUMP = 1.2
 APPROVAL_HOURS = 48
@@ -148,10 +154,34 @@ def _dt(value: Any) -> Optional[datetime]:
         return None
 
 
+def stalled_sources(sources: List[Dict[str, Any]], now: datetime) -> List[Dict[str, Any]]:
+    """Fontes conectadas cuja última sincronização com sucesso passou de STALLED_HOURS (ou que tentam e nunca
+    conseguiram). Quem pede reconexão fica de fora: esse aviso já é o integracao_caida."""
+    out = []
+    for source in sources:
+        provider = str(source.get("provider") or "")
+        if provider not in STALL_PROVIDERS or not source.get("connected") or source.get("state") == "reauth_required":
+            continue
+        success = _dt(source.get("last_successful_sync_at")) if source.get("last_successful_sync_at") else None
+        attempt = _dt(source.get("last_attempt_at")) if source.get("last_attempt_at") else None
+        if success is None:
+            if attempt is None:
+                continue  # nunca rodou: é conexão nova, não parada
+            hours = (now - attempt).total_seconds() / 3600
+            if hours < STALLED_HOURS:
+                continue
+            out.append({"provider": provider, "since": None, "days": max(1, int(hours // 24))})
+            continue
+        hours = (now - success).total_seconds() / 3600
+        if hours >= STALLED_HOURS:
+            out.append({"provider": provider, "since": success.isoformat(), "days": int(hours // 24)})
+    return out
+
+
 def build(client_id: str, *, now: datetime, stats: List[Dict[str, Any]], requests: List[Dict[str, Any]],
           review_items: List[Dict[str, Any]], failed: List[Dict[str, Any]], soon_posts: List[Dict[str, Any]],
           soon_emails: List[Dict[str, Any]], connections: List[Dict[str, Any]],
-          account: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+          account: Optional[Dict[str, Any]] = None, stalled: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Todas as regras de uma empresa, a partir do que já foi lido. Sem rede e sem IA."""
     today = now.astimezone(SAO_PAULO).date()
     out: List[Dict[str, Any]] = []
@@ -195,6 +225,18 @@ def build(client_id: str, *, now: datetime, stats: List[Dict[str, Any]], request
         out.append(notice("integracao_caida", str(conn.get("provider")), level=1, data={"status": conn.get("status")},
             message=f"A integração com {name} caiu ({conn.get('label') or 'precisa reconectar'}). Os números dela param de atualizar.",
             actions=[{"label": "Reconectar", "route": "integrations"}]))
+    down = {str(c.get("provider") or "") for c in connections}
+    for item in stalled or []:
+        if item["provider"] in down:
+            continue
+        name = PROVIDER.get(item["provider"], item["provider"])
+        since = _dt(item.get("since")) if item.get("since") else None
+        when = (f"desde {WEEKDAYS[since.astimezone(SAO_PAULO).weekday()]} ({since.astimezone(SAO_PAULO).strftime('%d/%m')})"
+                if since else "e nunca conseguiu sincronizar")
+        # Nível sobe a cada 3 dias: o WhatsApp da equipe repete no máximo a cada 3 dias, não toda hora.
+        out.append(notice("integracao_caida", f"parado:{item['provider']}", level=1 + item["days"] // 3, data=item,
+            message=f"Os dados de {name} não atualizam {when}. Os números dessa fonte estão parados no painel.",
+            actions=[{"label": "Ver Saúde dos dados", "route": "integrations"}]))
     if account:
         status = int(_num(account.get("account_status")))
         cap, spent = _num(account.get("spend_cap")), _num(account.get("amount_spent"))
@@ -271,8 +313,11 @@ async def compute(client_id: str, *, now: Optional[datetime] = None, with_accoun
         provider = str(row.get("provider") or "")
         connections.setdefault(provider, {"provider": provider, "status": row.get("status"), "label": labels.get(str(row.get("status")))})
     account = await _safe(_account(client_id), None) if with_account else None
+    from .data_health import client_data_health
+    health = await _safe(client_data_health(client_id, iso(today - timedelta(days=6)), iso(today)), {})
     return build(client_id, now=now, stats=stats, requests=requests, review_items=review, failed=failed, soon_posts=soon,
-                 soon_emails=emails, connections=list(connections.values()), account=account)
+                 soon_emails=emails, connections=list(connections.values()), account=account,
+                 stalled=stalled_sources(health.get("sources") or [], now))
 
 
 # ------------------------------------------------------------------ job: grava, resolve e avisa urgentes
