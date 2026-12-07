@@ -129,11 +129,80 @@ describe("ApprovalWorkspace", () => {
     expect(crm.taskApproval).not.toHaveBeenCalled();
   });
 
-  it("mostra somente pendências da etapa e não oferece Abrir Editável", async () => {
+  it("prioriza pendências da etapa e mantém peças encaminhadas para consulta", async () => {
     await render("internal");
     expect(host.textContent).toContain("Aprovação Interna"); expect(host.textContent).toContain("Interna");
-    expect(host.textContent).not.toContain("Final"); expect(host.textContent).not.toContain("Abrir Editável");
+    expect(host.querySelector(".approvalQueue button.is-active strong")?.textContent).toBe("Interna");
+    expect(host.textContent).toContain("Aguardando aprovação final"); expect(host.textContent).not.toContain("Abrir Editável");
     expect(host.textContent).toContain("Solicitar ajuste"); expect(host.textContent).toContain("Aprovar agora");
+  });
+
+  it.each(["internal","final"] as const)("preserva peças aprovadas, agendadas e publicadas no mês em %s sem reabrir decisão", async mode => {
+    const base = item("pending", mode === "internal" ? "revisao_interna" : "com_cliente", "Pendente");
+    const approved = {...item("approved","com_cliente","Aprovada simples"), status:"aprovado",stage:"aprovado"};
+    const scheduled = {...approved,id:"scheduled",title:"Agendada",schedule_confirmed_at:"2026-11-19T12:00:00Z"};
+    const published = {...approved,id:"published",title:"Publicada",stage:"publicado",status:"publicado",publish_status:"publicado"};
+    const failed = {...approved,id:"failed",title:"Falhou",publish_status:"falhou"};
+    const simulated = {...approved,id:"simulated",title:"Simulada",publish_status:"simulado"};
+    const draft = {...approved,id:"draft",title:"Rascunho privado",stage:"rascunho",status:"rascunho"};
+    const internal = item("internal-only","revisao_interna","Revisão privada");
+    const internalRejected = {...approved,id:"internal-rejected",title:"Ajuste interno privado",stage:"ajuste",status:"rejeitado",review_note:"Rever"};
+    studio.getPipeline.mockResolvedValue({items:[approved,published,scheduled,failed,simulated,draft,internalRejected,base,...(mode==="final"?[internal]:[])]});
+    await render(mode, mode==="internal", true, true);
+    const queue = host.querySelector(".approvalQueue")!;
+    expect(queue.querySelector("button.is-active strong")?.textContent).toBe("Pendente");
+    expect(queue.textContent).toContain("1 aguardando ação · 5 para acompanhamento");
+    expect(queue.textContent).not.toContain("Rascunho privado");
+    expect(queue.textContent).not.toContain("Ajuste interno privado");
+    expect(queue.textContent).not.toContain("Revisão privada");
+    for (const [title,status] of [["Aprovada simples","Aprovada"],["Agendada","Agendado"],["Publicada","Publicado"],["Falhou","Não publicou"],["Simulada","Teste (simulado)"]]) {
+      const entry = [...queue.querySelectorAll("button")].find(b=>b.querySelector("strong")?.textContent===title)!;
+      expect(entry.querySelector(".approvalQueueStatus")?.textContent).toContain(status);
+      await act(async()=>entry.click());
+      expect(host.querySelector(".approvalDecisionBar")).toBeNull();
+      expect(host.querySelector(".approvalNotes textarea")).toBeNull();
+      expect(host.querySelector(".approvalReadOnly")?.textContent).toContain(status);
+    }
+    expect(studio.sendForApproval).not.toHaveBeenCalled();
+    expect(studio.decideCalendarItem).not.toHaveBeenCalled();
+    expect(studio.deleteApprovalContent).not.toHaveBeenCalled();
+  });
+
+  it.each(["internal","final"] as const)("mantém a mesma peça depois da aprovação em %s e mostra ausência de pendências", async mode => {
+    const before=item("p1",mode==="internal"?"revisao_interna":"com_cliente","Peça do mês");
+    const after={...before,stage:mode==="internal"?"com_cliente":"aprovado",status:mode==="internal"?"em_revisao":"aprovado"};
+    studio.getPipeline.mockResolvedValueOnce({items:[before]}).mockResolvedValue({items:[after]});
+    await render(mode);
+    await act(async()=>[...host.querySelectorAll("button")].find(b=>b.textContent==="Aprovar agora")!.click());
+    expect(host.querySelector(".approvalQueue strong")?.textContent).toBe("Peça do mês");
+    expect(host.textContent).toContain("Nenhuma decisão pendente");
+    expect(host.querySelector(".approvalDecisionBar")).toBeNull();
+    expect(host.querySelector(".approvalQueueStatus")?.textContent).toContain(mode==="internal"?"Aguardando aprovação final":"Aprovada");
+  });
+
+  it("retém ajuste solicitado pelo cliente sem expor rejeição interna na aprovação final",async()=>{
+    const base=item("p1","com_cliente","Pendente");
+    studio.getPipeline.mockResolvedValue({items:[
+      {...base,id:"external",title:"Devolvida pelo cliente",stage:"ajuste",status:"rejeitado",review_note:"Cliente (Ana): trocar arte"},
+      {...base,id:"internal",title:"Rejeição interna",stage:"ajuste",status:"rejeitado",review_note:"Trocar arte"}
+    ]});
+    await render("final",false,true);
+    expect(host.querySelector(".approvalQueue")?.textContent).toContain("Devolvida pelo cliente");
+    expect(host.querySelector(".approvalQueueStatus")?.textContent).toBe("Ajuste solicitado");
+    expect(host.querySelector(".approvalQueue")?.textContent).not.toContain("Rejeição interna");
+    expect(host.querySelector(".approvalDecisionBar")).toBeNull();
+  });
+
+  it("não mistura meses quando respostas do Calendário chegam fora de ordem",async()=>{
+    let resolveOld:(value:unknown)=>void=()=>{};
+    studio.getPipeline.mockImplementationOnce(()=>new Promise(resolve=>{resolveOld=resolve;}))
+      .mockResolvedValueOnce({items:[{...item("new","com_cliente","Peça do mês selecionado"),stage:"aprovado",status:"aprovado"}]});
+    await render("internal");
+    await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="Mês anterior"]')!.click());
+    expect(host.querySelector(".approvalQueue")?.textContent).toContain("Peça do mês selecionado");
+    await act(async()=>resolveOld({items:[item("old","revisao_interna","Peça de resposta antiga")]}));
+    expect(host.querySelector(".approvalQueue")?.textContent).not.toContain("Peça de resposta antiga");
+    expect(host.querySelector(".approvalQueue")?.textContent).toContain("Peça do mês selecionado");
   });
 
   it("mostra o retrato submetido e decide a versão, sem aprovar o job genérico", async () => {

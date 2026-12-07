@@ -70,3 +70,9 @@
   .approvalWorkspace.is-calendar-plan .approvalNotes{grid-column:2;min-height:0;border-top:1px solid var(--border-subtle);border-left:0}
   .approvalWorkspace.is-calendar-plan .approvalPreview{min-width:0;align-items:stretch}
 }
+
+/* A fila mensal mantém as decisões visíveis sem reabrir ações de aprovação. */
+.approvalQueueSummary{margin:0;padding:9px 16px;font-size:11px;color:var(--text-secondary);border-bottom:1px solid var(--border-subtle)}
+.approvalQueue li .approvalQueueStatus,.approvalReadOnly .approvalQueueStatus{display:inline-block;max-width:100%;box-sizing:border-box;padding:3px 7px;border-radius:5px;font-size:11px;font-weight:650;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.approvalQueueStatus.is-ok{color:#17633b;background:#e3f3e8}.approvalQueueStatus.is-wait{color:#75530c;background:#fbefcf}.approvalQueueStatus.is-info{color:#0c4160;background:#e3edf3}.approvalQueueStatus.is-bad{color:#8f2634;background:#fbe5e7}
+.approvalReadOnly{display:grid;gap:8px;justify-items:start;margin:14px 16px;color:var(--text-secondary);font-size:12px}
