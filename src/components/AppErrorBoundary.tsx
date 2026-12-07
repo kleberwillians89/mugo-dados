@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { isDynamicImportError, requestVersionUpdate } from "../app/chunkRecovery";
+import { reportError } from "../app/errorMonitoring";
 
 type Props = {
   children: ReactNode;
@@ -29,6 +30,7 @@ export default class AppErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error("[app-error-boundary]", error, info.componentStack);
+    reportError(error, { componentStack: info.componentStack?.slice(0, 2000) });
   }
 
   render() {
