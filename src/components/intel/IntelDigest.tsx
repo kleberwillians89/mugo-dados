@@ -12,6 +12,7 @@ const DONE: Record<string, string> = { briefing: "Virou briefing", calendario: "
  * Sem nada coletado ainda, o bloco não aparece.
  */
 export default function IntelDigest({ consumer, title, canDraft, draftLabel = "Criar rascunho", emptyHint }: Props) {
+  const [expanded, setExpanded] = useState(false);
   const [data, setData] = useState<IntelDigestData | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -36,7 +37,8 @@ export default function IntelDigest({ consumer, title, canDraft, draftLabel = "C
     return emptyHint && data ? <p className="libHint intelDigestEmpty">{emptyHint}</p> : null;
   }
   return <section className="intelPanel intelDigest" aria-label={title}>
-    <header className="intelPanelHead"><div><h3>{title}</h3><p className="libHint">Do que o Clipping e a inteligência de mercado já coletaram. Nenhuma pesquisa nova.</p></div></header>
+    <header className="intelPanelHead"><div><h3>{title}</h3><p className="libHint">{data.items.length} sugestões · {data.references.length} referências</p></div><button type="button" className="ds-button" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>{expanded ? "Recolher" : "Expandir"}</button></header>
+    <div hidden={!expanded}><p className="libHint">Recomendações baseadas na inteligência de mercado da sua marca.</p>
     {note ? <p className={note.ok ? "studioOk" : "studioError"} role={note.ok ? "status" : "alert"}>{note.text}</p> : null}
     {data.items.length ? <div className="intelRecs">{data.items.map((item, i) => {
       const key = `${item.origin}:${item.insight_id || item.clipping_id}:${item.index ?? i}`;
@@ -54,5 +56,6 @@ export default function IntelDigest({ consumer, title, canDraft, draftLabel = "C
       <a href={r.url} target="_blank" rel="noreferrer noopener">{r.title}</a>
       <small className="libHint"> · {[r.source_name, r.author, r.published_at ? `publicada ${day(r.published_at)}` : "sem data", r.collected_at ? `salva ${day(r.collected_at)}` : ""].filter(Boolean).join(" · ")}</small>
     </li>)}</ol> : null}
+    </div>
   </section>;
 }
