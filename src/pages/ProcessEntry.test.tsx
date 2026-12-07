@@ -133,12 +133,12 @@ describe("nova entrada e processos", () => {
       content: ["briefing", "campaigns", "redacao", "production"],
       campaign: ["media"],
       relationship: ["whatsapp", "email_marketing", "capture", "engagement"],
-      analysis: ["origins", "ecommerce", "customers", "social_report", "brand_health", "ai_actions"],
+      analysis: ["crm_carts", "crm_flows", "customers", "whatsapp"],
       social: ["meta", "tiktok", "pinterest", "linkedin", "google"],
     };
     for (const kind of Object.keys(expected) as ProcessKind[]) {
       await act(async () => root.render(<ProcessEntry kind={kind} canView={() => true} canUse={() => true} onOpen={vi.fn()} />));
-      const hrefs = [...host.querySelectorAll<HTMLAnchorElement>(".processToolCard, .planningToolCard")].map((item) => item.getAttribute("href"));
+      const hrefs = [...host.querySelectorAll<HTMLAnchorElement>(kind === "analysis" ? ".planningStartCard" : ".processToolCard, .planningToolCard")].map((item) => item.getAttribute("href"));
       expect(hrefs.length).toBeGreaterThanOrEqual(expected[kind].length);
       expect(hrefs.every((href) => Boolean(href) && href !== "/404")).toBe(true);
       if (kind === "social") {
