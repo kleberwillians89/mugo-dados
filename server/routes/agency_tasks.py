@@ -10,7 +10,7 @@ from services.studio_tasks import TABLE, STATUSES
 
 router = APIRouter(prefix="/api/agency/tasks", tags=["agency-tasks"])
 
-async def snapshot(authorization, client_id=None, status=None, limit=200, offset=0):
+async def snapshot(authorization, client_id=None, status=None, limit=200, offset=0, priority=None, assignee=None):
     uid = await require_agency_admin(authorization)
     filters = {}
     if client_id:
@@ -20,6 +20,12 @@ async def snapshot(authorization, client_id=None, status=None, limit=200, offset
         if status not in STATUSES:
             raise HTTPException(400, "Status inválido")
         filters["status"] = f"eq.{status}"
+    if priority:
+        if priority not in ("low", "medium", "high", "urgent"):
+            raise HTTPException(400, "Prioridade inválida")
+        filters["priority"] = f"eq.{priority}"
+    if assignee:
+        filters["assignee_name"] = f"eq.{assignee}"
     rows = await sb_select(TABLE, select="id,client_id,title,status,priority,due_date,assignee_name,created_at,updated_at,completed_at",
                            filters=filters, order="due_date.asc.nullslast,id.asc", limit=limit+1, offset=offset)
     return {"tasks": rows[:limit], "has_more": len(rows)>limit, "offset": offset, "limit": limit}
@@ -27,8 +33,9 @@ async def snapshot(authorization, client_id=None, status=None, limit=200, offset
 @router.get("")
 async def list_agency_tasks(client_id: Optional[str] = None, status: Optional[str] = None,
                             limit: int = Query(200, ge=1, le=200), offset: int = Query(0, ge=0),
-                            authorization: Optional[str] = Header(None)):
-    return await snapshot(authorization, client_id, status, limit, offset)
+                            authorization: Optional[str] = Header(None), priority: Optional[str] = None,
+                            assignee: Optional[str] = Query(None, max_length=150)):
+    return await snapshot(authorization, client_id, status, limit, offset, priority, assignee)
 
 @router.get("/operational-context")
 async def operational_context(authorization: Optional[str] = Header(None)):
