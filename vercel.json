@@ -5,17 +5,37 @@
       "**": false
     }
   },
-  "routes": [
+  "headers": [
     {
-      "handle": "filesystem"
+      "source": "/api/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "x-vercel-enable-rewrite-caching",
+          "value": "0"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://api.dados.mugoagencia.com.br/api/:path*"
     },
     {
-      "src": "/api/.*",
-      "status": 404
-    },
-    {
-      "src": "/((?!assets/|favicon\\.svg|favicon\\.ico).*)",
-      "dest": "/index.html"
+      "source": "/((?!assets/|favicon\\.svg|favicon\\.ico).*)",
+      "destination": "/index.html"
     }
   ]
 }

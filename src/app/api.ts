@@ -58,6 +58,8 @@ const rawApiBase = String(import.meta.env.VITE_API_BASE || "").trim();
 const productionApiBase = "https://api.dados.mugoagencia.com.br";
 
 function resolveApiBase(): string {
+  // Temporary homologation branch only: protected same-origin preview proxy.
+  if (import.meta.env.VERCEL_ENV === "preview" || window.location.hostname.endsWith("-mugos-projects-aa2618ee.vercel.app")) return "";
   if (!rawApiBase) {
     // Em dev, usa proxy do Vite para evitar CORS.
     return import.meta.env.DEV ? "" : productionApiBase;
