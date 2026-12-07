@@ -46,36 +46,15 @@ function DocText({ label, value, onChange, disabled, placeholder = "Escreva aqui
 
 /** Briefing da peça (primeiro bloco da janela): ler, copiar, enviar para quem vai fazer e, pelo botão
  *  "Editar peça", abrir a edição do direcionamento criativo. A geração de briefing com IA saiu desta janela. */
-export default function BriefingPanel({ item, hook, disabled, pending, piece, onPiece, direction, onDirection }: { item: CalendarItem; hook?: string; disabled?: boolean;
+export default function BriefingPanel({ item, hook, disabled, pending, showAssignment = true, piece, onPiece, direction, onDirection }: { item: CalendarItem; hook?: string; disabled?: boolean;
   /** A pauta tem alterações que precisam ser salvas antes de criar a tarefa. */
   pending?: boolean;
+  showAssignment?: boolean;
   /** Rascunho do briefing da peça e do direcionamento: com eles, o bloco é uma página editável (salva com a pauta). */
   piece?: PieceDraft; onPiece?: (next: PieceDraft) => void;
   direction?: Direction; onDirection?: (next: Direction) => void }) {
   const current = item;
-  const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  // Enviar para alguém: vira tarefa da pessoa, só com o que a função dela precisa.
-  const [sending, setSending] = useState(false);
-  const [people, setPeople] = useState<Person[] | null>(null);
-  const [to, setTo] = useState<{ role: BriefingRole; user: string; due: string; note: string }>({ role: "designer", user: "", due: "", note: "" });
-  const [sendBusy, setSendBusy] = useState(false);
-  const [sent, setSent] = useState<string[]>([]);
-  useEffect(() => {
-    if (!sending || people) return;
-    listAssignees().then((r) => setPeople(r.available ? r.people : [])).catch(() => setPeople([]));
-  }, [sending, people]);
-  const send = async () => {
-    const person = (people || []).find((p) => p.user_id === to.user);
-    setSendBusy(true); setError("");
-    try {
-      await sendBriefing(current.id, { role: to.role, assignee_user_id: person?.user_id || null, assignee_name: person?.name || null,
-        due_date: to.due || null, note: to.note.trim() || null });
-      setSent((list) => [...list, `${person?.name || BRIEFING_ROLES[to.role]} (${BRIEFING_ROLES[to.role]})`]);
-      setTo({ ...to, user: "", note: "" });
-    } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível enviar o briefing."); }
-    finally { setSendBusy(false); }
-  };
   const b = current.signals?.briefing || {};
   const hasBriefing = Boolean(current.script || current.visual_idea || Object.keys(b).length);
   const hasDirection = Object.keys(cleanDirection(current.creative_direction)).length > 0;
@@ -127,8 +106,39 @@ export default function BriefingPanel({ item, hook, disabled, pending, piece, on
     </>}
     <div className="postBriefingActions">
       {has ? <button type="button" className="ds-button" onClick={() => void copy()}>{copied ? "Briefing copiado ✓" : "Copiar briefing"}</button> : null}
-      {has && !sending ? <button type="button" className="ds-button" disabled={disabled} onClick={() => setSending(true)}>Atribuir tarefa ao time</button> : null}
+      {has && showAssignment ? <BriefingAssignment itemId={item.id} disabled={disabled} pending={pending} /> : null}
     </div>
+
+  </details>;
+}
+
+/** Encaminha o briefing como tarefa para a pessoa escolhida. */
+export function BriefingAssignment({ itemId, disabled, pending }: { itemId: string; disabled?: boolean; pending?: boolean }) {
+  const [error, setError] = useState("");
+  // Enviar para alguém: vira tarefa da pessoa, só com o que a função dela precisa.
+  const [sending, setSending] = useState(false);
+  const [people, setPeople] = useState<Person[] | null>(null);
+  const [to, setTo] = useState<{ role: BriefingRole; user: string; due: string; note: string }>({ role: "designer", user: "", due: "", note: "" });
+  const [sendBusy, setSendBusy] = useState(false);
+  const [sent, setSent] = useState<string[]>([]);
+  useEffect(() => {
+    if (!sending || people) return;
+    listAssignees().then((r) => setPeople(r.available ? r.people : [])).catch(() => setPeople([]));
+  }, [sending, people]);
+  const send = async () => {
+    const person = (people || []).find((p) => p.user_id === to.user);
+    setSendBusy(true); setError("");
+    try {
+      await sendBriefing(itemId, { role: to.role, assignee_user_id: person?.user_id || null, assignee_name: person?.name || null,
+        due_date: to.due || null, note: to.note.trim() || null });
+      setSent((list) => [...list, `${person?.name || BRIEFING_ROLES[to.role]} (${BRIEFING_ROLES[to.role]})`]);
+      setTo({ ...to, user: "", note: "" });
+    } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível enviar o briefing."); }
+    finally { setSendBusy(false); }
+  };
+
+  return <div>
+    {!sending ? <button type="button" className="ds-button" disabled={disabled} onClick={() => setSending(true)}>Enviar briefing para…</button> : null}
     {sending && pending ? <small className="postArtHint is-pending">Salve as alterações da pauta antes de atribuir a tarefa.</small> : null}
     {sending ? <div className="postBriefingForm briefingSend">
       <small>A pessoa recebe o briefing nas Tarefas do Mugoverso.</small>
@@ -146,5 +156,5 @@ export default function BriefingPanel({ item, hook, disabled, pending, piece, on
       {sent.length ? <p className="studioOk">✓ Enviado para {sent.join(", ")}. Já está nas Tarefas de cada um.</p> : null}
     </div> : null}
     {error ? <small className="studioError">{error}</small> : null}
-  </details>;
+  </div>;
 }
