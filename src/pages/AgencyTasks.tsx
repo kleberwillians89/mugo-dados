@@ -9,6 +9,7 @@ type Task = { id: string; client_id: string; title: string; status: TaskStatus; 
 type Result = { tasks: Task[]; has_more: boolean };
 type Context = { overdue: number; due_today: number; partial: boolean; status_counts: Record<string, number> };
 export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_id: string; name: string}[]; onOpenTask: (clientId: string, taskId: string) => void }) {
+  const [view, setView] = useState<"kanban" | "list">("kanban");
   const [client, setClient] = useState("");
   const [status, setStatus] = useState("");
   const [offset, setOffset] = useState(0);
@@ -31,15 +32,21 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
     http<Context>("/api/agency/tasks/operational-context").then(r => {if (alive) setContext(r);}).catch(() => {});
     return () => {alive = false;};
   }, [refresh]);
-  return <Shell title="Tarefas gerais" variant="editorial"><div className="ds-page myTasksPage">
-    <PageHeader title="Tarefas gerais" controls={<button className="ds-button" onClick={() => setRefresh(v => v+1)}>Atualizar</button>} />
+  return <Shell title="Minhas tarefas" variant="editorial"><div className="ds-page myTasksPage">
+    <PageHeader title="Minhas tarefas" controls={<button className="ds-button" onClick={() => setRefresh(v => v+1)}>Atualizar</button>} />
     <p>Visão da agência, independente da empresa selecionada. Abra uma tarefa para editar no quadro original.</p>
     {context && <p>Agência: {context.overdue} atrasadas · {context.due_today} para hoje {context.partial ? "(amostra parcial)" : ""}</p>}
     <div className="myTasksFilters">
+      <button className="ds-button" aria-pressed={view === "kanban"} onClick={() => setView("kanban")}>Kanban</button>
+      <button className="ds-button" aria-pressed={view === "list"} onClick={() => setView("list")}>Lista</button>
       <select aria-label="Empresa" value={client} onChange={e => {setClient(e.target.value);setOffset(0);}}><option value="">Todas as empresas</option>{clients.map(c => <option key={c.client_id} value={c.client_id}>{c.name}</option>)}</select>
       <select aria-label="Status" value={status} onChange={e => {setStatus(e.target.value);setOffset(0);}}><option value="">Todos os status</option>{Object.entries(TASK_STATUS).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select>
     </div>
-    {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : <section className="myTasksGroup"><h2>Tarefas</h2><ul>{data.tasks.map(t => <li key={t.id}><button className="myTaskRow" onClick={() => onOpenTask(t.client_id,t.id)}><span className="myTaskClient">{clients.find(c => c.client_id === t.client_id)?.name || t.client_id}</span><strong className="myTaskTitle">{t.title}</strong><span className="myTaskMeta">{TASK_STATUS[t.status]} · {t.assignee_name || "Sem responsável"} · {t.due_date || "Sem prazo"}</span></button></li>)}</ul>{!data.tasks.length && <p>Nenhuma tarefa.</p>}</section>}
+    {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : view === "kanban" ? <div style={{display:"flex",gap:12,overflowX:"auto",paddingBottom:16}} aria-label="Kanban de tarefas">{Object.entries(TASK_STATUS).filter(([key]) => !status || key === status).map(([key,label]) => {
+      const cards = data.tasks.filter(t => t.status === key);
+      return <section key={key} className="myTasksGroup" style={{minWidth:260,flex:"1 0 260px"}}><h2>{label} <span>{cards.length}</span></h2><ul>{cards.map(t => <li key={t.id}><button className="myTaskRow" onClick={() => onOpenTask(t.client_id,t.id)}><span className="myTaskClient">{clients.find(c => c.client_id === t.client_id)?.name || t.client_id}</span><strong className="myTaskTitle">{t.title}</strong><span className="myTaskMeta">{t.assignee_name || "Sem responsável"} · {t.priority} · {t.due_date || "Sem prazo"}</span></button></li>)}</ul></section>;
+    })}</div> : <section className="myTasksGroup"><h2>Tarefas</h2><ul>{data.tasks.map(t => <li key={t.id}><button className="myTaskRow" onClick={() => onOpenTask(t.client_id,t.id)}><span className="myTaskClient">{clients.find(c => c.client_id === t.client_id)?.name || t.client_id}</span><strong className="myTaskTitle">{t.title}</strong><span className="myTaskMeta">{TASK_STATUS[t.status]} · {t.assignee_name || "Sem responsável"} · {t.due_date || "Sem prazo"}</span></button></li>)}</ul>{!data.tasks.length && <p>Nenhuma tarefa.</p>}</section>}
+    <p>Os cartões e contagens do quadro correspondem à página atual. Clique para editar a tarefa original.</p>
     <button className="ds-button" disabled={!offset} onClick={() => setOffset(v => Math.max(0,v-200))}>Anterior</button> <button className="ds-button" disabled={!data?.has_more} onClick={() => setOffset(v => v+200)}>Próxima</button>
   </div></Shell>;
 }
