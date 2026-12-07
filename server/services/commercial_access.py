@@ -115,6 +115,8 @@ REQUEST_SCOPE: ContextVar[dict | None] = ContextVar("commercial_request_scope", 
 REVIEWED_ROUTES = {
     ("GET", "/api/team/me", "routes.team", "team_me"): ((), ()),
     ("GET", "/api/team/members", "routes.team", "team_members"): ((), ("team.view",)),
+    ("GET", "/api/team/members/{user_id}/delegation", "routes.team", "team_delegation_read"): ((), ("team.view", "team.edit")),
+    ("PUT", "/api/team/members/{user_id}/delegation", "routes.team", "team_delegation_save"): ((), ("team.view", "team.edit")),
     ("GET", "/api/google/ga4/hourly", "routes.google", "ga4_hourly"): (("google",), ("google.view",)),
 }
 

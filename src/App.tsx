@@ -1081,7 +1081,7 @@ function PrivateApp() {
       ) : !canView(route) ? (
         <AccessRestricted onGoHome={firstAllowed ? () => openRoute(firstAllowed) : undefined} />
       ) : route === "users" ? (
-        <Users key={`users:${activeClientId}`} canManage={can("team.edit")} isTeam={teamHere}
+        <Users key={`users:${activeClientId}`} independentPilot={Boolean(!teamHere && accessForClient?.commercial?.enforced)} myUserId={session?.user?.id || ""} canManage={can("team.edit")} isTeam={teamHere}
           myAccessTotal={Boolean(accessForClient?.access_total) || ["client_admin", "owner", "admin"].includes(activeClientRole)}
           myCodes={accessForClient?.codes} />
       ) : route === "ai_usage" && (platformAdmin || agencyAdmin) ? (

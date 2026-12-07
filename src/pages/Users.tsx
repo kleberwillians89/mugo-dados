@@ -13,6 +13,7 @@ import StatusBadge from "../components/StatusBadge";
 import PageHeader from "../components/data/PageHeader";
 import SegmentedControl from "../components/data/SegmentedControl";
 import MemberDepartmentsEditor, { DepartmentChips } from "../components/team/MemberDepartments";
+import IndependentPermissionsEditor from "../components/team/IndependentPermissionsEditor";
 import LinkExistingDrawer from "../components/team/LinkExistingDrawer";
 import "../styles/users.css";
 
@@ -24,7 +25,7 @@ type Editing = { member: TeamMember | null; name: string; login: string; passwor
  * ver e alterar, tela por tela. Login por usuário e senha definidos aqui. Esconder botão é só conveniência:
  * o servidor confere cada ação (team.view / team.edit e as permissões que o próprio admin tem).
  */
-export default function Users({ canManage = false, myCodes, isTeam = false, myAccessTotal = false }: { canManage?: boolean; myCodes?: string[]; isTeam?: boolean; myAccessTotal?: boolean }) {
+export default function Users({ canManage = false, myCodes, isTeam = false, myAccessTotal = false, independentPilot = false, myUserId = "" }: { independentPilot?: boolean; myUserId?: string; canManage?: boolean; myCodes?: string[]; isTeam?: boolean; myAccessTotal?: boolean }) {
   const clientId = getActiveClientId();
   const clientName = getActiveClientName() || "empresa";
   const [catalog, setCatalog] = useState<TeamCatalog | null>(null);
@@ -38,6 +39,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   const [areas, setAreas] = useState<{ catalog: string[]; by_user: Record<string, string[]>; can_edit_internal?: boolean } | null>(null);
   const [areasFor, setAreasFor] = useState<TeamMember | null>(null);
   const [linking, setLinking] = useState(false);
+  const [delegating,setDelegating]=useState<TeamMember|null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -45,9 +47,9 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       const [cat, list] = await Promise.all([getTeamCatalog(), listTeamMembers()]);
       if (getActiveClientId() !== clientId) return;
       setCatalog(cat); setMembers(list.items);
-      getTeamDepartments().then((d) => { if (getActiveClientId() === clientId) setAreas(d); }).catch(() => setAreas(null));
+      if (!independentPilot) getTeamDepartments().then((d) => { if (getActiveClientId() === clientId) setAreas(d); }).catch(() => setAreas(null));
     } catch (cause) { setError(message(cause, "Não foi possível carregar os usuários.")); }
-  }, [clientId]);
+  }, [clientId,independentPilot]);
   useEffect(() => { void load(); }, [load]);
 
   async function run(key: string, fn: () => Promise<unknown>, fallback: string): Promise<boolean> {
@@ -168,7 +170,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       <SegmentedControl ariaLabel="Status" value={filter} onSelect={(id) => setFilter(id as typeof filter)}
         options={[{ id: "active", label: "Ativos" }, { id: "inactive", label: "Inativos" }, { id: "all", label: "Todos" }]} />
       {canManage && isTeam ? <button type="button" className="ds-button" onClick={() => setLinking(true)}>Adicionar usuário existente</button> : null}
-      {canManage ? <button type="button" className="ds-button is-primary" onClick={openNew} disabled={!catalog}>+ Novo usuário</button> : null}
+      {canManage && !independentPilot ? <button type="button" className="ds-button is-primary" onClick={openNew} disabled={!catalog}>+ Novo usuário</button> : null}
     </div>
     {error ? <div className="ds-notice is-negative" role="alert"><p className="ds-noticeTitle">{error}</p>{!members ? <button type="button" className="ds-button" onClick={() => void load()}>Tentar novamente</button> : null}</div> : null}
     {notice ? <div className="ds-notice is-positive" role="status"><p className="ds-noticeTitle">{notice}</p></div> : null}
@@ -188,12 +190,12 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
           <td><b>{m.name || m.login}</b>{m.name ? <small>{m.login}</small> : null}</td>
           <td>{m.is_global_role ? "Equipe Mugô" : m.preset_label}</td>
           <td><DepartmentChips areas={areas?.by_user[m.user_id] || []} />
-            {areas && canManage && (!m.is_global_role || (isTeam && areas.can_edit_internal !== false)) ? <button type="button" className="ds-link is-quiet usersAreasEdit"
+            {!independentPilot && areas && canManage && (!m.is_global_role || (isTeam && areas.can_edit_internal !== false)) ? <button type="button" className="ds-link is-quiet usersAreasEdit"
               onClick={() => setAreasFor(m)}>Editar áreas</button> : null}</td>
           <td><small>{m.is_global_role || m.access_total ? "Acesso total" : `${m.codes.length} permissões${m.view_all ? " · vê tudo" : ""}`}</small></td>
           <td><StatusBadge label={m.status === "active" ? "Ativo" : "Inativo"} tone={m.status === "active" ? "success" : "neutral"} /></td>
           <td><small>{m.last_sign_in_at ? new Date(m.last_sign_in_at).toLocaleString("pt-BR") : "Nunca"}</small></td>
-          <td>{canManage && !m.is_global_role ? <div className="usersActions">
+          <td>{independentPilot ? (canManage && catalog && m.status==="active" && m.role==="viewer" && !m.access_total && !m.is_global_role && m.user_id!==myUserId ? <button type="button" className="ds-button" onClick={()=>setDelegating(m)}>Permissões</button>:null) : canManage && !m.is_global_role ? <div className="usersActions">
             <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => openEdit(m)}>Permissões</button>
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void resetPassword(m)}>Nova senha</button>
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void toggleStatus(m)}>{m.status === "active" ? "Desativar" : "Reativar"}</button>
@@ -204,17 +206,18 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
         </tr>)}</tbody>
       </table></div>}
 
-    {areasFor && areas ? <MemberDepartmentsEditor member={areasFor} catalog={areas.catalog} current={areas.by_user[areasFor.user_id] || []}
+    {independentPilot && delegating && catalog ? <IndependentPermissionsEditor key={delegating.user_id} clientId={clientId} member={delegating} catalog={catalog} onClose={()=>setDelegating(null)} onSaved={()=>{setDelegating(null);setNotice("Permissões atualizadas.");void load();}}/>:null}
+    {!independentPilot && areasFor && areas ? <MemberDepartmentsEditor member={areasFor} catalog={areas.catalog} current={areas.by_user[areasFor.user_id] || []}
       onClose={() => setAreasFor(null)} onSaved={(saved) => {
         setAreas((cur) => cur && { ...cur, by_user: { ...cur.by_user, [areasFor.user_id]: saved } });
         setNotice(`Áreas de ${areasFor.name || areasFor.login} salvas.`); setAreasFor(null);
       }} /> : null}
-    <LinkExistingDrawer open={linking} clientName={clientName} onClose={() => setLinking(false)} onLinked={(who) => {
+    <LinkExistingDrawer open={!independentPilot && linking} clientName={clientName} onClose={() => setLinking(false)} onLinked={(who) => {
       setLinking(false);
       setNotice(`${who.name || who.login} agora tem acesso a ${clientName}${who.team ? " e já aparece entre os responsáveis das tarefas" : ""}. Senha e outros acessos não mudaram.`);
       void load();
     }} />
-    <Drawer open={Boolean(editing)} width="lg" title={editing?.member ? `Permissões de ${editing.member.name || editing.member.login}` : "Novo usuário"}
+    <Drawer open={!independentPilot && Boolean(editing)} width="lg" title={editing?.member ? `Permissões de ${editing.member.name || editing.member.login}` : "Novo usuário"}
       description="Escolha um perfil e ajuste as permissões. Para permitir alterações, habilite também a visualização." onClose={() => { if (!busy) setEditing(null); }}>
       {editing && catalog ? <form className="usersForm" onSubmit={submit}>
         {!editing.member ? <>
