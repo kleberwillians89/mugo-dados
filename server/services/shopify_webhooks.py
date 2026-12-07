@@ -352,6 +352,21 @@ async def _mark_shopify_webhook_status(
     )
 
 
+def _customer_phone(payload: Dict[str, Any]) -> Optional[str]:
+    from .whatsapp_campaign_send import normalize_phone
+
+    address = payload.get("default_address")
+    candidates = [payload.get("phone")]
+    if isinstance(address, dict):
+        candidates.append(address.get("phone"))
+    for candidate in candidates:
+        if candidate:
+            phone = normalize_phone(str(candidate))
+            if phone:
+                return phone
+    return None
+
+
 def _build_customer_row(*, client_id: str, shop_domain: str, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     customer_id = _safe_id(payload.get("id"))
     if not customer_id:
@@ -363,7 +378,7 @@ def _build_customer_row(*, client_id: str, shop_domain: str, payload: Dict[str, 
         "email": _safe_str(payload.get("email")) or None,
         "first_name": _safe_str(payload.get("first_name")) or None,
         "last_name": _safe_str(payload.get("last_name")) or None,
-        "phone": _safe_str(payload.get("phone")) or None,
+        "phone": _customer_phone(payload),
         "orders_count": _safe_int(payload.get("orders_count"), 0),
         "total_spent": _safe_money(payload.get("total_spent")),
         "state": _safe_str(payload.get("state")) or None,
