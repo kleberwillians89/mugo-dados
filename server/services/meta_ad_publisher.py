@@ -1085,7 +1085,7 @@ async def edit_live_name(client_id: str, draft_id: str, name: str) -> Dict[str, 
     return {"draft": _view(rows[0] if rows else {**row, "payload": payload}), "meta_confirmed": True}
 
 
-async def edit_live_budget(client_id: str, draft_id: str, daily_budget: float) -> Dict[str, Any]:
+async def edit_live_budget(client_id: str, draft_id: str, daily_budget: float, *, expected_daily_budget: float | None = None) -> Dict[str, Any]:
     """Update the provider's actual budget level then persist verified value; never activate delivery."""
     import math
     if not isinstance(daily_budget, (int, float)) or not math.isfinite(daily_budget) or daily_budget < MIN_DAILY_BRL:
@@ -1114,6 +1114,16 @@ async def edit_live_budget(client_id: str, draft_id: str, daily_budget: float) -
             raise StudioError("AD_ACCOUNT_CHANGED")
         if not _num(adset.get("daily_budget")):
             raise StudioError("AD_NOT_READY", "Não foi possível localizar o orçamento diário desta campanha.")
+    if expected_daily_budget is not None:
+        # Approval previews apply only to campaign-level daily budgets in BRL.
+        if target != str(ids["campaign_id"]) or campaign.get("status") != "ACTIVE":
+            raise StudioError("AD_NOT_READY", "A campanha mudou. Atualize a análise antes de aprovar.")
+        remote = await _graph("GET", f"/{account['act']}", token=account["token"], params={"fields": "currency"})
+        if remote.get("currency") != "BRL":
+            raise StudioError("AD_NOT_READY", "A aprovação automática exige conta em BRL.")
+        current = _num(campaign.get("daily_budget"))
+        if current != round(expected_daily_budget * 100) or not current * 0.8 <= round(daily_budget * 100) < current:
+            raise StudioError("AD_NOT_READY", "A verba mudou ou a redução excede o limite. Atualize a análise.")
     cents = int(round(float(daily_budget) * 100))
     await _graph("POST", f"/{target}", token=account["token"], data={"daily_budget": str(cents)})
     confirmed = await _graph("GET", f"/{target}", token=account["token"], params={"fields": "id,daily_budget"})
