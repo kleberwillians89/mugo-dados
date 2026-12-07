@@ -21,7 +21,25 @@ const DOC_SELECT: CSSProperties = { border: 0, background: "transparent", font: 
 function DocText({ label, value, onChange, disabled, placeholder = "Escreva aqui…" }: { label: string; value: string; onChange: (v: string) => void;
   disabled?: boolean; placeholder?: string }) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
-  useLayoutEffect(() => { const el = ref.current; if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } }, [value]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const resize = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    let width = el.clientWidth;
+    if (width) resize();
+    if (typeof ResizeObserver === "undefined") return;
+    // Recalcula quando a seção abre e quando a largura disponível muda.
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      if (width) resize();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [value]);
   return <textarea ref={ref} rows={1} aria-label={label} style={DOC_TEXT} value={value} placeholder={placeholder} disabled={disabled}
     onChange={(e) => onChange(e.target.value)} />;
 }
@@ -29,7 +47,7 @@ function DocText({ label, value, onChange, disabled, placeholder = "Escreva aqui
 /** Briefing da peça (primeiro bloco da janela): ler, copiar, enviar para quem vai fazer e, pelo botão
  *  "Editar peça", abrir a edição do direcionamento criativo. A geração de briefing com IA saiu desta janela. */
 export default function BriefingPanel({ item, hook, disabled, pending, piece, onPiece, direction, onDirection }: { item: CalendarItem; hook?: string; disabled?: boolean;
-  /** O Direcionamento Criativo mudou e não foi salvo: a tarefa leva o que está salvo. */
+  /** A pauta tem alterações que precisam ser salvas antes de criar a tarefa. */
   pending?: boolean;
   /** Rascunho do briefing da peça e do direcionamento: com eles, o bloco é uma página editável (salva com a pauta). */
   piece?: PieceDraft; onPiece?: (next: PieceDraft) => void;
@@ -109,11 +127,11 @@ export default function BriefingPanel({ item, hook, disabled, pending, piece, on
     </>}
     <div className="postBriefingActions">
       {has ? <button type="button" className="ds-button" onClick={() => void copy()}>{copied ? "Briefing copiado ✓" : "Copiar briefing"}</button> : null}
-      {has && !sending ? <button type="button" className="ds-button" disabled={disabled} onClick={() => setSending(true)}>Enviar para…</button> : null}
+      {has && !sending ? <button type="button" className="ds-button" disabled={disabled} onClick={() => setSending(true)}>Atribuir tarefa ao time</button> : null}
     </div>
-    {sending && pending ? <small className="postArtHint is-pending">O Direcionamento Criativo mudou: salve antes de enviar, a tarefa leva o que está salvo.</small> : null}
+    {sending && pending ? <small className="postArtHint is-pending">Salve as alterações da pauta antes de atribuir a tarefa.</small> : null}
     {sending ? <div className="postBriefingForm briefingSend">
-      <small>Enviar o briefing: vira tarefa da pessoa, só com o que a função dela precisa.</small>
+      <small>A pessoa recebe o briefing nas Tarefas do Mugoverso.</small>
       <label>Função<select value={to.role} onChange={(e) => setTo({ ...to, role: e.target.value as BriefingRole })}>
         {(Object.keys(BRIEFING_ROLES) as BriefingRole[]).map((r) => <option key={r} value={r}>{BRIEFING_ROLES[r]}</option>)}</select></label>
       <label>Pessoa<select value={to.user} onChange={(e) => setTo({ ...to, user: e.target.value })} disabled={people === null}>
@@ -122,7 +140,7 @@ export default function BriefingPanel({ item, hook, disabled, pending, piece, on
       <label>Prazo<input type="date" value={to.due} onChange={(e) => setTo({ ...to, due: e.target.value })} /><small>Vazio: 2 dias antes da publicação.</small></label>
       <label>Recado<textarea rows={2} maxLength={600} value={to.note} placeholder="Algo a mais para esta pessoa" onChange={(e) => setTo({ ...to, note: e.target.value })} /></label>
       <div className="postBriefingActions">
-        <button type="button" className="ds-button is-primary" disabled={sendBusy || (people !== null && people.length > 0 && !to.user)} onClick={() => void send()}>{sendBusy ? "Enviando…" : "Enviar briefing"}</button>
+        <button type="button" className="ds-button is-primary" disabled={disabled || pending || sendBusy || people === null || (people.length > 0 && !to.user)} onClick={() => void send()}>{sendBusy ? "Enviando…" : "Enviar briefing"}</button>
         <button type="button" className="ds-button" onClick={() => setSending(false)}>Fechar</button>
       </div>
       {sent.length ? <p className="studioOk">✓ Enviado para {sent.join(", ")}. Já está nas Tarefas de cada um.</p> : null}
