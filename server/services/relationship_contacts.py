@@ -89,9 +89,15 @@ async def sync_existing_customers(client_id: str) -> dict:
 
 async def contacts_status(client_id: str) -> dict:
     """Resumo sem PII, limitado ao tenant."""
-    rows, truncated = await _paged(TABLE, select="provider,identity_hash,last_synced_at", filters={
+    rows, truncated = await _paged(TABLE, select="provider,identity_hash,last_synced_at,phone_hash,email_hash", filters={
         "client_id": f"eq.{client_id}"}, order="last_synced_at.desc", max_rows=LIMIT)
     return {"total": len(rows), "truncated": truncated,
+            "with_phone": sum(bool(r.get("phone_hash")) for r in rows),
+            "with_email": sum(bool(r.get("email_hash")) for r in rows),
+            "coverage_by_provider": {p: {"total": sum(r.get("provider") == p for r in rows),
+                "with_phone": sum(r.get("provider") == p and bool(r.get("phone_hash")) for r in rows),
+                "with_email": sum(r.get("provider") == p and bool(r.get("email_hash")) for r in rows)}
+                for p in sorted({str(r.get("provider") or "") for r in rows})},
             "by_provider": {provider: sum(1 for r in rows if r.get("provider") == provider)
                             for provider in sorted({str(r.get("provider") or "") for r in rows})},
             "last_synced_at": rows[0].get("last_synced_at") if rows else None}
