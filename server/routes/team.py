@@ -105,7 +105,7 @@ async def team_me(client_id: Optional[str] = Query(default=None),
     contract = await contract_for(cid)
     return {"client_id": cid, "team": False, "access_total": bool(access["access_total"]),
             "preset": access.get("preset"), "codes": sorted(access["codes"]),
-            **({"commercial": {**contract, "reviewed_routes": []}} if contract else {})}
+            **({"commercial": {**contract, "reviewed_routes": ["users"]}} if contract else {})}
 
 
 @router.get("/members")
@@ -166,6 +166,43 @@ async def team_update(user_id: str, body: Permissions, client_id: Optional[str] 
     try:
         return await team_admin.update_permissions(client_id=cid, actor=actor, user_id=user_id, preset=body.preset,
                                                    view_all=body.view_all, access_total=body.access_total, codes=body.codes)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
+class DelegationInput(Strict):
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    codes: List[str] = Field(max_length=100)
+
+
+async def _delegation_actor(client_id: Optional[str], authorization: Optional[str]) -> tuple[str,str]:
+    from services.commercial_access import contract_for
+    cid = await require_client_role(client_id, authorization, allowed_roles=MANAGERS)
+    if not await contract_for(cid):
+        raise HTTPException(403, "Delegação por contrato ainda não está disponível para esta empresa.")
+    return cid, await require_user_id(authorization)
+
+
+@router.get("/members/{user_id}/delegation")
+async def team_delegation_read(user_id: str, client_id: Optional[str] = Query(default=None),
+                               x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
+                               authorization: Optional[str] = Header(default=None)):
+    from services.independent_delegation import read
+    cid, uid = await _delegation_actor(client_id or x_client_id, authorization)
+    try:
+        return await read(cid, uid, user_id)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
+@router.put("/members/{user_id}/delegation")
+async def team_delegation_save(user_id: str, body: DelegationInput, client_id: Optional[str] = Query(default=None),
+                               x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
+                               authorization: Optional[str] = Header(default=None)):
+    from services.independent_delegation import save
+    cid, uid = await _delegation_actor(client_id or x_client_id, authorization)
+    try:
+        return await save(cid, uid, user_id, body.revision, body.codes)
     except AccessError as exc:
         raise _fail(exc) from None
 

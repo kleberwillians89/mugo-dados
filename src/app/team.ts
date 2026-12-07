@@ -36,6 +36,10 @@ export const linkExistingMember = (input: { user_id: string } & Partial<Permissi
   http<{ user_id: string; team_member: boolean; role: string }>("/api/team/members/link", json("POST", input));
 export const updateTeamMember = (userId: string, input: PermissionInput) =>
   http<{ codes: string[] }>(`/api/team/members/${encodeURIComponent(userId)}`, json("PUT", input));
+export type IndependentDelegation = {client_id:string;user_id:string;revision:string;codes:string[];eligible_codes:string[];editable_codes:string[];full_admin:boolean;requires_admin_cleanup:boolean};
+const delegationPath = (clientId:string,userId:string) => `/api/team/members/${encodeURIComponent(userId)}/delegation?client_id=${encodeURIComponent(clientId)}`;
+export const readIndependentDelegation = (clientId:string,userId:string) => http<IndependentDelegation>(delegationPath(clientId,userId),{cache:"no-store"});
+export const saveIndependentDelegation = (clientId:string,userId:string,revision:string,codes:string[]) => http<{codes:string[]}>(delegationPath(clientId,userId),json("PUT",{revision,codes}));
 export const setTeamMemberStatus = (userId: string, status: "active" | "inactive") =>
   http(`/api/team/members/${encodeURIComponent(userId)}/status`, json("POST", { status }));
 export const resetTeamMemberPassword = (userId: string, password: string) =>
