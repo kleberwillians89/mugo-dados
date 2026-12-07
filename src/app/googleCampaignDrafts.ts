@@ -11,6 +11,8 @@ export type GoogleCampaignPayload = {
   contains_eu_political_advertising: boolean | null;
 };
 export type GoogleCampaignDraft = {
+  proposal_required?: boolean;
+  recovery_available?: boolean;
   id: string; status: "rascunho" | "publicando" | "publicada" | "erro"; payload: GoogleCampaignPayload;
   created_at: string | null; updated_at: string | null;
   publication_available: boolean; message: string;
@@ -27,6 +29,8 @@ export const updateGoogleCampaignDraft = (id: string, payload: GoogleCampaignPay
   http<{ draft: GoogleCampaignDraft }>(base(`/${encodeURIComponent(id)}`), { method: "PUT", body: JSON.stringify({ payload }) });
 export const deleteGoogleCampaignDraft = (id: string) =>
   http<{ ok: true }>(base(`/${encodeURIComponent(id)}`), { method: "DELETE" });
+export const reconcileGoogleCampaignDraft = (id: string) =>
+  http<{ draft: GoogleCampaignDraft }>(base(`/${encodeURIComponent(id)}/proposal/reconcile`), { method: "POST" });
 export const publishGoogleCampaignDraft = (id: string) =>
   http<{ draft: GoogleCampaignDraft }>(base(`/${encodeURIComponent(id)}/publish`), { method: "POST", timeoutMs: 180_000 });
 

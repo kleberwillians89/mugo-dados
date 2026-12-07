@@ -96,6 +96,8 @@ export type AdPayload = {
   ad: { primary_text: string; headline: string; description: string; cta: string; link: string; image_url: string; calendar_item_id: string | null; media_type?: "image" | "video"; video_url?: string; video_id?: string | null; instagram_post_id?: string | null; whatsapp_number?: string | null; format?: AdFormat; cards?: AdCard[]; extra_ads?: AdCreative[] };
 };
 export type AdDraft = {
+  proposal_required?: boolean;
+  recovery_available?: boolean;
   id: string; month: string | null; source_campaign: string | null; status: "rascunho" | "publicando" | "publicada" | "erro";
   payload: AdPayload; missing: string[]; meta_ids: Record<string, string>; ads_manager_url: string | null; error: string | null; joined?: boolean;
   published_at: string | null; updated_at: string | null;
@@ -123,6 +125,8 @@ export const generateAdDraft = (input: { month?: string; objective: string; days
   http<{ draft: AdDraft }>(base(), { method: "POST", body: JSON.stringify(input), timeoutMs: 120_000 });
 export const saveAdDraft = (id: string, payload: AdPayload) =>
   http<{ draft: AdDraft }>(base(`/${encodeURIComponent(id)}`), { method: "PUT", body: JSON.stringify({ payload }) });
+export const reconcileAdDraft = (id: string) =>
+  http<{ draft: AdDraft }>(base(`/${encodeURIComponent(id)}/proposal/reconcile`), { method: "POST" });
 export const publishAdDraft = (id: string) =>
   http<{ draft: AdDraft }>(base(`/${encodeURIComponent(id)}/publish`), { method: "POST", timeoutMs: 180_000 });
 /** Atualiza verba na Meta e só confirma após read-back do provedor. */

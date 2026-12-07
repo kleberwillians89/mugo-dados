@@ -14,6 +14,7 @@ from services import meta_ad_publisher as pub
 from services import meta_ads_options as options
 from services.ig_supabase import sb_select
 from services.studio_calendar import StudioError
+from services import media_proposals as proposals
 from services.tenant import require_client_read, require_client_role, require_user_id
 
 router = APIRouter(prefix="/api/clients/{client_id}/studio/ads", tags=["meta-ads-publish"])
@@ -45,6 +46,9 @@ PASS_MESSAGE = {"AD_META_REJECTED", "AD_NOT_READY", "AD_AUDIENCE_INVALID", "AD_P
 
 
 def _http(exc: StudioError) -> HTTPException:
+    if exc.code in proposals.ERRORS:
+        status, detail = proposals.ERRORS[exc.code]
+        return HTTPException(status_code=status, detail=detail)
     if exc.code in PASS_MESSAGE or (exc.code == "AD_PERMISSION_MISSING" and str(exc) != exc.code):
         prefix = "O Meta recusou: " if exc.code == "AD_META_REJECTED" else ""
         return HTTPException(status_code=422, detail=f"{prefix}{exc}")
@@ -609,10 +613,53 @@ async def read_official_preview(client_id: str, draft_id: UUID,
         raise _http(exc) from None
 
 
-@router.post("/{draft_id}/publish")
-async def publish_draft(client_id: str, draft_id: UUID, authorization: Optional[str] = Header(default=None)):
+@router.post("/{draft_id}/proposal/preview")
+async def review_proposal(client_id: str, draft_id: UUID, body: proposals.ProposalContext,
+                          authorization: Optional[str] = Header(default=None)):
     cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY)
     try:
+        _, candidate = await proposals.current_review(cid, str(draft_id), "meta", authorization, body, enroll=True)
+        return candidate
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/{draft_id}/proposal/approve")
+async def approve_proposal(client_id: str, draft_id: UUID, body: proposals.ApprovalInput,
+                           authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY)
+    uid = await require_user_id(authorization)
+    try:
+        row, candidate = await proposals.current_review(cid, str(draft_id), "meta", authorization, body.context)
+        if row.get("proposal_reviews") is None:
+            raise StudioError("PROPOSAL_APPROVAL_REQUIRED")
+        return await proposals.approve(row, candidate, body.version, uid)
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/{draft_id}/proposal/reconcile")
+async def reconcile_proposal(client_id: str, draft_id: UUID, authorization: Optional[str] = Header(default=None)):
+    cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY)
+    uid = await require_user_id(authorization)
+    try:
+        row = await pub._draft(cid, str(draft_id))
+        return {"draft": pub._view(await proposals.reconcile(row, authorization, uid))}
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/{draft_id}/publish")
+async def publish_draft(client_id: str, draft_id: UUID, authorization: Optional[str] = Header(default=None),
+                          body: proposals.PublicationInput | None = None):
+    cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY)
+    try:
+        if body:
+            await proposals.require_execution_scope(await pub._draft(cid, str(draft_id)), body.version, authorization)
+            async def authorize(row, version):
+                await require_client_role(cid, authorization, allowed_roles=AGENCY)
+                await proposals.require_execution_scope(row, version, authorization)
+            return {"draft": await pub.publish(cid, str(draft_id), proposal_version=body.version, authorize=authorize)}
         return {"draft": await pub.publish(cid, str(draft_id))}
     except StudioError as exc:
         raise _http(exc) from None
