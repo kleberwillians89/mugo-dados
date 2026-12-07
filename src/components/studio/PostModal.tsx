@@ -9,7 +9,7 @@ import { PLATFORM_FORMATS } from "../../app/contentOps";
 import type { PostDraft } from "../../app/studioCalendar";
 import { getActiveClientName } from "../../app/activeClient";
 import AiAssist from "./AiAssist";
-import BriefingPanel from "./BriefingPanel";
+import BriefingPanel, { BriefingAssignment } from "./BriefingPanel";
 import CreativeDirection from "./CreativeDirection";
 import PostComments from "./PostComments";
 import ArtLink from "./ArtLink";
@@ -304,6 +304,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
               setShareCopied(false);
             }
           }}>{shareCopied ? "Link copiado" : "Copiar link para o time"}</button>
+          <BriefingAssignment key={item.id} itemId={item.id} disabled={busy} pending={dirty} />
           {shareUrl ? <label>Link da pauta
             <input value={shareUrl} readOnly onFocus={(event) => event.currentTarget.select()} />
             <small>Abra com acesso à marca {getActiveClientName() || "da pauta"} selecionada.</small>
@@ -352,7 +353,7 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
         <details className="postEditorSection">
           <summary>Briefing e referências</summary>
           <div className="postEditorSectionBody">
-            {item ? <BriefingPanel key={item.id} item={item} hook={draft.hook} disabled={busy} pending={dirty}
+            {item ? <BriefingPanel key={item.id} item={item} hook={draft.hook} disabled={busy} showAssignment={false}
               piece={draft.piece} onPiece={(piece) => set({ piece })} direction={draft.creative_direction || {}} onDirection={(creative_direction) => set({ creative_direction })} /> : null}
             {!item ? <CreativeDirection value={draft.creative_direction || {}} onChange={(creative_direction) => set({ creative_direction })}
               itemId={null} disabled={busy} /> : null}
