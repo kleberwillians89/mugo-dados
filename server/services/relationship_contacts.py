@@ -37,8 +37,8 @@ def _clean(value, length=250) -> str:
 def _row(client_id: str, provider: str, item: dict) -> dict | None:
     external = _clean(item.get("shopify_customer_id") if provider == SHOPIFY else item.get("fbits_customer_id"))
     mail = valid_email(item.get("email"))
-    phone = "".join(c for c in _clean(item.get("phone"), 40) if c.isdigit())
-    phone = phone if 10 <= len(phone) <= 15 else ""
+    from .whatsapp_campaign_send import normalize_phone
+    phone = normalize_phone(item.get("phone")) or ""
     if not (external or mail or phone):
         return None
     identity = external or (f"email:{mail}" if mail else f"phone:{phone}")
@@ -82,6 +82,8 @@ async def sync_existing_customers(client_id: str) -> dict:
     for start in range(0, len(values), BATCH):
         await sb_upsert(TABLE, values[start:start + BATCH], on_conflict="client_id,provider,identity_hash")
     return {"provider": provider, "source_records": len(rows), "contacts_synchronized": len(values),
+            "with_phone": sum(bool(v.get("phone_ciphertext")) for v in values),
+            "with_email": sum(bool(v.get("email_ciphertext")) for v in values),
             "eligible_for_marketing": 0, "note": "Consentimento não inferido por cadastro ou compra."}
 
 
