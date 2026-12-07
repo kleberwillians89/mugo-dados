@@ -23,7 +23,7 @@ import {
 import { routeAfterInvitationAccepted, shouldOpenHomeAfterSignIn } from "./app/authNavigation";
 import { canonicalizeClientId, clearTenantBrowserState, getActiveClient, getPreferredClient, MUGO_APP_NAME, setActiveClient } from "./app/activeClient";
 import { setActiveConnectionId } from "./app/connectionState";
-import { canViewAppRoute, OPT_IN_CODES } from "./app/teamRules";
+import { canViewAppRoute, canViewCommercialRoute, OPT_IN_CODES } from "./app/teamRules";
 import { WorkContext, type WorkValue } from "./app/WorkContext";
 import { reportTokenFromPath } from "./app/monthlyReport";
 import type { MyAccess } from "./app/team";
@@ -927,6 +927,7 @@ function PrivateApp() {
     if (teamHere || localMode) return true;
     // Social Media é liberado pela Mugô código a código: não vem de acesso total nem do papel.
     if (OPT_IN_CODES.has(code) || code === "social_report.generate") return Boolean(accessForClient?.codes.includes(code));
+    if (accessForClient?.commercial?.enforced) return accessForClient.codes.includes(code);
     if (accessForClient) return accessForClient.access_total || accessForClient.codes.includes(code);
     if (["client_admin", "owner", "admin"].includes(activeClientRole)) return true;
     return code.endsWith(".view") && code !== "team.view";
@@ -934,6 +935,9 @@ function PrivateApp() {
   const canView = (target: AppRoute): boolean => {
     // Aprovação Interna é só da equipe Mugô.
     if (target === "internal_approval" && !teamHere && !localMode) return false;
+    if (!teamHere && !localMode && accessForClient?.commercial?.enforced) {
+      return canViewCommercialRoute(target, accessForClient.commercial.module_keys, can);
+    }
     return canViewAppRoute(target, can);
   };
   // Cliente — Aprovação Final: sem outro módulo, entra direto na Aprovação Final (o Início não teria nada para ele).

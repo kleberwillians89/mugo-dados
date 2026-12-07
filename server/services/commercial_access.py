@@ -1,0 +1,154 @@
+"""Stage B1: explicit, dormant commercial-access pilot.
+
+No new grants: this gate is additional to tenant membership and individual
+permissions. Only explicitly allowlisted independent tenants are enforced.
+Unknown/mixed routes deny access in the pilot until individually reviewed.
+"""
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from fastapi import HTTPException
+
+from .commercial_modules import COMMERCIAL_MODULES
+from .request_performance import request_value
+from .team_access import REQUEST_ROUTE
+
+# Only tenant-scoped authenticated HTTP paths reaching resolve_client_id.
+# Empty tuple = basic/shared infrastructure; None = not reviewed (deny).
+# Mixed capabilities are ALL required, not an OR of individual permissions.
+_TOP = {
+    "team": (), "client-access": (),
+    "customers": ("crm",), "ai-actions": ("crm",),
+    "email": ("email_marketing",), "cart-recovery": ("crm",),
+    "flows": ("crm",), "relationship": ("crm",),
+    "google": ("google",), "fbits": ("ecommerce",), "shopify": ("ecommerce",),
+    "ig": ("meta",), "campaigns": ("meta",), "ads": ("meta",),
+    "comments": ("engagement",), "media": ("meta",), "months": ("meta",),
+    "notes": ("meta",),
+}
+_CLIENT = {
+    "creators": ("creators",), "benchmark": ("benchmark",),
+    "radar": ("clipping",), "sales-by-origin": ("crm",),
+    "whatsapp": ("whatsapp",), "meta": ("meta",), "meta-ads": ("meta",),
+    "fbits": ("ecommerce",), "goals": ("planning",),
+    "crm": (), "ai-settings": (),
+}
+_STUDIO = {
+    "briefs": (), "library": (), "brand-profile": (), "knowledge": (),
+    "brand-context": (), "ai-usage": (),
+    "calendar": ("social_media",), "campaigns": ("social_media",),
+    "matrix": ("social_media",), "agents": ("social_media",),
+    "documents": ("social_media",), "approvals": ("social_media",),
+    "assist": ("social_media",), "references": ("social_media",),
+    "publisher": ("social_media",), "timeline": ("social_media",),
+    "contacts": ("social_media",), "messages": ("social_media",),
+    "chat": ("social_media",), "chat-unread": ("social_media",),
+    "engagement": ("engagement",), "clipping": ("clipping",),
+    "social-report": ("reports",), "monthly-report": ("reports",),
+    "media": ("media",), "ads": ("media",), "google-ads": ("media",),
+    "strategy": ("media",), "projects": ("planning",), "suppliers": ("planning",),
+}
+
+
+def route_requirement(method: str, path: str) -> tuple[str, ...] | None:
+    parts = [p for p in path.split("/") if p]
+    if len(parts) < 2 or parts[0] != "api":
+        return None
+    head = parts[1]
+    if head == "clients" and len(parts) >= 4:
+        segment = parts[3]
+        tail = parts[4:]
+        if segment == "studio" and tail:
+            # Cross-product transitions require the destination too.
+            if tail[0] == "documents" and tail[-1] == "email":
+                return ("social_media", "email_marketing")
+            if tail[0] == "briefs" and tail[-1] == "redacao":
+                return ("social_media",)
+            if tail[0] == "clipping" and tail[-1] in ("calendar", "reference"):
+                return ("clipping", "social_media")
+            if tail[0] == "projects" and tail[-1] == "radar":
+                return ("planning", "clipping")
+            if tail[0] in ("brand-agent", "mugo-ia", "central", "intelligence"):
+                return None  # mixed-source aggregation must be filtered first
+            return _STUDIO.get(tail[0])
+        if segment == "crm":
+            if tail[:1] == ["conversations"]:
+                return ("crm",)
+            if tail[:2] == ["work", "redacao"] or "redacao-review" in tail or "social-route" in tail:
+                return ("social_media",)
+            if tail[:1] == ["work"] and tail[-1:] == ["email"]:
+                return ("email_marketing",)
+            if tail and tail[0] in ("tasks", "client-tasks", "task-notifications", "assignees", "task-board", "task-archive-settings", "work"):
+                return ()
+            return None
+        if segment == "whatsapp" and tail[:1] == ["instagram"]:
+            return ("engagement",)
+        if segment == "intel":
+            return None  # recommendations/digests can cross contracted sources
+        return _CLIENT.get(segment)
+    if head == "dashboard":
+        # These endpoints are the Meta dashboard; executive aggregates are mixed.
+        return ("meta",) if parts[2:] in ([], ["organic"], ["paid"], ["summary"]) else None
+    if head == "channels":
+        return None  # provider selection and aggregated listing need a separate review
+    if head == "oauth" and len(parts) >= 3:
+        return {"meta": ("meta",), "google": ("google",), "shopify": ("ecommerce",)}.get(parts[2])
+    if head == "me" and parts[2:] in (["tasks"], ["notices"], ["notices", "dismiss"]):
+        return ()
+    if head == "relationship" and parts[2:] == ["contacts", "sync-whatsapp"]:
+        return ("crm", "whatsapp")
+    return _TOP.get(head)
+
+
+def pilot_selected(client_id: str) -> bool:
+    return client_id in {item.strip() for item in os.getenv("COMMERCIAL_ENFORCEMENT_TENANTS", "").split(",") if item.strip()}
+
+
+async def contract_for(client_id: str) -> dict[str, Any] | None:
+    """No DB read for legacy tenants. Fresh per HTTP request for a pilot."""
+    if not pilot_selected(client_id):
+        return None
+    key = ("commercial_access", client_id)
+    cached = request_value(key)
+    if cached is not None:
+        return cached if cached["enforced"] else None
+    from .tenant_commercial_config import get_configuration
+    try:
+        state = await get_configuration(client_id)
+        if state.get("client_id") != client_id or not state.get("configured"):
+            raise ValueError("commercial_configuration_missing")
+        if state.get("operation_mode") == "agency_managed":
+            request_value(key, {"enforced": False}, store=True)
+            return None
+        modules = state.get("module_keys")
+        if state.get("operation_mode") != "independent" or not isinstance(modules, list) or any(m not in COMMERCIAL_MODULES for m in modules):
+            raise ValueError("commercial_configuration_invalid")
+        result = {"enforced": True, "module_keys": sorted(set(modules))}
+        request_value(key, result, store=True)
+        return result
+    except Exception as exc:
+        raise HTTPException(503, "Não foi possível verificar os módulos contratados desta empresa.") from exc
+
+
+async def enforce(client_id: str, user_id: str) -> None:
+    if not pilot_selected(client_id):
+        return
+    # Preserve linked Mugô account managers, but only active in this tenant.
+    from .team_access import _member_access
+    try:
+        access = await _member_access(client_id, user_id, fresh=True)
+    except Exception as exc:
+        raise HTTPException(503, "Não foi possível verificar o acesso à empresa.") from exc
+    if not access or access["status"] != "active":
+        raise HTTPException(403, "Seu usuário não tem acesso ativo nesta empresa.")
+    if access["role"] == "account_manager":
+        return
+    contract = await contract_for(client_id)
+    if contract is None:
+        return
+    route = REQUEST_ROUTE.get()
+    required = route_requirement(*route) if route else None
+    if required is None or not set(required).issubset(contract["module_keys"]):
+        raise HTTPException(403, "Funcionalidade não disponível nos módulos contratados ou ainda não habilitada para esta operação.")

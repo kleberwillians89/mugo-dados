@@ -101,8 +101,11 @@ async def team_me(client_id: Optional[str] = Query(default=None),
     if await is_agency_user(authorization, cid):
         return {"client_id": cid, "team": True, "access_total": True, "codes": sorted(ta.ALL_CODES)}
     access = await ta.member_access(cid, uid) or {"access_total": False, "codes": set(), "preset": None}
+    from services.commercial_access import contract_for
+    contract = await contract_for(cid)
     return {"client_id": cid, "team": False, "access_total": bool(access["access_total"]),
-            "preset": access.get("preset"), "codes": sorted(access["codes"])}
+            "preset": access.get("preset"), "codes": sorted(access["codes"]),
+            **({"commercial": contract} if contract else {})}
 
 
 @router.get("/members")

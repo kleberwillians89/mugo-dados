@@ -44,3 +44,27 @@ export function canViewAppRoute(route: string, can: (code: string) => boolean): 
   const module = ROUTE_MODULE[route];
   return !module || can(`${module}.view`);
 }
+
+
+// Stage B1: exact commercial screen rules (distinct from permission aliases).
+// Unknown or mixed-source screens remain unavailable during the pilot.
+const COMMERCIAL_ROUTES: Record<string, string[]> = {
+  home: [], users: [], tasks: [], my_tasks: [], briefing: [], library: [], brand_ai: [],
+  meta: ["meta"],
+  google: ["google"], ecommerce: ["ecommerce"],
+  customers: ["crm"], origins: ["crm"], customer_value: ["crm"], crm_carts: ["crm"],
+  crm_flows: ["crm"], crm_segments: ["crm"], ai_actions: ["crm"], capture: ["crm"],
+  whatsapp: ["whatsapp"], email_marketing: ["email_marketing"],
+  campaigns: ["social_media"], redacao: ["social_media"], calendar: ["social_media"],
+  approval: ["social_media"], final_approval: ["social_media"], internal_approval: ["social_media"],
+  media: ["media"], social_report: ["reports"], clipping: ["clipping"], radar: ["clipping"],
+  brand_health: ["clipping"], benchmark: ["benchmark"], creators: ["creators"],
+  engagement: ["engagement"], goals: ["planning"], planning: ["planning"], production: ["planning"],
+};
+
+export function canViewCommercialRoute(route: string, modules: readonly string[], can: (code: string) => boolean): boolean {
+  const children = PROCESS_ROUTES[route];
+  if (children) return children.some(child => canViewCommercialRoute(child, modules, can));
+  const required = COMMERCIAL_ROUTES[route];
+  return required !== undefined && required.every(key => modules.includes(key)) && canViewAppRoute(route, can);
+}
