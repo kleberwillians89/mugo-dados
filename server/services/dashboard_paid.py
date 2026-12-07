@@ -379,12 +379,23 @@ def _aggregate_paid_rows(
         "totals": _finalize_paid_metric(totals),
         "first_stat_date": first_stat_date,
         "last_stat_date": last_stat_date,
+        # Dia sem linha entre o primeiro e o último dia com dado é dia sem gasto (coleta por janela contínua).
         "coverage": {
-            "covered_days": len(set(stat_dates)),
+            "covered_days": _covered_paid_days(stat_dates),
             "expected_days": len(daily),
-            "is_partial": len(set(stat_dates)) < len(daily),
+            "is_partial": _covered_paid_days(stat_dates) < len(daily),
         },
     }
+
+
+def _covered_paid_days(stat_dates: List[str]) -> int:
+    if not stat_dates:
+        return 0
+    try:
+        first, last = date.fromisoformat(min(stat_dates)), date.fromisoformat(max(stat_dates))
+    except ValueError:
+        return len(set(stat_dates))
+    return (last - first).days + 1
 
 
 def _merge_promoted_rows(

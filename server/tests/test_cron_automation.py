@@ -73,8 +73,8 @@ class MultiTenantGoogleCronTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_google_ads_setup_failure_is_isolated_per_connection(self):
         conns = [
-            {"id": "ads-a", "client_id": "amalie"},
-            {"id": "ads-b", "client_id": "roove"},
+            {"id": "ads-a", "client_id": "amalie", "metadata": {"google_ads_customer_id": "111"}},
+            {"id": "ads-b", "client_id": "roove", "metadata": {"google_ads_customer_id": "222"}},
         ]
         sync = AsyncMock(side_effect=[RuntimeError("setup required"), {"rows_upserted": 2}])
         with (
