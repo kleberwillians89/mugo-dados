@@ -708,6 +708,19 @@ async def import_shopify_checkouts(client_id: str) -> Dict[str, int]:
                     if exc.response.status_code != 409 or exc.response.json().get("code") != "23505":
                         raise
                     result["existing"] += 1
+                    # Apenas carrinhos pausados, recentes e ainda sem contato recuperável.
+                    # Não restaurar PII de carrinhos encerrados nem alterar a sequência.
+                    if _now() - created <= timedelta(days=EXPIRE_DAYS):
+                        filters = {"client_id": f"eq.{client_id}", "checkout_id": f"eq.{checkout_id}",
+                                   "status": "eq.pausado", "contact_enc": "is.null"}
+                        patch = {key: data[key] for key in ("contact_enc", "email_hash", "phone_key") if data.get(key)}
+                        if patch:
+                            await sb_update(CARTS, filters=filters, patch=patch, returning="minimal")
+                        if data.get("abandoned_checkout_url"):
+                            await sb_update(CARTS, filters={"client_id": f"eq.{client_id}",
+                                "checkout_id": f"eq.{checkout_id}", "status": "eq.pausado",
+                                "recovery_url": "is.null"}, patch={"recovery_url": data["abandoned_checkout_url"]},
+                                returning="minimal")
                 else:
                     result["imported"] += 1
             info = page["pageInfo"]
