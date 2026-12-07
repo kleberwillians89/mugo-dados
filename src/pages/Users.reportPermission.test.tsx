@@ -3,7 +3,7 @@ import {act} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import type {TeamCatalog,TeamMember} from "../app/team";
-const api=vi.hoisted(()=>({getTeamCatalog:vi.fn(),listTeamMembers:vi.fn(),getTeamDepartments:vi.fn(),updateTeamMember:vi.fn(),changeIndependentMemberLifecycle:vi.fn(),createIndependentMember:vi.fn()}));
+const api=vi.hoisted(()=>({getTeamCatalog:vi.fn(),listTeamMembers:vi.fn(),getTeamDepartments:vi.fn(),updateTeamMember:vi.fn(),changeIndependentMemberLifecycle:vi.fn(),createIndependentMember:vi.fn(),changeIndependentLocalAdmin:vi.fn()}));
 vi.mock("../app/team",async original=>({...await original<typeof import("../app/team")>(),...api}));
 vi.mock("../app/activeClient",()=>({getActiveClientId:()=>"a",getActiveClientName:()=>"Empresa"}));
 vi.mock("../components/Shell",()=>({default:({children}:{children:React.ReactNode})=><div>{children}</div>}));
@@ -70,4 +70,21 @@ it("criação independente usa login interno, sem perfil amplo ou concessão aut
  expect(host.textContent).not.toContain("Ver tudo (todas");
  expect(host.querySelector("select")).toBeNull();
  expect(api.createIndependentMember).not.toHaveBeenCalled();
+});
+
+it("só administrador local pleno pode promover ou retirar administração de outro integrante ativo",async()=>{
+ const ordinary={...member,user_id:"ordinary",role:"viewer",access_total:false};
+ const peer={...member,user_id:"peer"};
+ api.listTeamMembers.mockResolvedValue({items:[member,ordinary,peer,{...peer,user_id:"internal",is_global_role:true},{...peer,user_id:"inactive",status:"inactive"}]});
+ api.changeIndependentLocalAdmin.mockResolvedValue({});
+ vi.spyOn(window,"confirm").mockReturnValue(true);
+ await act(async()=>root.render(<Users canManage independentPilot myAccessTotal myUserId="admin"/>));
+ expect([...host.querySelectorAll("button")].filter(b=>b.textContent==="Retirar administração")).toHaveLength(1);
+ await act(async()=>button("Tornar administrador").click());
+ expect(api.changeIndependentLocalAdmin).toHaveBeenCalledWith("a","ordinary","promote");
+ await act(async()=>button("Retirar administração").click());
+ expect(api.changeIndependentLocalAdmin).toHaveBeenCalledWith("a","peer","demote");
+ await act(async()=>root.render(<Users canManage independentPilot myUserId="admin"/>));
+ expect(button("Tornar administrador")).toBeUndefined();
+ expect(button("Retirar administração")).toBeUndefined();
 });

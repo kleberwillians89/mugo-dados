@@ -118,6 +118,7 @@ REVIEWED_ROUTES = {
     ("GET", "/api/team/members/{user_id}/delegation", "routes.team", "team_delegation_read"): ((), ("team.view", "team.edit")),
     ("PUT", "/api/team/members/{user_id}/delegation", "routes.team", "team_delegation_save"): ((), ("team.view", "team.edit")),
     ("POST", "/api/team/members/independent", "routes.team", "team_create_independent"): ((), ("team.view", "team.edit")),
+    ("POST", "/api/team/members/{user_id}/local-admin", "routes.team", "team_local_admin"): ((), ("team.view", "team.edit")),
     ("POST", "/api/team/members/{user_id}/lifecycle", "routes.team", "team_member_lifecycle"): ((), ("team.view", "team.edit")),
     ("GET", "/api/google/ga4/hourly", "routes.google", "ga4_hourly"): (("google",), ("google.view",)),
 }
