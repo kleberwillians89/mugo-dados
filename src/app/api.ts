@@ -407,9 +407,9 @@ function toHeaders(init?: HeadersInit): Headers {
 
 const inFlightGets = new Map<string, Promise<unknown>>();
 
-async function executeHttp<T>(path: string, init: HttpRequestInit = {}): Promise<T> {
+async function executeHttp<T>(path: string, init: HttpRequestInit = {}, sessionToken?: string): Promise<T> {
   const safePath = path.split("?", 1)[0];
-  const token = await getAccessToken();
+  const token = sessionToken ?? await getAccessToken();
   if (!token && !isLocalAuthEnabled()) {
     throw new Error("Sessão expirada. Faça login novamente.");
   }
@@ -525,6 +525,27 @@ function http<T>(path: string, init: HttpRequestInit = {}): Promise<T> {
   });
   inFlightGets.set(key, request);
   return request;
+}
+
+export type DashboardReadResource = "daily" | "sources" | "campaigns" | "products";
+
+// The dashboard cache binds a request to a particular identity. Do not reuse
+// the generic tenant-only GET deduplication or a cached token from another login.
+export async function readDashboardModelPage(clientId: string, userId: string, resource: DashboardReadResource,
+  range: { start: string; end: string }, offset: number, limit: number): Promise<Record<string, unknown>[]> {
+  if (!supabase || !clientId || !userId || isLocalAuthEnabled()) throw new Error("Sessão expirada.");
+  const { data, error } = await supabase.auth.getSession();
+  const session = data.session;
+  if (error || session?.user.id !== userId || !session.access_token) throw new Error("Sessão alterada. Atualize a página.");
+  const query = new URLSearchParams({ start: range.start, end: range.end, offset: String(offset), limit: String(limit) });
+  const result = await executeHttp<{ rows: Record<string, unknown>[] }>(
+    `/api/clients/${encodeURIComponent(clientId)}/dashboard/read-model/${resource}?${query}`,
+    { cache: "no-store" }, session.access_token);
+  if (!Array.isArray(result.rows) || result.rows.length > limit ||
+    result.rows.some(row => !row || typeof row !== "object" || row.client_id !== clientId)) {
+    throw new Error("Resposta inválida dos indicadores.");
+  }
+  return result.rows;
 }
 
 export async function listClients(): Promise<ClientsResponse> {

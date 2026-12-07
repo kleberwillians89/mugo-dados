@@ -34,6 +34,7 @@ import DashboardErrorBoundary from "./components/dashboard/DashboardErrorBoundar
 import MugoLogo from "./components/MugoLogo";
 import "./components/mugo-logo.css";
 import { DashboardDataProvider } from "./app/DashboardDataContext";
+import { dashboardApiPilotSelected } from "./app/dashboardApiPilot";
 // Páginas legais só carregam quando alguém abre /termos, /privacidade… (antes iam junto em toda tela).
 const PrivacyPage = lazy(() => import("./pages/LegalPages").then((m) => ({ default: m.PrivacyPage })));
 const DataDeletionPage = lazy(() => import("./pages/LegalPages").then((m) => ({ default: m.DataDeletionPage })));
@@ -1052,7 +1053,7 @@ function PrivateApp() {
     <DashboardErrorBoundary>
       <MugoIAAssistContext.Provider value={assist}>
       <DataHealthProvider clientId={activeClientId} enabled={!!activeClientId && (tenantReady || localMode) && (!!session || localMode)}>
-      <DashboardDataProvider resources={route === "meta" || route === "google" ? "campaigns" : route === "ecommerce" ? "products" : "none"} clientId={activeClientId} tenantReady={tenantReady || localMode} enabled={!!activeClientId && (!!session || localMode)}>
+      <DashboardDataProvider userId={session?.user?.id || ""} useReadApi={!localMode && dashboardApiPilotSelected(activeClientId)} resources={route === "meta" || route === "google" ? "campaigns" : route === "ecommerce" ? "products" : "none"} clientId={activeClientId} tenantReady={tenantReady || localMode} enabled={!!activeClientId && (!!session || localMode)}>
       <div className="appFrame">
       <AppNavigation
         route={route === "approval" ? "calendar" : route}

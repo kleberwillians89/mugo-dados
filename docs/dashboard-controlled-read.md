@@ -18,3 +18,13 @@ GET /api/clients/{client_id}/dashboard/read-model/{resource}?start=YYYY-MM-DD&en
 4. Completar escopo comercial no servidor para empresas independentes; não ativar clientes reais antes da homologação.
 
 Testes locais com mocks e FastAPI TestClient, além de regressões de tenant, autorização e migrations. Nenhuma chamada real a provedor, alteração no banco ou troca de frontend nesta PR. O backend exige SUPABASE_ANON_KEY (já prevista no exemplo de configuração); a disponibilidade em produção e a compatibilidade de todas as colunas devem ser verificadas antes da troca de consumidor.
+
+## B2.3c — consumidor de teste (desativado por padrão)
+
+O backend publicado foi confirmado nos dois hosts em /health (revisão 76001c0e2cf8) e /openapi.json. A rota retorna 401 sem autenticação. Isso não comprova leitura autenticada ou a chave pública configurada.
+
+VITE_DASHBOARD_READ_API_TENANTS é uma lista explícita de IDs, vazia por padrão. Não é autorização comercial: apenas seleciona o transporte frontend. Usar inicialmente em preview de homologação com tenant legado/agency_managed autorizado; nunca habilitar a operação independente por esta variável. Não alterar a configuração de produção nesta entrega.
+
+O caminho novo pagina a API com as mesmas datas e recursos, publica dados primários antes dos secundários e descarta respostas de outra identidade/empresa. Usa a sessão do usuário esperado, sem reutilizar deduplicação genérica por tenant. No piloto, não restaura nem persiste snapshots em storage, não reaproveita cache legado e não recorre à leitura direta em caso de erro. Compartilha somente requisições simultâneas da mesma identidade/empresa/período. Isso pode aumentar a latência e o número de consultas quando há navegação entre módulos; medir antes de adotar cache autorizado. O caminho legado e o harness continuam com o transporte anterior.
+
+Homologação necessária: login normal em preview restrito, conferir os quatro recursos, períodos, valores, paginação, trocas de empresa/usuário, ausência de fallback, estados de erro e latência comparativa. Sem acesso a sessão autenticada nesta execução. Só depois decidir rollout e eventual revogação do acesso direto legado. Nenhum módulo adicional ou tenant independente é liberado.

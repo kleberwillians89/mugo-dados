@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { useOptionalPeriod, type Period } from "./PeriodContext";
 import { getSelectedPeriodRange } from "./periodRange";
 import { supabase } from "./supabase";
+import { readDashboardModelPage, type DashboardReadResource } from "./api";
 import { buildDashboardCacheKey, readDashboardCache, writeDashboardCache } from "../hooks/dashboard/cache";
 import useFirstUsefulData from "../hooks/useFirstUsefulData";
 
@@ -34,17 +35,30 @@ export type DashboardDataValue = Value;
 export const DashboardDataContext = createContext<Value | null>(null);
 const inFlightSnapshots = new Map<string, Promise<DashboardSnapshot | null>>();
 const PAGE_SIZE = 1000;
+const API_RESOURCES: Record<string, DashboardReadResource> = {
+  dashboard_daily_metrics: "daily",
+  dashboard_source_snapshots: "sources",
+  dashboard_campaign_metrics: "campaigns",
+  dashboard_product_metrics: "products",
+};
 
-export function DashboardDataProvider({ clientId, tenantReady, enabled, children, period, resources = "both" }: { clientId: string; tenantReady: boolean; enabled: boolean; children: ReactNode; period?: Period; resources?: "none" | "campaigns" | "products" | "both" }) {
+
+export function DashboardDataProvider({ clientId, tenantReady, enabled, children, period, resources = "both", userId = "", useReadApi = false }: { userId?: string; useReadApi?: boolean; clientId: string; tenantReady: boolean; enabled: boolean; children: ReactNode; period?: Period; resources?: "none" | "campaigns" | "products" | "both" }) {
   const context = useOptionalPeriod();
   const selected = getSelectedPeriodRange(period ?? context?.period);
   const start = selected.start, end = selected.end;
-  const scopeKey = `${clientId}:${start}:${end}`;
+  const identity = useReadApi ? `api:${userId}:${clientId}` : clientId;
+  const scopeKey = `${identity}:${start}:${end}`;
+  const ready = enabled && tenantReady && (!useReadApi || Boolean(userId));
+  const cacheKey = useCallback((range: Period) => buildDashboardCacheKey(
+    useReadApi ? "read-model-api-v1" : "read-model-period-v3",
+    { clientId, start: range.start, end: range.end, ...(useReadApi ? { extra: userId } : {}) }
+  ), [clientId, useReadApi, userId]);
   const currentScope = useRef(scopeKey);
   useLayoutEffect(() => { currentScope.current = scopeKey; }, [scopeKey]);
   const [state, setState] = useState<{ key: string; snapshot: DashboardSnapshot | null; loading: boolean; error: string | null }>({ key: scopeKey, snapshot: null, loading: true, error: null });
-  const restored = enabled && tenantReady ? readDashboardCache<DashboardSnapshot>(buildDashboardCacheKey("read-model-period-v3", { clientId, start, end })) : null;
-  const baseSnapshot = (state.key === scopeKey ? state.snapshot : null) || restored;
+  const restored = ready && !useReadApi ? readDashboardCache<DashboardSnapshot>(cacheKey({ start, end })) : null;
+  const baseSnapshot = ready ? (state.key === scopeKey ? state.snapshot : null) || restored : null;
   const snapshot = useMemo(() => baseSnapshot ? { ...baseSnapshot,
     campaignsLoading: Boolean(baseSnapshot.campaignsLoading || ((resources === "campaigns" || resources === "both") && baseSnapshot.campaignsLoaded === false)),
     productsLoading: Boolean(baseSnapshot.productsLoading || ((resources === "products" || resources === "both") && baseSnapshot.productsLoaded === false)),
@@ -52,9 +66,11 @@ export function DashboardDataProvider({ clientId, tenantReady, enabled, children
   useFirstUsefulData(scopeKey, enabled && tenantReady && Boolean(snapshot));
 
   const readRange = useCallback(async (range: Period, manual = false): Promise<DashboardSnapshot | null> => {
-    if (!enabled || !tenantReady || !clientId || !supabase) return null;
-    const key = buildDashboardCacheKey("read-model-period-v3", { clientId, start: range.start, end: range.end });
-    let cached = readDashboardCache<DashboardSnapshot>(key);
+    if (!ready || !clientId || (!useReadApi && !supabase)) return null;
+    const key = cacheKey(range);
+    // Never restore API results from browser storage. Each new load
+    // revalidates against the server; only concurrent work is shared.
+    let cached = useReadApi ? null : readDashboardCache<DashboardSnapshot>(key);
     const needCampaigns = resources === "campaigns" || resources === "both";
     const needProducts = resources === "products" || resources === "both";
     const complete = (value: DashboardSnapshot) => (!needCampaigns || value.campaignsLoaded !== false) && (!needProducts || value.productsLoaded !== false);
@@ -64,7 +80,7 @@ export function DashboardDataProvider({ clientId, tenantReady, enabled, children
       const priorValue = await prior;
       if (!priorValue || complete(priorValue)) return priorValue;
       if (inFlightSnapshots.get(key) === prior) inFlightSnapshots.delete(key);
-      cached = readDashboardCache<DashboardSnapshot>(key);
+      cached = useReadApi ? null : readDashboardCache<DashboardSnapshot>(key);
     }
     const database = supabase;
     const request = (async () => {
@@ -73,15 +89,19 @@ export function DashboardDataProvider({ clientId, tenantReady, enabled, children
       async function read(table: string, dated: boolean, columns = "*") {
         const rows: Record<string, unknown>[] = [];
         for (let offset = 0; offset < 200_000; offset += PAGE_SIZE) {
-          let query = database.from(table).select(columns).eq("client_id", clientId);
-          if (dated) query = query.gte("metric_date", range.start).lte("metric_date", range.end).order("metric_date");
-          // Ordem estável nos empates garante paginação de campanhas/produtos.
-          if (table === "dashboard_campaign_metrics") query = query.order("provider").order("campaign_id");
-          if (table === "dashboard_product_metrics") query = query.order("product_id");
-          const result = await query.range(offset, offset + PAGE_SIZE - 1);
+          let page: Record<string, unknown>[];
+          if (useReadApi) {
+            page = await readDashboardModelPage(clientId, userId, API_RESOURCES[table], range, offset, PAGE_SIZE);
+          } else {
+            let query = database!.from(table).select(columns).eq("client_id", clientId);
+            if (dated) query = query.gte("metric_date", range.start).lte("metric_date", range.end).order("metric_date");
+            if (table === "dashboard_campaign_metrics") query = query.order("provider").order("campaign_id");
+            if (table === "dashboard_product_metrics") query = query.order("product_id");
+            const result = await query.range(offset, offset + PAGE_SIZE - 1);
+            if (result.error) throw new Error("Falha ao ler o snapshot.");
+            page = (result.data || []) as unknown as Record<string, unknown>[];
+          }
           queryCount += 1;
-          if (result.error) throw new Error("Falha ao ler o snapshot.");
-          const page = result.data || [];
           rows.push(...page as unknown as Record<string, unknown>[]);
           if (page.length < PAGE_SIZE) return rows;
         }
@@ -93,8 +113,8 @@ export function DashboardDataProvider({ clientId, tenantReady, enabled, children
       ]);
       const primary = { daily, sources, campaigns: cached?.campaigns || [], products: cached?.products || [], fetchedAt: new Date().toISOString(), queryCount, campaignsLoaded: cached?.campaignsLoaded ?? false, productsLoaded: cached?.productsLoaded ?? false, secondaryLoading: needCampaigns || needProducts, campaignsLoading: needCampaigns, productsLoading: needProducts } as unknown as DashboardSnapshot;
       const publish = (next: DashboardSnapshot) => {
-        writeDashboardCache(key, next, 15 * 60_000);
-        if (currentScope.current === `${clientId}:${range.start}:${range.end}`)
+        if (!useReadApi) writeDashboardCache(key, next, 15 * 60_000);
+        if (currentScope.current === `${identity}:${range.start}:${range.end}`)
           setState({ key: currentScope.current, snapshot: next, loading: false, error: null });
       };
       publish(primary);
@@ -111,28 +131,28 @@ export function DashboardDataProvider({ clientId, tenantReady, enabled, children
       };
       await Promise.all([...(needCampaigns ? [secondary("campaigns", "dashboard_campaign_metrics")] : []), ...(needProducts ? [secondary("products", "dashboard_product_metrics")] : [])]);
       next = { ...next, secondaryLoading: false };
-      writeDashboardCache(key, next, 15 * 60_000);
+      if (!useReadApi) writeDashboardCache(key, next, 15 * 60_000);
       markReadStage("secondary_data_ready");
       return next;
     })();
     inFlightSnapshots.set(key, request);
     try { return await request; } finally { if (inFlightSnapshots.get(key) === request) inFlightSnapshots.delete(key); }
-  }, [clientId, enabled, resources, tenantReady]);
+  }, [cacheKey, clientId, identity, ready, resources, useReadApi, userId]);
 
   const load = useCallback(async (manual = false, afterCurrent = false) => {
     const requestedScope = scopeKey;
-    const key = buildDashboardCacheKey("read-model-period-v3", { clientId, start, end });
+    const key = cacheKey({ start, end });
     if (afterCurrent) { try { await inFlightSnapshots.get(key); } catch { /* releitura após erro */ } }
-    setState(previous => ({ key: requestedScope, snapshot: previous.key === requestedScope ? previous.snapshot || readDashboardCache<DashboardSnapshot>(key) : readDashboardCache<DashboardSnapshot>(key), loading: true, error: null }));
+    setState(previous => ({ key: requestedScope, snapshot: useReadApi ? null : previous.key === requestedScope ? previous.snapshot || readDashboardCache<DashboardSnapshot>(key) : readDashboardCache<DashboardSnapshot>(key), loading: true, error: null }));
     try {
       const next = await readRange({ start, end }, manual);
       if (currentScope.current === requestedScope) setState({ key: requestedScope, snapshot: next, loading: false, error: null });
       return next;
     } catch {
-      if (currentScope.current === requestedScope) setState(previous => ({ ...previous, loading: false, error: "Falha ao ler o snapshot." }));
+      if (currentScope.current === requestedScope) setState(previous => ({ ...previous, ...(useReadApi ? { snapshot: null } : {}), loading: false, error: "Falha ao ler o snapshot." }));
       return null;
     }
-  }, [clientId, end, readRange, scopeKey, start]);
+  }, [cacheKey, end, readRange, scopeKey, start, useReadApi]);
   const refetch = useCallback((options?: { afterCurrent?: boolean }) => load(true, options?.afterCurrent), [load]);
   useEffect(() => { void load(); }, [load]);
   const value = useMemo(() => ({ snapshot, range: { start, end }, readRange, scopeKey,
