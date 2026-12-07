@@ -53,6 +53,14 @@ def render_editorial(record,company,state,decisions,logo=None,exported_at=None):
     from reportlab.lib.units import mm
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,PageBreak,KeepTogether,Image
+    from reportlab.platypus.tableofcontents import TableOfContents
+    class EditorialDocument(SimpleDocTemplate):
+        def afterFlowable(self,flowable):
+            if isinstance(flowable,Paragraph) and getattr(flowable,"editorial_anchor",None):
+                anchor=flowable.editorial_anchor
+                self.canv.bookmarkPage(anchor)
+                self.canv.addOutlineEntry(flowable.getPlainText(),anchor,level=0,closed=False)
+                self.notify("TOCEntry",(0,flowable.getPlainText(),self.page,anchor))
     from reportlab.graphics.shapes import Drawing,Rect,String
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
@@ -85,10 +93,13 @@ def render_editorial(record,company,state,decisions,logo=None,exported_at=None):
     def section(topic,index):
         if index>1:story.append(Spacer(1,8*mm))
         p(f"{index:02d}  /  RELATÓRIO ESTRATÉGICO","kicker");p(LABELS[topic],"heading")
+        story[-1].editorial_anchor="chapter-"+topic
     def notes(topic):
-        for note in state.get("notes") or []:
-            if note.get("topic")==topic and note.get("body"):
-                p("Visão do especialista","sub");p(note["body"]);p(f"{note.get('author_name','Equipe')} · {display_date(note.get('updated_at'))}","small")
+        entries=[n for n in state.get("notes") or [] if n.get("topic")==topic and str(n.get("body") or "").strip()]
+        if not entries:return
+        p("Comentários sobre a análise","sub")
+        for note in entries:
+            p(note["body"]);p(f"{note.get('author_name') or 'Equipe'} · {display_date(note.get('updated_at'))}","small")
     metrics=record.get("metrics_snapshot") or []
     by={m["id"]:m for m in metrics if m.get("id")}
     source_labels={s["id"]:s.get("label") or s["id"] for s in record.get("sources") or [] if s.get("id")}
@@ -146,6 +157,12 @@ def render_editorial(record,company,state,decisions,logo=None,exported_at=None):
     for label,key in (("Principal mudança","main_change"),("Oportunidade","opportunity"),("Atenção","attention"),("Prioridade","priority_action")):
         if executive.get(key):p(label,"sub");p(executive[key])
     findings("executive");notes("executive")
+    story.append(Spacer(1,12*mm))
+    p("Neste relatório","sub")
+    toc=TableOfContents()
+    toc.levelStyles=[ParagraphStyle(name="EditorialContents",fontName="Editorial",fontSize=11,leading=19,textColor=C(BLUE),spaceBefore=4)]
+    toc.dotsMinLevel=0
+    story.append(toc)
     story.append(PageBreak())
     section("performance",2)
     for m in [x for x in metrics if confirmed(x)][:3]:
@@ -213,6 +230,7 @@ def render_editorial(record,company,state,decisions,logo=None,exported_at=None):
     if decisions.get("truncated"):p("Registro recente limitado.","small")
     notes("next_steps")
     p("Fontes e metodologia","heading")
+    story[-1].editorial_anchor="methodology"
     p((record.get("data_quality") or {}).get("message"))
     for m in metrics:
         p(f"{m.get('label',m.get('id'))}: {numeric(m.get('value'),m.get('format')) if usable(m.get('id')) else 'Indisponível'} · {origin(m.get('source'))} · "+{"confirmed":"confirmado","partial":"parcial"}.get(m.get("status"),"não confirmado"),"small")
@@ -233,7 +251,7 @@ def render_editorial(record,company,state,decisions,logo=None,exported_at=None):
         canvas.drawString(22*mm,A4[1]-12*mm,"MUGOVERSO  /  RELATÓRIO ESTRATÉGICO")
         canvas.drawString(22*mm,12*mm,period);canvas.drawRightString(A4[0]-22*mm,12*mm,f"{doc.page:02d}")
         canvas.restoreState()
-    SimpleDocTemplate(output,pagesize=A4,leftMargin=22*mm,rightMargin=22*mm,topMargin=25*mm,bottomMargin=22*mm,title="Relatório Estratégico - "+str(company)[:120],author="Mugoverso").build(story,onFirstPage=first,onLaterPages=later)
+    EditorialDocument(output,pagesize=A4,leftMargin=22*mm,rightMargin=22*mm,topMargin=25*mm,bottomMargin=22*mm,title="Relatório Estratégico - "+str(company)[:120],author="Mugoverso").multiBuild(story,onFirstPage=first,onLaterPages=later,maxPasses=5)
     data=output.getvalue()
     if len(data)>4_000_000:raise RuntimeError("REPORT_SIZE_LIMIT")
     return data

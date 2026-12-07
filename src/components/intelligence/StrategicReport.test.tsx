@@ -28,7 +28,7 @@ it("cinco tópicos, evidências navegáveis, ausência de dados e análise sem h
  expect(host.querySelector('a[href="/google"]')).not.toBeNull();
  expect(host.querySelector('a[href="https://example.com/article"]')).not.toBeNull();
 });
-it("salva comentário do especialista por tópico e versão",async()=>{
+it("salva comentário sobre a análise por tópico e versão",async()=>{
  const onSave=vi.fn(),next={...state,notes:[{topic:"market",author_name:"Ana",body:"Contexto local",updated_at:"2026-12-06",mine:true}]};
  report.saveStrategicNote.mockResolvedValue(next);
  await act(async()=>root.render(<StrategicDocument canEdit={true} record={row} state={state} onSave={onSave}/>));
@@ -39,9 +39,12 @@ it("salva comentário do especialista por tópico e versão",async()=>{
  expect(onSave).toHaveBeenCalledWith(next);
 });
 
-it("leitura autorizada não permite editar comentários",async()=>{
- await act(async()=>root.render(<StrategicDocument canEdit={false} record={row} state={state} onSave={()=>{}}/>));
- expect(host.querySelectorAll(".strategicNote")).toHaveLength(5);
+it("leitura autorizada exibe apenas comentários existentes, sem editar",async()=>{
+ await act(async()=>root.render(<StrategicDocument canEdit={false} record={row} state={{...state,notes:[{topic:"market",author_name:"Ana",body:"Contexto local",updated_at:"2026-12-06",mine:false}]}} onSave={()=>{}}/>));
+ expect(host.querySelectorAll(".strategicNote")).toHaveLength(1);
+ expect(host.textContent).toContain("Comentários sobre a análise");
+ expect(host.textContent).toContain("Contexto local");
+ expect(host.textContent).not.toContain("especialista");
  expect(host.querySelectorAll("textarea")).toHaveLength(0);
  expect(host.textContent).not.toContain("Salvar comentário");
 });

@@ -39,8 +39,10 @@ function TopicNote({topic,state,id,onSave,canEdit}:{topic:Topic;state:StrategicS
     catch{setError("Não foi possível salvar. Seu texto continua aqui.");}
     finally{setBusy(false);}
   }
-  return <details className="strategicNote"><summary>Visão do especialista {state.notes.filter(n=>n.topic===topic).length?("· "+state.notes.filter(n=>n.topic===topic).length):""}</summary>
-    {state.notes.filter(n=>n.topic===topic).map((n,i)=><div key={i} className="strategicNoteText"><b>{n.author_name}{n.mine?" (você)":""}</b><p>{n.body}</p><small>{reportDate(n.updated_at)}</small></div>)}
+  const entries=state.notes.filter(n=>n.topic===topic&&n.body.trim());
+  if(!canEdit&&!entries.length)return null;
+  return <details className="strategicNote"><summary>{entries.length?"Comentários sobre a análise · "+entries.length:"Comentar análise"}</summary>
+    {entries.map((n,i)=><div key={i} className="strategicNoteText"><b>{n.author_name}{n.mine?" (você)":""}</b><p>{n.body}</p><small>{reportDate(n.updated_at)}</small></div>)}
     {canEdit?<><label>Seu comentário sobre {topicNames[topic].toLowerCase()}<textarea rows={4} maxLength={3000} value={body} onChange={e=>{setBody(e.target.value);setNotice("");}} placeholder="Acrescente contexto, interpretação ou uma recomendação."/></label>
     <button type="button" className="ds-button" disabled={busy||body.trim()===(mine?.body||"")} onClick={()=>void save()}>{busy?"Salvando…":"Salvar comentário"}</button>
     {notice?<small role="status">{notice}</small>:null}{error?<p role="alert">{error}</p>:null}</>:null}

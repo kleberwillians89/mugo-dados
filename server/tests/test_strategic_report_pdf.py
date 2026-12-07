@@ -20,7 +20,7 @@ RECORD={"id":A,"client_id":"a","period_start":"2026-11-01","period_end":"2026-11
  "insights":[{"title":"O interesse se converte em compras","interpretation":"As visitas e os pedidos avançaram. A combinação merece acompanhamento, sem atribuir a mudança a uma causa única.","metric_ids":["orders","sessions"]}],
  "actions":[{"recommendation":"Revisar a comunicação da entrega","justification":"As dúvidas registradas sugerem um ponto de investigação.","metric_id":"orders","impact_expected":"Redução de dúvidas, a medir."}]},
  "data_quality":{"message":"Dados demonstrativos. As fontes foram simuladas; nenhum indicador pertence a cliente real."}}
-STATE={"captured":True,"captured_at":"2026-12-01","notes":[{"topic":"consumer","author_name":"Especialista demonstrativo","body":"A leitura humana complementa os indicadores. Vamos revisar a clareza dos prazos antes de propor mudanças de mídia.","updated_at":"2026-12-02"}],
+STATE={"captured":True,"captured_at":"2026-12-01","notes":[{"topic":"consumer","author_name":"Equipe demonstrativa","body":"A leitura humana complementa os indicadores. Vamos revisar a clareza dos prazos antes de propor mudanças de mídia.","updated_at":"2026-12-02"}],
  "evidence":{"comments":{"status":"observed","sample_count":24,"sentiment":{"positivo":15,"neutro":5,"negativo":4},"themes":[{"theme":"entrega","sentiment":"negativo","count":3}]},
  "clipping":{"status":"observed","articles":[{"title":"Tendências de experiência de compra no varejo","published_at":"2026-11-12","url":"https://example.org/article"}]},
  "benchmark":{"status":"observed","observations":[{"title":"Concorrentes destacam condições de entrega","observed_at":"2026-11-20"}]},
@@ -42,7 +42,7 @@ class EditorialTests(unittest.IsolatedAsyncioTestCase):
         raw=pdf.render_editorial(RECORD,"Empresa demonstração",STATE,DECISIONS,sample_logo(),"2026-12-07T12:00:00Z")
         reader=PdfReader(BytesIO(raw))
         text=" ".join(p.extract_text() for p in reader.pages)
-        for phrase in ("Relatório","Estratégico","Empresa demonstração","Síntese executiva","Desempenho","A voz do consumidor","Inteligência de mercado","Insights e próximos passos","Especialista demonstrativo","Memória estratégica","Decisões desta versão"):
+        for phrase in ("Relatório","Estratégico","Empresa demonstração","Síntese executiva","Desempenho","A voz do consumidor","Inteligência de mercado","Insights e próximos passos","Comentários sobre a análise","Equipe demonstrativa","Memória estratégica","Decisões desta versão"):
             self.assertIn(phrase,text)
         self.assertTrue(reader.pages[0].images)
         self.assertTrue(any(p.get("/Annots") for p in reader.pages))
@@ -54,6 +54,27 @@ class EditorialTests(unittest.IsolatedAsyncioTestCase):
         r=PdfReader(BytesIO(pdf.render_editorial(record,"Sem logo",state,{"status":"unavailable"})))
         self.assertIn("Sem logo",r.pages[0].extract_text())
         self.assertEqual(len(r.pages[0].images),0)
+        self.assertNotIn("Comentários sobre a análise"," ".join(p.extract_text() for p in r.pages))
+    def test_multiple_comments_grouped_by_topic(self):
+        state={**STATE,"notes":[*STATE["notes"],{"topic":"consumer","body":"Segunda contribuição.","author_name":"Ana","updated_at":"2026-12-03"},{"topic":"market","body":"   ","author_name":"Vazio"}]}
+        reader=PdfReader(BytesIO(pdf.render_editorial(RECORD,"Empresa",state,DECISIONS)))
+        text=" ".join(p.extract_text() for p in reader.pages)
+        self.assertEqual(text.count("Comentários sobre a análise"),1)
+        self.assertIn("Segunda contribuição.",text)
+        self.assertIn("Ana",text)
+        self.assertNotIn("Vazio",text)
+        self.assertNotIn("especialista",text.lower())
+    def test_toc_uses_actual_page_destinations(self):
+        reader=PdfReader(BytesIO(pdf.render_editorial(RECORD,"Empresa",STATE,DECISIONS,sample_logo())))
+        self.assertEqual(len(reader.outline),6)
+        contents=[p for p in reader.pages if "Neste relatório" in p.extract_text()]
+        self.assertEqual(len(contents),1)
+        for destination in reader.outline:
+            index=reader.get_destination_page_number(destination)
+            self.assertGreaterEqual(index,1)
+            self.assertIn(destination.title,reader.pages[index].extract_text())
+            self.assertIn(destination.title,contents[0].extract_text())
+        self.assertTrue(contents[0].get("/Annots"))
     def test_safe_url_exact_origin_path_and_extension(self):
         self.assertEqual(logos.trusted_url(BASE+PATH,"a",BASE,"ig-media","image/png"),BASE+PATH)
         for bad in ("https://evil.test"+PATH,BASE+PATH.replace("/a/","/b/"),BASE+PATH+"?token=123",BASE+PATH.replace("/a/","/a/../b/"),BASE+PATH.replace(".png",".svg")):
