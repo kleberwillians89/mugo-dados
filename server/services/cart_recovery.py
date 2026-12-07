@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from urllib.parse import urlsplit
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -315,6 +316,16 @@ def _money(value: Any) -> str:
     return f"R$ {_num(value):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def valid_recovery_url(value: Any) -> bool:
+    if not isinstance(value, str) or not value or any(c.isspace() or ord(c) < 32 for c in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        return bool(parsed.scheme == 'https' and parsed.hostname and not parsed.username and not parsed.password and (parsed.path not in ('', '/') or parsed.query))
+    except ValueError:
+        return False
+
+
 def wa_params(names: List[str], *, first_name: str, cart: Dict[str, Any]) -> List[str]:
     items = cart.get("items") or []
     first_item = _text((items[0] or {}).get("title"), 60) if items else "seus itens"
@@ -324,6 +335,8 @@ def wa_params(names: List[str], *, first_name: str, cart: Dict[str, Any]) -> Lis
 
 
 async def _send_email(client_id: str, cart: Dict[str, Any], contact: Dict[str, str], settings: Dict[str, Any], step: int) -> Tuple[str, str, Optional[str]]:
+    if not valid_recovery_url(cart.get("recovery_url")):
+        return "pulado", "link de recuperação ausente ou inválido", None
     email = contact.get("email")
     if not email:
         return "pulado", "sem e-mail", None
@@ -354,6 +367,10 @@ async def _send_email(client_id: str, cart: Dict[str, Any], contact: Dict[str, s
 
 
 async def _send_whatsapp(client_id: str, cart: Dict[str, Any], contact: Dict[str, str], settings: Dict[str, Any]) -> Tuple[str, str, Optional[str]]:
+    if not valid_recovery_url(cart.get("recovery_url")):
+        return "pulado", "link de recuperação ausente ou inválido", None
+    if "link" not in (settings.get("whatsapp_variables") or []):
+        return "pulado", "template sem variável de recuperação", None
     from . import whatsapp_native
     to = whatsapp_to(contact.get("phone"))
     if not to:
