@@ -1,0 +1,9 @@
+# Relatório Estratégico — fundação editorial (Etapa 4A)
+
+Exportação explícita por versão capturada, via social_report.view e escopo de empresa. Sem chamadas à IA, recalcular métricas, escrever dados, links públicos, alteração de schema ou substituição do PDF anterior. Leitura da interface mantém os cinco capítulos, fontes e controles existentes; apenas estilo editorial e botão Exportar PDF.
+
+A4 vertical, capa azul profundo, ouro envelhecido, marfim, margens generosas, fontes Bitstream Vera incorporadas (distribuídas com ReportLab), títulos, paginação e até dois gráficos de comparações confirmadas. Contribuições humanas e decisões consultadas na exportação são distinguidas das evidências e memória congeladas. Não publicar informações de execução ou atribuição causal não comprovadas.
+
+Logo: categoria Logo e identidade da Biblioteca do tenant; a fonte segue o padrão existente de arquivo mais recente utilizável, pois não há seletor de logo principal identificado. Somente PNG/JPEG/WebP enviados ao Storage da própria empresa, origem e caminho exatos, sem redirecionamentos, consultas ou URLs arbitrárias. Limites de bytes e pixels, conversão para PNG com proporções preservadas. Ausência de logo raster válida, inclusive biblioteca apenas com SVG/PDF, usa nome do cliente. Sem novo upload ou configuração. Assinatura Mugoverso, não atribui agência a empresa independente.
+
+A primeira entrega já inclui os cinco capítulos, gráficos seletivos, especialista e memória, e permite exportar o PDF. Sumário paginado/navegável, identidade vetorial, links internos autorizados, seleção editorial mais refinada, fontes tipográficas ampliadas e QA real com clientes são pendências de 4B–4D. O PDF de demonstração usa exclusivamente dados e logo fictícios. Homologar com Roove e Ruah, ausência de fontes, textos extensos e troca de empresas antes de considerar a etapa concluída.
