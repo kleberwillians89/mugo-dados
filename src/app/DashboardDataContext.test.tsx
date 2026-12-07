@@ -18,6 +18,8 @@ function query(table: string) {
   return builder;
 }
 
+const readPage = vi.hoisted(() => vi.fn());
+vi.mock("./api", () => ({ readDashboardModelPage: readPage }));
 vi.mock("./supabase", () => ({ supabase: { from: (table: string) => query(table) } }));
 import { DashboardDataProvider, useDashboardSnapshot } from "./DashboardDataContext";
 
@@ -26,7 +28,7 @@ function Consumer({ period = "7d" }: { period?: string }) {
   return <span>{state.snapshot?.daily.length ?? "pending"}</span>;
 }
 
-beforeEach(() => { mocks.calls.length = 0; mocks.deferred.clear(); sessionStorage.clear(); });
+beforeEach(() => { readPage.mockReset().mockResolvedValue([]); mocks.calls.length = 0; mocks.deferred.clear(); sessionStorage.clear(); });
 
 test("tenant unresolved faz zero queries; tenant canônico faz quatro; trocar período refaz a consulta", async () => {
   const node = document.createElement("div"); const root = createRoot(node);
@@ -111,5 +113,48 @@ test("campanhas rápidas não aguardam produtos; erro de produto preserva KPI e 
   await act(async () => mocks.deferred.get("dashboard_product_metrics")!.resolve({data:null,error:{message:"fixture-error"}}));
   expect(node.textContent).toBe("ready:true:false:products");
   expect(mocks.calls).toHaveLength(4);
+  act(() => root.unmount());
+});
+
+
+test("piloto usa API paginada e não consulta Supabase diretamente", async () => {
+  const node = document.createElement("div"); const root = createRoot(node);
+  const period = {start:"2026-08-04",end:"2026-08-10"};
+  readPage.mockImplementation(async (_cid,_uid,resource,_range,offset) => resource === "daily" && offset === 0
+    ? Array.from({length:1000}, () => ({metric_date:"2026-08-10"})) : []);
+  await act(async () => root.render(<DashboardDataProvider clientId="api-tenant" userId="user-a" useReadApi tenantReady enabled period={period}><Consumer /></DashboardDataProvider>));
+  expect(node.textContent).toBe("1000");
+  expect(readPage).toHaveBeenCalledWith("api-tenant","user-a","daily",period,1000,1000);
+  expect(readPage.mock.calls.map(call => call[2])).toEqual(expect.arrayContaining(["daily","sources","campaigns","products"]));
+  expect(mocks.calls).toHaveLength(0);
+  act(() => root.unmount());
+});
+
+test("piloto rejeita falta de identidade e falha sem fallback direto ou cache legado", async () => {
+  const node = document.createElement("div"); const root = createRoot(node);
+  const period = {start:"2026-08-04",end:"2026-08-10"};
+  readPage.mockRejectedValue(new Error("403"));
+  function Status(){ const state=useDashboardSnapshot(); return <span>{state.error || (state.snapshot ? "dados" : "sem dados")}</span>; }
+  await act(async () => root.render(<DashboardDataProvider clientId="api-denied" useReadApi tenantReady enabled period={period}><Status /></DashboardDataProvider>));
+  expect(readPage).not.toHaveBeenCalled();
+  await act(async () => root.render(<DashboardDataProvider clientId="api-denied" userId="user-a" useReadApi tenantReady enabled period={period}><Status /></DashboardDataProvider>));
+  expect(node.textContent).toBe("Falha ao ler o snapshot.");
+  expect(mocks.calls).toHaveLength(0);
+  act(() => root.unmount());
+});
+
+test("piloto não compartilha dados ou requisições pendentes entre usuários do mesmo tenant", async () => {
+  const node = document.createElement("div"); const root = createRoot(node);
+  const period = {start:"2026-08-04",end:"2026-08-10"};
+  let release: (value: unknown[]) => void = () => undefined;
+  const old = new Promise<unknown[]>(resolve => {release=resolve;});
+  readPage.mockImplementation(async (_cid,uid,resource) => uid === "old" && resource === "daily" ? old : []);
+  const render=(userId:string)=><DashboardDataProvider clientId="api-shared" userId={userId} useReadApi tenantReady enabled period={period} resources="none"><Consumer /></DashboardDataProvider>;
+  await act(async () => root.render(render("old")));
+  await act(async () => root.render(render("new")));
+  expect(node.textContent).toBe("0");
+  await act(async () => release([{metric_date:"2026-08-10"}]));
+  expect(node.textContent).toBe("0");
+  expect(mocks.calls).toHaveLength(0);
   act(() => root.unmount());
 });
