@@ -388,8 +388,29 @@ async def product_sales_context(client_id: str, question: str) -> Optional[Dict[
             return {"status": "partial", "provider": provider, "period": scope, "produtos": products,
                     "limite": "Ranking limitado do relatório de pedidos reconhecidos; cobertura não certificada, valores de itens não equivalem necessariamente à receita líquida após devoluções."}
     except Exception as exc:
-        print(f"[mugo_ia] product_sales_read_failed error_type={type(exc).__name__}")
+        print(f"[mugo_ia] product_sales_read_failed error_type={type(exc).__name__} code={getattr(exc, 'code', 'unknown')}")
         return {"status": "unavailable", "period": scope}
+
+
+def render_product_sales(data: Dict[str, Any]) -> str:
+    period = data.get("period") or {}
+    interval = f"{period.get('start', '')} a {period.get('end', '')}"
+    if data.get("status") == "invalid_period":
+        return str(data.get("message") or "Período inválido.")
+    if data.get("status") != "partial":
+        return f"Não consegui consultar os itens do e-commerce de {interval}. A consulta específica falhou; não vou substituir os dados pelo ranking de 90 dias."
+    rows = data.get("produtos") or []
+    lines = [f"**Produtos vendidos — {interval}**", f"Fonte: {data.get('provider')}."]
+    for row in rows:
+        name = re.sub(r"[\r\n\t]", " ", str(row.get("nome") or "Produto sem nome"))
+        units = row.get("unidades")
+        value = row.get("valor_itens")
+        amount = f" — R$ {value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".") if isinstance(value, (int, float)) else ""
+        lines.append(f"- {name}: {units if isinstance(units, (int, float)) else 'quantidade indisponível'} unidades{amount}")
+    if not rows:
+        lines.append("Nenhum item retornado pela consulta; isso não confirma ausência de vendas.")
+    lines.append(str(data.get("limite") or ""))
+    return "\n\n".join(lines)
 
 
 def build_prompt(*, context: Dict[str, Any], chunks: List[Dict[str, Any]], past: List[Dict[str, Any]], question: str,
@@ -548,12 +569,26 @@ async def ask(client_id: str, user_id: str, question: str, *, team: bool, person
     throttle(client_id)
     past = (await history(client_id, user_id, limit=HISTORY_TURNS))[-HISTORY_TURNS:]
     last_question = next((m.get("content") for m in reversed(past) if m.get("role") == "user"), "")
+    product_sales = await product_sales_context(client_id, question)
+    if product_sales is not None:
+        answer = render_product_sales(product_sales)
+        meta = {"on_topic": True, "sources": ["Relatório de produtos do e-commerce"] if product_sales.get("status") == "partial" else [],
+                "new_facts": [], "follow_ups": [], "coverage": {}, "web_sources": [], "web_status": "not_needed"}
+        saved = None
+        try:
+            await sb_insert(MESSAGES, {"client_id": client_id, "user_id": user_id, "role": "user", "content": question,
+                                       "meta": {"channel": CHANNEL}}, returning="minimal")
+            saved = await sb_insert(MESSAGES, {"client_id": client_id, "user_id": user_id, "role": "assistant",
+                                               "content": answer, "meta": {**meta, "channel": CHANNEL}})
+        except Exception as exc:
+            print(f"[mugo_ia] product_sales_save_failed error_type={type(exc).__name__}")
+        return {"id": (saved or {}).get("id"), "answer": answer, **meta}
     from .mugo_ia_web import research
     from .market_research import get as market
     context, chunks, name, web, mercado = await asyncio.gather(gather_context(client_id, team=team),
                                                           search_chunks(client_id, question, str(last_question or ""), limit=CHUNKS),
                                                           _client_name(client_id), research(client_id, question), market(client_id))
-    context["product_sales"] = await product_sales_context(client_id, question)
+    context["product_sales"] = product_sales
     context["web"] = web
     context["mercado"] = mercado
     prompt = build_prompt(context=context, chunks=chunks, past=past, question=question, screen=screen)
