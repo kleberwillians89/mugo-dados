@@ -1170,6 +1170,8 @@ function PrivateApp() {
         <WhatsApp key={`whatsapp:${activeClientId}`} />
       ) : route === "capture" ? (
         <Capture key={`capture:${activeClientId}`} />
+      ) : route === "crm_carts" || route === "crm_flows" || route === "crm_segments" ? (
+        <EmailMarketing key={`${route}:${activeClientId}`} crmMode={route === "crm_carts" ? "carrinho" : route === "crm_flows" ? "fluxos" : "listas"} canOpenIntegrations={canManageIntegrations} canOpenWhatsApp={canView("whatsapp")} />
       ) : route === "email_marketing" ? (
         <EmailMarketing key={`email:${activeClientId}`} canOpenIntegrations={canManageIntegrations} canOpenWhatsApp={canView("whatsapp")} />
       ) : route === "ai_actions" ? (
