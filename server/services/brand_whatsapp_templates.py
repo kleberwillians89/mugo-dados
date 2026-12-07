@@ -94,3 +94,22 @@ async def create_template(client_id: str, *, payload: Dict[str, Any]) -> Dict[st
             "category": str(item.get("category") or validated["category"]),
             "status": str(item.get("status") or "PENDING").upper(),
             "provider": "crm_bridge"}
+
+
+async def send_template(client_id: str, *, to: str, template: str, language: str, params: List[str]) -> str:
+    """Explicit opt-in bridge send; never fall back to another tenant or retry."""
+    url, key = _config(client_id)
+    try:
+        async with httpx.AsyncClient(timeout=90, follow_redirects=False) as client:
+            response = await client.post(url, headers={"X-Mugoverso-Key": key, "X-Mugoverso-Action": "send"},
+                                         json={"to": to.lstrip("+"), "name": template, "language": language, "params": params})
+        body = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise StudioError("CRM_SEND_UNCONFIRMED", "Envio sem confirmação; não repetir automaticamente.") from None
+    if not isinstance(body, dict) or response.status_code != 200 or body.get("ok") is not True:
+        raise StudioError("CRM_SEND_FAILED", "O CRM da empresa não confirmou o envio.")
+    data = body.get("data")
+    message_id = data.get("message_id") if isinstance(data, dict) else None
+    if not isinstance(message_id, str) or not message_id:
+        raise StudioError("CRM_SEND_UNCONFIRMED")
+    return message_id
