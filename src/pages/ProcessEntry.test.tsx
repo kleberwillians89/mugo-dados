@@ -182,9 +182,9 @@ describe("nova entrada e processos", () => {
   it("CRM oferece ações principais e análises complementares conforme permissões", async () => {
     const open = vi.fn();
     await act(async () => root.render(<ProcessEntry kind="analysis" canView={() => true} canUse={() => true} onOpen={open} />));
-    expect(host.textContent).toContain("Visão geral do CRM");
+    expect(host.textContent).toContain("Central de vendas");
     expect([...host.querySelectorAll(".planningStartCard strong")].map(c => c.textContent)).toEqual(
-      ["Recuperar carrinhos", "Ativar jornadas", "Consultar clientes", "Responder conversas"]);
+      ["Recuperar carrinhos", "Ativar automações", "Consultar clientes", "Conversar com clientes"]);
     expect([...host.querySelectorAll('nav[aria-label="Análises complementares"] a')].map(a => a.textContent)).toEqual(["Relatórios","Saúde da Marca"]);
     await act(async () => host.querySelector<HTMLAnchorElement>('a[href="/crm/carrinhos-abandonados"]')!.click());
     expect(open).toHaveBeenCalledWith("crm_carts");
@@ -198,27 +198,29 @@ describe("nova entrada e processos", () => {
     const open = vi.fn();
     await act(async () => root.render(<CrmWorkspaceNav route="process_analysis" canView={() => true} onOpen={open} />));
     const tab = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label)!;
-    expect([...host.querySelectorAll("button")].map(b => b.textContent)).toEqual(["Visão geral","Contatos","Vendas","Conversas","Campanhas","Automações","Resultados"]);
+    expect([...host.querySelectorAll("button")].map(b => b.textContent)).toEqual(["Início","Clientes","Mensagens","Automações","Resultados"]);
     for (const [group, routes] of [
-      ["Contatos", ["customers","crm_segments","capture"]],
-      ["Vendas", ["ecommerce","crm_carts"]],
-      ["Resultados", ["origins","customer_value","ai_actions"]],
+      ["Clientes", ["customers","crm_segments","capture"]],
+      ["Mensagens", ["whatsapp","email_marketing"]],
+      ["Automações", ["crm_flows","crm_carts"]],
+      ["Resultados", ["origins","ecommerce","customer_value","ai_actions"]],
     ] as [string, AppRoute[]][]) {
       await act(async () => tab(group).click());
+      expect(open).toHaveBeenLastCalledWith(routes[0]);
+      // App updates the active route after onOpen; reproduce this controlled navigation.
+      await act(async () => root.render(<CrmWorkspaceNav route={routes[0]} canView={() => true} onOpen={open} />));
       expect([...host.querySelectorAll("a")].map(a => a.getAttribute("href"))).toEqual(routes.map(getPathForRoute));
       for (const route of routes) {
-        await act(async () => tab(group).click());
         await act(async () => host.querySelector<HTMLAnchorElement>(`a[href="${getPathForRoute(route)}"]`)!.click());
         expect(open).toHaveBeenLastCalledWith(route);
+        await act(async () => root.render(<CrmWorkspaceNav route={route} canView={() => true} onOpen={open} />));
       }
     }
-    for (const [group,route] of [["Conversas","whatsapp"],["Campanhas","email_marketing"],["Automações","crm_flows"]] as [string,AppRoute][]) {
-      await act(async () => tab(group).click());
-      expect(open).toHaveBeenLastCalledWith(route);
-    }
+    await act(async () => tab("Início").click());
+    expect(open).toHaveBeenLastCalledWith("process_analysis");
     await act(async () => root.render(<CrmWorkspaceNav route="process_analysis" canView={route => route === "process_analysis" || route === "customers"} onOpen={open} />));
-    expect([...host.querySelectorAll("button")].map(b => b.textContent)).toEqual(["Visão geral","Contatos"]);
-    await act(async () => tab("Contatos").click());
+    expect([...host.querySelectorAll("button")].map(b => b.textContent)).toEqual(["Início","Clientes"]);
+    await act(async () => tab("Clientes").click());
     expect(open).toHaveBeenLastCalledWith("customers");
     await act(async () => root.render(<CrmWorkspaceNav route="crm_carts" canView={route => route === "process_analysis" || route === "customers"} onOpen={open} />));
     expect(host.querySelector("nav")).toBeNull();
