@@ -2,7 +2,7 @@ import { uiMessage as message } from "../app/uiMessage";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
-  OPT_IN_CODES, USERNAME_RE, changeIndependentMemberLifecycle, createIndependentMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
+  OPT_IN_CODES, USERNAME_RE, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
   resetTeamMemberPassword, setTeamMemberStatus, updateTeamMember,
   type PermissionInput, type TeamCatalog, type TeamMember, type TeamPreset,
 } from "../app/team";
@@ -154,6 +154,16 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     if (ok) await load();
   }
 
+  async function changeLocalAdmin(member: TeamMember, action: "promote"|"demote") {
+    const who=member.name || member.login;
+    const description=action==="promote"
+      ? `Tornar ${who} administrador de ${clientName}? A pessoa poderá gerenciar usuários e acessos da empresa. As permissões individuais anteriores, inclusive geração de relatórios com IA, serão redefinidas.`
+      : `Retirar a administração de ${who} em ${clientName}? A pessoa continuará cadastrada, mas sem permissões individuais. Conceda novamente os acessos necessários.`;
+    if (!window.confirm(description)) return;
+    const ok=await run(`admin:${member.user_id}`,()=>changeIndependentLocalAdmin(clientId,member.user_id,action),"Não foi possível alterar a administração.");
+    if (ok && getActiveClientId()===clientId) { setNotice(action==="promote"?"Administrador da empresa definido.":"Administração retirada. Revise os acessos individuais."); await load(); }
+  }
+
   const shown = (members || []).filter((m) => filter === "all" || m.status === filter);
   const isOptIn = (code: string) => OPT_IN_CODES.has(code);
   const groups = useMemo(() => (catalog?.modules || []).map((m) => ({
@@ -194,14 +204,14 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
           <td><DepartmentChips areas={areas?.by_user[m.user_id] || []} />
             {!independentPilot && areas && canManage && (!m.is_global_role || (isTeam && areas.can_edit_internal !== false)) ? <button type="button" className="ds-link is-quiet usersAreasEdit"
               onClick={() => setAreasFor(m)}>Editar áreas</button> : null}</td>
-          <td><small>{m.is_global_role || m.access_total ? "Acesso total" : `${m.codes.length} permissões${m.view_all ? " · vê tudo" : ""}`}</small></td>
+          <td><small>{m.is_global_role || m.access_total ? (independentPilot && !m.is_global_role ? "Administração da empresa" : "Acesso total") : `${m.codes.length} permissões${m.view_all ? " · vê tudo" : ""}`}</small></td>
           <td><StatusBadge label={m.status === "active" ? "Ativo" : "Inativo"} tone={m.status === "active" ? "success" : "neutral"} /></td>
           <td><small>{m.last_sign_in_at ? new Date(m.last_sign_in_at).toLocaleString("pt-BR") : "Nunca"}</small></td>
           <td>{independentPilot ? (canManage && m.role==="viewer" && !m.access_total && !m.is_global_role && m.user_id!==myUserId ? <div className="usersActions">
             {catalog && m.status==="active" ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating(m)}>Permissões</button>:null}
-            {myAccessTotal ? <><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void toggleStatus(m)}>{m.status==="active"?"Desativar":"Reativar"}</button>
+            {myAccessTotal ? <>{m.status==="active" ? <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"promote")}>Tornar administrador</button>:null}<button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void toggleStatus(m)}>{m.status==="active"?"Desativar":"Reativar"}</button>
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void remove(m)}>Remover</button></>:null}
-          </div>:null) : canManage && !m.is_global_role ? <div className="usersActions">
+          </div>:canManage && myAccessTotal && m.status==="active" && m.access_total && ["client_admin","owner","admin"].includes(m.role) && !m.is_global_role && m.user_id!==myUserId ? <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"demote")}>Retirar administração</button>:null) : canManage && !m.is_global_role ? <div className="usersActions">
             <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => openEdit(m)}>Permissões</button>
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void resetPassword(m)}>Nova senha</button>
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void toggleStatus(m)}>{m.status === "active" ? "Desativar" : "Reativar"}</button>

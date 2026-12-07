@@ -242,6 +242,22 @@ async def team_member_lifecycle(user_id: str, body: LifecycleInput, client_id: O
         raise _fail(exc) from None
 
 
+class LocalAdminInput(Strict):
+    action: Literal["promote","demote"]
+
+
+@router.post("/members/{user_id}/local-admin")
+async def team_local_admin(user_id: str, body: LocalAdminInput, client_id: Optional[str] = Query(default=None),
+                           x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
+                           authorization: Optional[str] = Header(default=None)):
+    from services.independent_local_admin import change
+    cid, uid = await _delegation_actor(client_id or x_client_id, authorization)
+    try:
+        return await change(cid,uid,user_id,body.action)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
 class Departments(BaseModel):
     model_config = ConfigDict(extra="forbid")
     departments: List[str] = Field(default_factory=list, max_length=20)
