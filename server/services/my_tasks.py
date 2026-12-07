@@ -31,12 +31,15 @@ def clean_search(q: Optional[str]) -> str:
 async def _client_scope(user_id: str, clients: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """{client_id: {"name", "visible_only"}} das empresas onde a pessoa pode ver tarefas."""
     from .team_access import member_access
+    from .commercial_access import exclude_unreviewed_aggregate
     out: Dict[str, Dict[str, Any]] = {}
     for c in clients:
         cid = str(c.get("client_id") or "").strip()
         if not cid:
             continue
         role = str(c.get("role") or "").strip()
+        if await exclude_unreviewed_aggregate(cid, role):
+            continue
         name = c.get("name") or "Sem nome"
         if role in FULL_ROLES:
             out[cid] = {"name": name, "visible_only": False}

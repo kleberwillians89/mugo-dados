@@ -1,4 +1,4 @@
-"""Stage B1: explicit, dormant commercial-access pilot.
+"""Stage B2: explicit, dormant commercial-access pilot.
 
 No new grants: this gate is additional to tenant membership and individual
 permissions. Only explicitly allowlisted independent tenants are enforced.
@@ -7,14 +7,15 @@ Unknown/mixed routes deny access in the pilot until individually reviewed.
 from __future__ import annotations
 
 import os
+from contextvars import ContextVar
 from typing import Any
 
 from fastapi import HTTPException
 
 from .commercial_modules import COMMERCIAL_MODULES
 from .request_performance import request_value
-from .team_access import REQUEST_ROUTE
 
+# Advisory inventory classification only. Never used to authorize a request.
 # Only tenant-scoped authenticated HTTP paths reaching resolve_client_id.
 # Empty tuple = basic/shared infrastructure; None = not reviewed (deny).
 # Mixed capabilities are ALL required, not an OR of individual permissions.
@@ -53,6 +54,7 @@ _STUDIO = {
 
 
 def route_requirement(method: str, path: str) -> tuple[str, ...] | None:
+    """Candidate mapping for audit; not a security decision."""
     parts = [p for p in path.split("/") if p]
     if len(parts) < 2 or parts[0] != "api":
         return None
@@ -102,6 +104,31 @@ def route_requirement(method: str, path: str) -> tuple[str, ...] | None:
     return _TOP.get(head)
 
 
+# The matched FastAPI route, not a URL prefix or caller-supplied route name.
+# Scope is populated by routing before the handler calls resolve_client_id.
+REQUEST_SCOPE: ContextVar[dict | None] = ContextVar("commercial_request_scope", default=None)
+
+# (method, registered path, handler module, handler name) -> (modules, user codes).
+# Start with low-risk reads whose handlers use the canonical tenant guard.
+# Shared datasets, historical generated documents, mutations and other routes
+# remain pending. Adding a sibling endpoint cannot implicitly authorize it.
+REVIEWED_ROUTES = {
+    ("GET", "/api/team/me", "routes.team", "team_me"): ((), ()),
+    ("GET", "/api/team/members", "routes.team", "team_members"): ((), ("team.view",)),
+    ("GET", "/api/google/ga4/hourly", "routes.google", "ga4_hourly"): (("google",), ("google.view",)),
+}
+
+def matched_requirement():
+    scope = REQUEST_SCOPE.get()
+    if not scope:
+        return None
+    route = scope.get("route")
+    endpoint = getattr(route, "endpoint", None)
+    key = (str(scope.get("method", "")).upper(), getattr(route, "path", None),
+           getattr(endpoint, "__module__", None), getattr(endpoint, "__name__", None))
+    return REVIEWED_ROUTES.get(key)
+
+
 def pilot_selected(client_id: str) -> bool:
     return client_id in {item.strip() for item in os.getenv("COMMERCIAL_ENFORCEMENT_TENANTS", "").split(",") if item.strip()}
 
@@ -148,7 +175,20 @@ async def enforce(client_id: str, user_id: str) -> None:
     contract = await contract_for(client_id)
     if contract is None:
         return
-    route = REQUEST_ROUTE.get()
-    required = route_requirement(*route) if route else None
-    if required is None or not set(required).issubset(contract["module_keys"]):
+    requirement = matched_requirement()
+    if requirement is None or not set(requirement[0]).issubset(contract["module_keys"]):
         raise HTTPException(403, "Funcionalidade não disponível nos módulos contratados ou ainda não habilitada para esta operação.")
+    if not set(requirement[1]).issubset(access["codes"]):
+        raise HTTPException(403, "Seu usuário não tem permissão para esta funcionalidade.")
+
+async def exclude_unreviewed_aggregate(client_id: str, role: str) -> bool:
+    """Do not read an unreviewed mixed-source personal aggregate for a pilot."""
+    if role in {"agency_admin", "platform_admin", "account_manager"}:
+        return False
+    if not pilot_selected(client_id):
+        return False
+    # Unavailable configuration must not turn into exposure.
+    try:
+        return await contract_for(client_id) is not None
+    except HTTPException:
+        return True

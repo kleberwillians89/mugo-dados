@@ -343,7 +343,9 @@ async def for_user(user_id: str, *, client_id: Optional[str] = None, limit: int 
     """Alertas que esta pessoa vê, os mais urgentes primeiro, tirando os que ela dispensou (e não pioraram)."""
     from .clients import list_clients_for_user
     listed = (await list_clients_for_user(user_id)).get("clients") or []
-    scope = {str(c["client_id"]): c for c in listed if c.get("client_id") and (not client_id or str(c["client_id"]) == client_id)}
+    from .commercial_access import exclude_unreviewed_aggregate
+    scope = {str(c["client_id"]): c for c in listed if c.get("client_id") and (not client_id or str(c["client_id"]) == client_id)
+             and not await exclude_unreviewed_aggregate(str(c["client_id"]), str(c.get("role") or ""))}
     if not scope:
         return {"notices": [], "total": 0}
     ids = ",".join(json.dumps(c) for c in scope)
@@ -370,7 +372,9 @@ async def dismiss(user_id: str, notice_id: str, *, completed: bool = False) -> b
     from .clients import list_clients_for_user
     client_id, _, key = notice_id.partition("|")
     listed = (await list_clients_for_user(user_id)).get("clients") or []
-    if not key or client_id not in {str(c.get("client_id")) for c in listed}:
+    from .commercial_access import exclude_unreviewed_aggregate
+    member = next((c for c in listed if str(c.get("client_id")) == client_id), None)
+    if not key or member is None or await exclude_unreviewed_aggregate(client_id, str(member.get("role") or "")):
         return False
     rows = await sb_select(NOTICES, select="level", filters={"client_id": f"eq.{client_id}", "key": f"eq.{key}"}, limit=1)
     if not rows:

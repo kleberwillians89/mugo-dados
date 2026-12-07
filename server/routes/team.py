@@ -105,7 +105,7 @@ async def team_me(client_id: Optional[str] = Query(default=None),
     contract = await contract_for(cid)
     return {"client_id": cid, "team": False, "access_total": bool(access["access_total"]),
             "preset": access.get("preset"), "codes": sorted(access["codes"]),
-            **({"commercial": contract} if contract else {})}
+            **({"commercial": {**contract, "reviewed_routes": []}} if contract else {})}
 
 
 @router.get("/members")

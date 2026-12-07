@@ -128,11 +128,14 @@ class _RouteContextMiddleware:
         if scope.get("type") != "http":
             return await self.inner(scope, receive, send)
         from services.team_access import REQUEST_ROUTE
+        from services.commercial_access import REQUEST_SCOPE
+        scope_token = REQUEST_SCOPE.set(scope)
         token = REQUEST_ROUTE.set((str(scope.get("method") or "GET"), str(scope.get("path") or "")))
         try:
             return await self.inner(scope, receive, send)
         finally:
             REQUEST_ROUTE.reset(token)
+            REQUEST_SCOPE.reset(scope_token)
 
 
 app.add_middleware(_RouteContextMiddleware)

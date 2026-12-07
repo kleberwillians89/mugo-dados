@@ -936,6 +936,8 @@ function PrivateApp() {
     // Aprovação Interna é só da equipe Mugô.
     if (target === "internal_approval" && !teamHere && !localMode) return false;
     if (!teamHere && !localMode && accessForClient?.commercial?.enforced) {
+      const reviewed = accessForClient.commercial.reviewed_routes;
+      if (reviewed && target !== "home" && !reviewed.includes(target)) return false;
       return canViewCommercialRoute(target, accessForClient.commercial.module_keys, can);
     }
     return canViewAppRoute(target, can);
