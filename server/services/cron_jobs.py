@@ -356,6 +356,11 @@ async def run_google_ads_sync_all(window_days: int = 7) -> Dict[str, Any]:
         connection_id = str(connection.get("id") or "").strip()
         if not client_id or not connection_id:
             continue
+        metadata = connection.get("metadata") if isinstance(connection.get("metadata"), dict) else {}
+        if not str(metadata.get("google_ads_customer_id") or "").strip():
+            # Conectou o Google mas nunca escolheu a conta: não é falha (mesma regra do GA4 sem propriedade).
+            results.append({"client_id": client_id, "connection_id": connection_id, "ok": False, "skipped": True, "reason": "account_required"})
+            continue
         try:
             response = await sync_google_ads(
                 client_id=client_id, connection_id=connection_id,
