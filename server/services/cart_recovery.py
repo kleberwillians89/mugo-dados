@@ -436,6 +436,44 @@ def valid_recovery_url(value: Any) -> bool:
         return False
 
 
+async def recover_now(client_id: str, checkout_id: str) -> Dict[str, Any]:
+    """One manual WhatsApp attempt, independent of the automatic sequence."""
+    if not checkout_id.isdecimal():
+        raise CartError("INVALID_CHECKOUT", "Checkout inválido.")
+    settings = await get_settings(client_id)
+    rows = await sb_select(CARTS, select="*", filters={"client_id": f"eq.{client_id}", "checkout_id": f"eq.{checkout_id}", "status": "eq.pausado"}, limit=1)
+    if not rows:
+        raise CartError("INVALID_CHECKOUT", "Carrinho não está pausado.")
+    cart = rows[0]
+    created = _dt(cart.get("created_at_shop"))
+    contact = _contact(cart)
+    if not created or _now() - created > timedelta(days=EXPIRE_DAYS) or cart.get("steps_done") or not valid_recovery_url(cart.get("recovery_url")):
+        raise CartError("INVALID_CHECKOUT", "Carrinho expirado, já processado ou sem link válido.")
+    if not contact.get("email") or not whatsapp_to(contact.get("phone")):
+        raise CartError("INVALID_CHECKOUT", "Contato incompleto para verificar compra e enviar WhatsApp.")
+    if await _bought_since(client_id, contact.get("email"), created.isoformat()):
+        raise CartError("INVALID_CHECKOUT", "Cliente já comprou.")
+    from . import whatsapp_native
+    if (os.getenv("WHATSAPP_MARKETING_SEND_ENABLED") or "").strip().lower() != "true" or not await whatsapp_native.active_number_ids(client_id):
+        raise CartError("RECOVERY_DISABLED", "Envio real de WhatsApp indisponível.")
+    templates = await whatsapp_native.list_templates(client_id)
+    if not any(t.get("name") == settings.get("whatsapp_template") and t.get("status") == "APPROVED" and t.get("language") == settings.get("whatsapp_language") for t in templates):
+        raise CartError("RECOVERY_DISABLED", "Configure um template aprovado para recuperação.")
+    # Atomic conditional claim prevents concurrent manual/automatic activation.
+    filters = {"client_id": f"eq.{client_id}", "checkout_id": f"eq.{checkout_id}", "status": "eq.pausado", "steps_done": "eq.0"}
+    claimed = await sb_update(CARTS, filters=filters, patch={"steps_done": 1, "updated_at": _now().isoformat()}, returning="representation")
+    if not claimed:
+        raise CartError("INVALID_CHECKOUT", "Carrinho já processado.")
+    try:
+        status, reason, provider_id = await _send_whatsapp(client_id, cart, contact, settings)
+    except Exception as exc:
+        status, reason, provider_id = "falhou", getattr(exc, "code", type(exc).__name__), None
+    await sb_upsert(TOUCHES, [{"client_id": client_id, "checkout_id": checkout_id, "step": 0, "channel": "whatsapp", "status": status, "reason": reason or None, "provider_id": provider_id, "at": _now().isoformat()}], on_conflict="client_id,checkout_id,step")
+    if status == "enviado":
+        await sb_update(CARTS, filters={"client_id": f"eq.{client_id}", "checkout_id": f"eq.{checkout_id}"}, patch={"last_touch_at": _now().isoformat()}, returning="minimal")
+    return {"status": status, "reason": reason}
+
+
 async def activate_imported(client_id: str, checkout_id: Optional[str] = None) -> Dict[str, int]:
     settings = await get_settings(client_id)
     if not settings["enabled"] or not settings["steps"]:
