@@ -480,6 +480,18 @@ async def cart_register_webhooks(client_id: str | None = Query(default=None), x_
         raise _fail(exc) from exc
 
 
+@router.post("/api/cart-recovery/activate")
+async def cart_activate(payload: Dict[str, Any] = Body(default={}), client_id: str | None = Query(default=None),
+                        x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
+                        authorization: str | None = Header(default=None)):
+    cid = await require_client_role(client_id or x_client_id, authorization, allowed_roles=WRITERS)
+    try:
+        checkout_id = payload.get("checkout_id")
+        return {"ok": True, **await cart_recovery.activate_imported(cid, str(checkout_id) if checkout_id is not None else None)}
+    except Exception as exc:
+        raise _fail(exc) from exc
+
+
 @router.post("/api/cart-recovery/shopify/import")
 async def cart_import_shopify(client_id: str | None = Query(default=None), x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
                               authorization: str | None = Header(default=None)):
@@ -535,7 +547,7 @@ async def cart_preview(payload: Dict[str, Any] = Body(default={}), client_id: st
     try:
         sender = await email_marketing.get_settings(cid)
         design = email_builder.normalize_design(payload.get("email_design")) if payload.get("email_design") else (await cart_recovery.get_settings(cid))["email_design"]
-        items = [{"title": "Legging Move Preta", "quantity": 1, "price": 189.9}, {"title": "Top Essencial", "quantity": 2, "price": 99.9}]
+        items = [{"title": "Produto de exemplo A", "quantity": 1, "price": 189.9}, {"title": "Produto de exemplo B", "quantity": 2, "price": 99.9}]
         variables = {"nome": "Ana", "primeiro_nome": "Ana", "marca": sender.get("from_name") or "", "link_carrinho": "https://loja.exemplo.com/carrinho",
                      "valor_carrinho": "R$ 389,70", "link_loja": sender.get("store_url") or "", "descadastro": "https://exemplo.com/descadastro"}
         custom = str(payload.get("email_custom_html") or "") or None
