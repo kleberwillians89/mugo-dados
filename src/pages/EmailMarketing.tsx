@@ -23,10 +23,10 @@ const TABS = [
 ];
 
 /** E-mail marketing (Resend) e recuperação de carrinho (e-mail + WhatsApp) da marca ativa. */
-export default function EmailMarketing({ initialTab, canOpenIntegrations = false, canOpenWhatsApp = false }: { initialTab?: Tab; canOpenIntegrations?: boolean; canOpenWhatsApp?: boolean } = {}) {
+export default function EmailMarketing({ initialTab, crmMode, canOpenIntegrations = false, canOpenWhatsApp = false }: { initialTab?: Tab; crmMode?: "carrinho" | "fluxos" | "listas"; canOpenIntegrations?: boolean; canOpenWhatsApp?: boolean } = {}) {
   const [tab, setTab] = useState<Tab>(() => {
     const requested = new URLSearchParams(window.location.search).get("tab");
-    return initialTab ?? (TABS.some((item) => item.id === requested) ? requested as Tab : "campanhas");
+    return crmMode ?? initialTab ?? (TABS.some((item) => item.id === requested) ? requested as Tab : "campanhas");
   });
   const [status, setStatus] = useState<SenderStatus | null>(null);
   const role = String(getActiveClient()?.role || "").toLowerCase();
@@ -35,22 +35,23 @@ export default function EmailMarketing({ initialTab, canOpenIntegrations = false
   const onStatus = useCallback((next: SenderStatus) => setStatus(next), []);
   const notice = tab !== "remetente" ? senderNotice(status) : null;
 
+  const title = crmMode === "carrinho" ? "Carrinhos abandonados" : crmMode === "fluxos" ? "Automações" : crmMode === "listas" ? "Segmentações" : "E-mail Marketing";
   return (
-    <Shell title="E-mail marketing" variant="editorial">
+    <Shell title={title} variant="editorial">
       <div className="ds-page emPage">
-        <PageHeader company={getActiveClientName()} title="E-mail marketing"
-          dateline={<span>Campanhas, fluxos automáticos e recuperação de carrinho por e-mail e WhatsApp. E-mail pelo Resend.</span>}
-          controls={<SegmentedControl ariaLabel="Seções" value={tab} onSelect={(id) => setTab(id as Tab)} options={TABS} />} />
+        <PageHeader company={getActiveClientName()} title={title}
+          dateline={<span>{crmMode ? "CRM · Relacionamento comercial" : "Crie e acompanhe campanhas de e-mail."}</span>}
+          controls={crmMode ? undefined : <SegmentedControl ariaLabel="Seções" value={tab} onSelect={(id) => setTab(id as Tab)} options={TABS} />} />
         {tab === "campanhas" ? <IntelDigest consumer="email" title="Sugestões da Mugô IA" draftLabel="Criar rascunho de e-mail" canDraft={canEdit} /> : null}
         {/* O status do remetente é lido uma vez e vale para as três abas. */}
         <div hidden={tab !== "remetente"}><SenderPanel canEdit={canEdit} onStatus={onStatus} /></div>
         {notice ? <p className="emNotice">{notice}</p> : null}
         {tab === "campanhas" ? <CampaignsPanel canEdit={canEdit} /> : null}
         {tab === "listas" ? <RelationshipLists canEdit={canEdit} /> : null}
-        {tab === "fluxos" ? <FlowsPanel canEdit={canEdit} sender={status} onOpenSender={() => setTab("remetente")}
+        {tab === "fluxos" ? <FlowsPanel canEdit={canEdit} sender={status} onOpenSender={() => crmMode ? openAppRoute("email_marketing", "tab=remetente") : setTab("remetente")}
           onOpenIntegrations={canOpenIntegrations ? () => openAppRoute("integrations") : undefined}
           onOpenCampaigns={canOpenWhatsApp ? () => openAppRoute("whatsapp", "area=bulk") : undefined} /> : null}
-        {tab === "carrinho" ? <CartRecoveryPanel canEdit={canEdit} onOpenLists={() => setTab("listas")} /> : null}
+        {tab === "carrinho" ? <CartRecoveryPanel canEdit={canEdit} onOpenLists={() => crmMode ? openAppRoute("crm_segments") : setTab("listas")} /> : null}
       </div>
     </Shell>
   );
