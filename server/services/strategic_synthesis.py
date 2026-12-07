@@ -64,6 +64,9 @@ def schema_for(base):
 
 INSTRUCTIONS = """
 EXTENSÃO DO RELATÓRIO ESTRATÉGICO:
+Entregue um único objeto completo, com todas as chaves obrigatórias e sem texto fora dele.
+Priorize até cinco insights e cinco ações relevantes, sem repetir conclusões.
+Use frases curtas e objetivas em todos os campos; não preencha listas por obrigação.
 Mantenha executive, insights e actions no escopo numérico original;
 não use strategic_evidence nessas três seções. Apenas strategic_findings
 cruza essas evidências complementares com métricas. Escreva em português

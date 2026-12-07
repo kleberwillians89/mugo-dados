@@ -1769,6 +1769,10 @@ async def strategic_report_prepare(client_id: str, body: StrategicPeriodInput, a
     except StudioError as exc:
         raise _http(exc) from None
     except RuntimeError as exc:
+        if str(exc) == "AI_PROVIDER_INCOMPLETE":
+            raise HTTPException(502, "A IA interrompeu a resposta antes de concluir o relatório. Nenhuma conclusão incompleta foi publicada.") from None
+        if str(exc) == "AI_INVALID_OUTPUT":
+            raise HTTPException(502, "A resposta da IA não passou na validação de formato. Os relatórios anteriores foram preservados.") from None
         _raise_service_error(exc)
 
 
