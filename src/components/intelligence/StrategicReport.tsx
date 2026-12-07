@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,type ReactNode} from "react";
 import {getActiveClientId} from "../../app/activeClient";
 import {formatMetric,reportDate,reportPeriod,sourceLabel,validReport,comparableReportMetric,type ReportKind} from "../../app/intelligenceReport";
 import {type IntelligenceAnalysisRecord} from "../../app/intelligenceTypes";
-import {captureStrategicReport,readStrategicReport,saveStrategicNote,loadStrategicPeriod,prepareStrategicPeriod,type StrategicState,type Topic} from "../../app/strategicReport";
+import {captureStrategicReport,readStrategicReport,saveStrategicNote,loadStrategicPeriod,prepareStrategicPeriod,downloadStrategicPdf,type StrategicState,type Topic} from "../../app/strategicReport";
 import {getPathForRoute,navigateToAppRoute,type AppRoute} from "../../app/routes";
 import {useOptionalPeriod,type Period} from "../../app/PeriodContext";
 import "../../styles/strategic-report.css";
@@ -39,8 +39,10 @@ function TopicNote({topic,state,id,onSave,canEdit}:{topic:Topic;state:StrategicS
     catch{setError("Não foi possível salvar. Seu texto continua aqui.");}
     finally{setBusy(false);}
   }
-  return <details className="strategicNote"><summary>Visão do especialista {state.notes.filter(n=>n.topic===topic).length?("· "+state.notes.filter(n=>n.topic===topic).length):""}</summary>
-    {state.notes.filter(n=>n.topic===topic).map((n,i)=><div key={i} className="strategicNoteText"><b>{n.author_name}{n.mine?" (você)":""}</b><p>{n.body}</p><small>{reportDate(n.updated_at)}</small></div>)}
+  const entries=state.notes.filter(n=>n.topic===topic&&n.body.trim());
+  if(!canEdit&&!entries.length)return null;
+  return <details className="strategicNote"><summary>{entries.length?"Comentários sobre a análise · "+entries.length:"Comentar análise"}</summary>
+    {entries.map((n,i)=><div key={i} className="strategicNoteText"><b>{n.author_name}{n.mine?" (você)":""}</b><p>{n.body}</p><small>{reportDate(n.updated_at)}</small></div>)}
     {canEdit?<><label>Seu comentário sobre {topicNames[topic].toLowerCase()}<textarea rows={4} maxLength={3000} value={body} onChange={e=>{setBody(e.target.value);setNotice("");}} placeholder="Acrescente contexto, interpretação ou uma recomendação."/></label>
     <button type="button" className="ds-button" disabled={busy||body.trim()===(mine?.body||"")} onClick={()=>void save()}>{busy?"Salvando…":"Salvar comentário"}</button>
     {notice?<small role="status">{notice}</small>:null}{error?<p role="alert">{error}</p>:null}</>:null}
@@ -130,6 +132,21 @@ export default function StrategicReport({clientId,canEdit}:{clientId:string;canE
     }catch(e){if(!ctrl.signal.aborted&&getActiveClientId()===clientId)setError(e instanceof Error?e.message:"Não foi possível preparar o relatório.");}
     finally{if(request.current===ctrl){request.current=null;setBusy("");}}
   }
+  async function exportPdf(){
+    if(!shown?.state.captured||request.current||busy||getActiveClientId()!==clientId)return;
+    const ctrl=new AbortController();request.current=ctrl;setBusy("export");setError("");
+    try{
+      const blob=await downloadStrategicPdf(shown.record.id,ctrl.signal);
+      if(ctrl.signal.aborted||getActiveClientId()!==clientId)return;
+      if(blob.type!=="application/pdf"||blob.size<5)throw new Error("INVALID_PDF");
+      const url=URL.createObjectURL(blob),link=document.createElement("a");
+      const context=shown.record.data_quality as {report_context?:{client_name?:string}};
+      const company=(context.report_context?.client_name||clientId).normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9_-]+/g,"_").slice(0,70)||"Empresa";
+      link.href=url;link.download="Relatorio_Estrategico_"+company+"_"+period.start+"_"+period.end+".pdf";
+      document.body.append(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch{if(!ctrl.signal.aborted&&getActiveClientId()===clientId)setError("Não foi possível exportar o PDF. O relatório foi preservado.");}
+    finally{if(request.current===ctrl){request.current=null;setBusy("");}}
+  }
   async function capture(){
     if(!canEdit||!shown||busy||getActiveClientId()!==clientId)return;
     setBusy("capture");setError("");
@@ -145,6 +162,7 @@ export default function StrategicReport({clientId,canEdit}:{clientId:string;canE
     </div><small>{reportDate(period.start)} a {reportDate(period.end)} · {closed?"Período encerrado":"Escolha um período encerrado."}</small>
     {error?<p role="alert" className="studioError">{error}</p>:null}{notice?<p role="status">{notice}</p>:null}{busy==="read"?<p role="status">Consultando análise salva…</p>:null}
     {shown&&!shown.state.captured?<p>A análise está salva. {canEdit?<button type="button" className="ds-button" disabled={!!busy} onClick={()=>void capture()}>Registrar evidências complementares</button>:"Aguardando preparação das evidências por um usuário autorizado."}</p>:null}
+    {shown?.state.captured&&shown.state.evidence?<div className="strategicExport"><button type="button" className="ds-button" disabled={!!busy} onClick={()=>void exportPdf()}>{busy==="export"?"Exportando…":"Exportar PDF"}</button></div>:null}
     {shown?.state.captured&&shown.state.evidence?<StrategicDocument key={shown.record.id} record={shown.record} state={shown.state} canEdit={canEdit} onSave={state=>setLoaded(current=>current?.record.id===shown.record.id?{...current,state}:current)}/>:null}
   </div>;
 }

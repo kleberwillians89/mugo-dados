@@ -2256,6 +2256,13 @@ export function getProviderRefreshStatus(clientId: string, provider: ProviderRef
   return http(`/api/clients/${encodeURIComponent(clientId)}/data-refresh/${provider}/status?${new URLSearchParams(period)}`);
 }
 
+// Report exports are authorized per request, not coalesced by tenant.
+export function downloadStrategicReportFile(id:string,options?:RequestSignalOptions):Promise<Blob>{
+  return executeHttp(clientClientPath("/studio/social-report/strategic/"+encodeURIComponent(id)+"/pdf"),{
+    responseType:"blob",signal:options?.signal,timeoutMs:60_000,
+  });
+}
+
 export function downloadIntelligenceReport(id: string, kind: "weekly" | "monthly", options?: RequestSignalOptions): Promise<Blob> {
   return executeHttp(`/api/intelligence/reports/${encodeURIComponent(id)}/pdf?kind=${kind}`, {
     responseType: "blob", signal: options?.signal,

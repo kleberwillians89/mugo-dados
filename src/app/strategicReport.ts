@@ -1,4 +1,4 @@
-import {clientClientPath,http} from "./api";
+import {clientClientPath,http,downloadStrategicReportFile} from "./api";
 export type Topic="executive"|"performance"|"consumer"|"market"|"next_steps";
 export type ReportNote={topic:Topic;author_name:string;body:string;updated_at:string;mine:boolean};
 type Sample={status:"observed"|"no_data"|"unavailable";sample_count?:number;truncated?:boolean};
@@ -16,6 +16,7 @@ export type StrategicState={transversal?:TransversalSignal[];captured:boolean;ca
 const base=(id:string)=>clientClientPath("/studio/social-report/strategic/"+encodeURIComponent(id));
 export const readStrategicReport=(id:string)=>http<StrategicState>(base(id));
 export const captureStrategicReport=(id:string)=>http<StrategicState>(base(id)+"/capture",{method:"POST"});
+export const downloadStrategicPdf=(id:string,signal?:AbortSignal)=>downloadStrategicReportFile(id,{signal});
 export const saveStrategicNote=(id:string,topic:Topic,body:string)=>http<StrategicState>(base(id)+"/note",{method:"PUT",body:JSON.stringify({topic,body})});
 
 import type {IntelligenceAnalysisRecord} from "./intelligenceTypes";

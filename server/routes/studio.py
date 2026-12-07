@@ -1836,6 +1836,41 @@ async def strategic_memory_register(client_id: str, analysis_id: UUID, body: Str
         raise _http(exc) from None
 
 
+@router.get("/social-report/strategic/{analysis_id}/pdf")
+async def strategic_report_pdf(client_id: str, analysis_id: UUID, authorization: str | None = Header(default=None)):
+    from fastapi.responses import Response
+    from starlette.concurrency import run_in_threadpool
+    from services import strategic_report as sr, strategic_memory as memory
+    from services.intelligence_reports import load_report
+    from services.strategic_synthesis import public_row
+    from services.strategic_report_pdf import render_editorial,filename
+    from services.strategic_report_logo import load_logo
+    from services.memory_budget import operation_memory
+    cid=await require_client_read(client_id,authorization)
+    uid=await require_user_id(authorization)
+    aid=str(analysis_id)
+    try:
+        async with operation_memory("strategic_report_pdf",limit=True):
+            state=await sr.read(cid,aid,uid)
+            if not state.get("captured"):
+                raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
+            record,company=await load_report(cid,aid)
+            decisions=await memory.state(cid,aid)
+            logo=await load_logo(cid)
+            data=await run_in_threadpool(render_editorial,public_row(record),company,state,decisions,logo)
+    except StudioError as exc:
+        raise _http(exc) from None
+    except RuntimeError as exc:
+        if str(exc)=="REPORT_SIZE_LIMIT":
+            raise HTTPException(422,"Relatório excede o limite seguro de exportação.") from None
+        if str(exc)=="REPORT_NOT_FOUND":
+            raise _http(StudioError("STRATEGIC_REPORT_NOT_FOUND")) from None
+        raise
+    return Response(data,media_type="application/pdf",headers={
+        "Content-Disposition":f'attachment; filename="{filename(company,record)}"',
+        "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+
+
 @router.get("/social-report/{month}")
 async def social_report_read(client_id: str, month: str, authorization: str | None = Header(default=None)):
     """Relatório do mês já gerado (com os links das imagens renovados). Cliente só vê o mês liberado pela equipe."""
