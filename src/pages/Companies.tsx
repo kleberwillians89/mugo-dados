@@ -16,6 +16,7 @@ import FbitsOriginProbePanel from "../components/admin/FbitsOriginProbePanel";
 import HistoryBackfillPanel from "../components/admin/HistoryBackfillPanel";
 import TestOrdersPanel from "../components/admin/TestOrdersPanel";
 import OriginReprocessPanel from "../components/admin/OriginReprocessPanel";
+import CommercialModuleEditor from "../components/admin/CommercialModuleEditor";
 import CompanyEditDrawer from "../components/admin/CompanyEditDrawer";
 import CompanyWizard from "../components/admin/CompanyWizard";
 import Modal from "../components/Modal";
@@ -67,6 +68,7 @@ export default function Companies({
   const [tab, setTab] = useState<Tab>("empresas");
 
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [commercialCompany, setCommercialCompany] = useState<PlatformCompany | null>(null);
   const [editingCompany, setEditingCompany] = useState<PlatformCompany | null>(null);
   const [deletingCompany, setDeletingCompany] = useState<PlatformCompany | null>(null);
   const [deletionConfirmation, setDeletionConfirmation] = useState("");
@@ -308,6 +310,7 @@ export default function Companies({
                             {activationLoadingId === company.id ? "Gerando link..." : "Gerar link de onboarding"}
                           </button>
                           <button type="button" role="menuitem" onClick={() => setEditingCompany(company)}>Editar</button>
+                          <button type="button" role="menuitem" onClick={() => setCommercialCompany(company)}>Configuração comercial</button>
                           <button type="button" role="menuitem" onClick={() => void toggleCompanyStatus(company)}>
                             {company.status === "inactive" ? "Ativar" : "Inativar"}
                           </button>
@@ -399,6 +402,9 @@ export default function Companies({
         />
       ) : null}
 
+      <Modal open={commercialCompany !== null} title={`Configuração comercial — ${commercialCompany?.trade_name || commercialCompany?.name || ""}`} onClose={() => setCommercialCompany(null)}>
+        {commercialCompany ? <CommercialModuleEditor key={commercialCompany.id} clientId={commercialCompany.id} /> : null}
+      </Modal>
       <CompanyEditDrawer
         company={editingCompany}
         onClose={() => setEditingCompany(null)}

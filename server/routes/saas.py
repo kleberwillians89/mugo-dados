@@ -118,12 +118,14 @@ async def commercial_get(client_id: str, authorization: str | None = Header(defa
 async def commercial_save(client_id: str, payload: Dict[str, Any] = Body(...),
                           authorization: str | None = Header(default=None)):
     uid = await _commercial_admin(authorization)
-    if set(payload) != {"module_keys", "expected_version"}:
+    if set(payload) not in ({"module_keys", "expected_version"}, {"module_keys", "expected_version", "operation_mode"}):
         raise HTTPException(status_code=400, detail="Informe module_keys e expected_version.")
+    if "operation_mode" in payload and (not isinstance(payload["operation_mode"], str) or payload["operation_mode"] not in commercial_config.OPERATION_MODES):
+        raise HTTPException(status_code=400, detail="Modelo de operação inválido.")
     try:
         result = await commercial_config.save_configuration(
             client_id, payload["module_keys"], expected_version=payload["expected_version"],
-            actor_user_id=uid,
+            actor_user_id=uid, **({"operation_mode": payload["operation_mode"]} if "operation_mode" in payload else {}),
         )
         return {"ok": True, "configuration": result}
     except commercial_config.CommercialConfigError as exc:

@@ -49,8 +49,8 @@ beforeEach(() => {
   api.getCommercialConfig.mockImplementation(async (clientId: string) => ({
     configuration: clientId === "tenant-a" ? state(clientId, null, null) : state(clientId, ["google"], 4),
   }));
-  api.saveCommercialConfig.mockImplementation(async (clientId: string, keys: string[], version: number | null) => ({
-    configuration: state(clientId, keys, (version ?? 0) + 1),
+  api.saveCommercialConfig.mockImplementation(async (clientId: string, keys: string[], version: number | null, operation_mode: string) => ({
+    configuration: {...state(clientId, keys, (version ?? 0) + 1), operation_mode},
   }));
   target = document.createElement("div");
   document.body.appendChild(target);
@@ -93,11 +93,11 @@ describe("Commercial admin UI — mocked HTTP boundary", () => {
     await render();
     await click(button("Módulos"));
     expect(target.textContent).toContain("Ainda não configurado");
-    expect(button("Salvar módulos").disabled).toBe(false);
-    await click(button("Salvar módulos"));
-    expect(api.saveCommercialConfig).toHaveBeenCalledWith("tenant-a", [], null);
+    expect(button("Salvar configuração").disabled).toBe(false);
+    await click(button("Salvar configuração"));
+    expect(api.saveCommercialConfig).toHaveBeenCalledWith("tenant-a", [], null, "agency_managed");
     expect(target.textContent).toContain("Nenhum módulo opcional contratado");
-    expect(button("Salvar módulos").disabled).toBe(true);
+    expect(button("Salvar configuração").disabled).toBe(true);
     await click(button("Recarregar"));
     expect(api.getCommercialConfig).toHaveBeenCalledWith("tenant-a");
   });
@@ -123,14 +123,14 @@ describe("Commercial admin UI — mocked HTTP boundary", () => {
     await click(button("Módulos"));
     await toggle("Meta");
     api.saveCommercialConfig.mockRejectedValueOnce(new Error("commercial_config_conflict"));
-    await click(button("Salvar módulos"));
+    await click(button("Salvar configuração"));
     expect(target.textContent).toContain("Recarregue antes de tentar novamente");
-    expect(button("Salvar módulos").disabled).toBe(true);
+    expect(button("Salvar configuração").disabled).toBe(true);
     await click(button("Recarregar"));
-    expect(button("Salvar módulos").disabled).toBe(false);
+    expect(button("Salvar configuração").disabled).toBe(false);
     await toggle("Meta");
-    await click(button("Salvar módulos"));
-    expect(api.saveCommercialConfig).toHaveBeenLastCalledWith("tenant-a", ["meta"], null);
+    await click(button("Salvar configuração"));
+    expect(api.saveCommercialConfig).toHaveBeenLastCalledWith("tenant-a", ["meta"], null, "agency_managed");
   });
 
   it("shows a read error and retry action without treating it as empty", async () => {
@@ -142,4 +142,17 @@ describe("Commercial admin UI — mocked HTTP boundary", () => {
     await click(button("Tentar novamente"));
     expect(target.textContent).toContain("Ainda não configurado");
   });
+});
+
+it("salva o modelo independente explicitamente junto com os módulos", async () => {
+  await render();
+  await click(button("Módulos"));
+  const select = [...target.querySelectorAll("select")].find(s => s.parentElement?.textContent?.includes("Modelo de operação"))!;
+  expect(select.value).toBe("agency_managed");
+  await act(async () => { select.value = "independent"; select.dispatchEvent(new Event("change", {bubbles:true})); });
+  expect(target.textContent).toContain("ainda não estão ativas");
+  await toggle("Meta");
+  await click(button("Salvar configuração"));
+  expect(api.saveCommercialConfig).toHaveBeenCalledWith("tenant-a",["meta"],null,"independent");
+  expect(select.value).toBe("independent");
 });
