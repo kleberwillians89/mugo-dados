@@ -53,12 +53,15 @@ describe("Disparos em massa", () => {
     expect(host.querySelector<HTMLSelectElement>("select")!.value).toBe("planilha");
   });
 
-  it("mostra envio liberado, quantos recebem e envia depois de confirmar o risco", async () => {
+  it("mostra campanha pronta, audiência e envia depois de confirmar o risco", async () => {
     api.sendWhatsAppCampaign.mockResolvedValue({ ok: true, status: "queued", scheduled_at: null, recipients_count: 850 });
     await act(async () => { root.render(<WhatsAppBulkCampaigns />); });
     await act(async () => {});
-    expect(host.textContent).toContain("Envio liberado");
-    expect(host.textContent).toContain("850");
+    expect(host.textContent).toContain("Pronta para enviar");
+    const stats = host.querySelector('[aria-label="Resumo da audiência WhatsApp"]');
+    expect([...stats!.querySelectorAll("div")].find(div => div.textContent?.includes("Recebem nesta origem"))?.querySelector("strong")?.textContent).toBe("850");
+    expect(btn("Enviar ou agendar").disabled).toBe(false);
+    expect(api.sendWhatsAppCampaign).not.toHaveBeenCalled();
     await act(async () => { btn("Enviar ou agendar").click(); });
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("bloquear o WhatsApp da marca");
     expect(api.sendWhatsAppCampaign).not.toHaveBeenCalled();
