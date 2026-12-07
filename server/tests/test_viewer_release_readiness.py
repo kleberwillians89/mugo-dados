@@ -152,7 +152,7 @@ class EveryMutationRouteHasARoleGuardTests(unittest.TestCase):
     # Helpers que encapsulam um guarda de papel contam como guarda: o que não
     # vale é a rota depender só de membership.
     ROLE_GUARDS = (
-        "require_client_role", "require_client_manage",
+        "require_client_role", "require_client_manage", "require_report_generation",
         "require_platform_admin", "require_agency_admin",
         "_manage_context", "_mutation_context", "_require_cron_secret", "_commercial_admin",
         # E-mail Marketing (#570): aprovação interna só da equipe Mugô (is_agency_user), recusa o resto com 403.
