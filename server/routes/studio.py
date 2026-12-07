@@ -33,6 +33,7 @@ from services.studio_messages import (
 from services.studio_client import CLIENT_STAGES, client_edit, client_items
 from services.studio_comments import add_comment, list_comments
 from services.tenant import is_agency_user, require_client_read, require_client_role, require_report_generation, require_user_id
+from services.error_status import fallback as _fallback_status
 
 router = APIRouter(prefix="/api/clients/{client_id}/studio", tags=["studio"])
 
@@ -78,7 +79,7 @@ ERRORS = {
 
 
 def _http(exc: StudioError) -> HTTPException:
-    status, detail = ERRORS.get(exc.code, (502, "Não foi possível concluir agora."))
+    status, detail = ERRORS.get(exc.code) or _fallback_status(exc.code, (502, "Não foi possível concluir agora."))
     headers = {"Retry-After": "90"} if status == 429 else None
     return HTTPException(status_code=status, detail=detail, headers=headers)
 
@@ -2577,7 +2578,7 @@ ERRORS.update({
 
 def _known(exc: StudioError) -> HTTPException:
     """Erro com a mensagem escrita no serviço (mais específica que a da tabela)."""
-    status = ERRORS.get(exc.code, (502, ""))[0]
+    status = (ERRORS.get(exc.code) or _fallback_status(exc.code, (502, "")))[0]
     message = str(exc)
     return HTTPException(status_code=status, detail=message) if message and message != exc.code else _http(exc)
 

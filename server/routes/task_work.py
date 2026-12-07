@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from services import email_from_task, task_context
 from services.studio_calendar import StudioError
 from services.tenant import require_client_read, require_client_role, require_user_id
+from services.error_status import status_for as _status_for
 
 router = APIRouter(prefix="/api/clients/{client_id}/crm/work", tags=["kanban-work"])
 EMAIL_WRITERS = ("agency_admin", "client_admin")
@@ -41,7 +42,7 @@ def _http(exc: StudioError) -> HTTPException:
                 "COMMENT_REQUIRED": "Descreva o ajuste necessário.",
                 "DELIVERABLE_CONFLICT": "O entregável mudou. Atualize a tela e tente novamente."}
     detail = str(exc) if str(exc) != exc.code else messages.get(exc.code, "Não foi possível agora. Tente de novo.")
-    return HTTPException(status_code=ERRORS.get(exc.code, 502), detail=detail)
+    return HTTPException(status_code=ERRORS.get(exc.code) or _status_for(exc.code), detail=detail)
 
 
 class EmailFromTask(BaseModel):

@@ -9,6 +9,7 @@ from services import creators
 from services.ig_supabase import sb_delete, sb_get_one_by, sb_insert, sb_update
 from services.studio_calendar import StudioError
 from services.tenant import is_agency_user, require_client_read, require_client_role, require_user_id
+from services.error_status import fallback as _fallback_status
 
 # Agência vê o banco inteiro e usa todas as fontes. O cliente vê só os criadores e shortlists da
 # própria empresa; client_admin também analisa @ (Meta/YouTube, grátis) e pede sugestões à IA.
@@ -203,7 +204,7 @@ async def suggest_creators(client_id: str, body: SuggestInput, authorization: Op
     try:
         return await creators.suggest(cid, body.campaign_type, body.brief, body.count)
     except StudioError as exc:
-        status, detail = AI_ERRORS.get(exc.code, (502, "A IA não conseguiu gerar sugestões agora."))
+        status, detail = AI_ERRORS.get(exc.code) or _fallback_status(exc.code, (502, "A IA não conseguiu gerar sugestões agora."))
         raise HTTPException(status, detail) from None
 
 
