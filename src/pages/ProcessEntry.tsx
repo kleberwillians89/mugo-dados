@@ -63,9 +63,9 @@ const PROCESSES: Record<ProcessKind, { title: string; lead: string; tools: Tool[
     title: "CRM",
     lead: "Centralize clientes, recuperação de vendas, segmentações e jornadas comerciais.",
     tools: [
-      { label: "Carrinhos abandonados", description: "Consulte e recupere checkouts por WhatsApp e e-mail.", route: "email_marketing", query: "tab=carrinho", icon: ShoppingCart },
-      { label: "Automações", description: "Configure jornadas de relacionamento multicanal.", route: "email_marketing", query: "tab=fluxos", icon: Sparkles },
-      { label: "Segmentações", description: "Organize públicos de relacionamento.", route: "email_marketing", query: "tab=listas", icon: Users },
+      { label: "Carrinhos abandonados", description: "Consulte e recupere checkouts por WhatsApp e e-mail.", route: "crm_carts", icon: ShoppingCart },
+      { label: "Automações", description: "Configure jornadas de relacionamento multicanal.", route: "crm_flows", icon: Sparkles },
+      { label: "Segmentações", description: "Organize públicos de relacionamento.", route: "crm_segments", icon: Users },
       { label: "Captação", description: "Acesse contatos e landing pages.", route: "capture", icon: UserPlus },
       { label: "Valor do cliente", description: "Analise recorrência e valor dos clientes.", route: "customer_value", icon: BarChart3 },
       { label: "Origem das vendas", description: "Entenda a origem das vendas registradas.", route: "origins", icon: ShoppingCart },
