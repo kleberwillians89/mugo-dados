@@ -167,7 +167,8 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
 
   async function saveDraft(draft: PostDraft) {
     const body = { scheduled_at: toSaoPauloIso(draft.date, draft.time), channel: draft.channel || "instagram", format: draft.format, pillar: draft.pillar || undefined,
-      title: draft.title, hook: draft.hook || undefined, caption_draft: draft.caption_draft || undefined, rationale: draft.rationale || undefined,
+      title: draft.title, hook: draft.hook || undefined, caption_draft: draft.caption_draft || undefined,
+      ...(modal?.item ? (draft.rationale !== (modal.item.rationale || "") ? { rationale: draft.rationale.trim() } : {}) : { rationale: draft.rationale.trim() || undefined }),
       art_url: (draft.art_url || "").trim(),
       // Colaboradores só vão quando mudam (não registra "marcou" a cada salvar).
       ...(JSON.stringify(draft.collaborators || []) !== JSON.stringify(modal?.item?.collaborators || []) ? { collaborators: draft.collaborators || [] } : {}),
