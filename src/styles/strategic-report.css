@@ -1,0 +1,25 @@
+/* Scoped to the internal editorial report; do not modify the existing deck. */
+.strategicWorkspace{max-width:1050px;margin:0 auto;padding:20px 0;line-height:1.55}
+.strategicIntro{max-width:72ch;color:var(--text-secondary,#58666b)}
+.strategicControls{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:18px 0 10px}
+.strategicControls label,.strategicNote label{display:grid;gap:6px;font-size:13px;font-weight:600}
+.strategicControls input,.strategicControls select,.strategicNote textarea{font:inherit;padding:10px;border:1px solid #d8dfdf;border-radius:6px;color:#0c4160;background:#fff}
+.strategicDocument{background:#f9f5ef;color:#0c4160;padding:clamp(18px,4vw,48px);border:1px solid #e6d5bb;margin-top:24px;overflow-wrap:anywhere}
+.strategicDocument header{border-top:4px solid #b79830;padding:26px 0 20px;border-bottom:1px solid #d8d1c4}
+.strategicDocument header small{font-size:11px;letter-spacing:.08em}
+.strategicDocument h2{font-size:clamp(26px,4.5vw,44px);font-weight:700;letter-spacing:-.04em;line-height:1.15;margin:16px 0}
+.strategicTopic{padding:28px 0;border-bottom:1px solid #d8d1c4}
+.strategicTopic h3{font-size:19px;margin:0 0 16px;letter-spacing:-.02em}
+.strategicTopic h3 span{font-size:12px;color:#806621;margin-right:8px}
+.strategicLead{font-size:clamp(17px,2vw,22px);line-height:1.6}
+.strategicInsight{margin:18px 0;padding-left:15px;border-left:2px solid #b79830}
+.strategicInsight h4{font-size:16px;margin:0 0 8px}
+.strategicLinks{display:flex;flex-wrap:wrap;gap:8px 18px;margin:14px 0;font-size:13px}
+.strategicDocument a{color:#0c4160;text-decoration:underline;text-underline-offset:3px}
+.strategicDocument details{margin:12px 0;font-size:13px}
+.strategicDocument summary{cursor:pointer;font-weight:600}
+.strategicNote{background:#fff;padding:14px 16px;border:1px solid #e6d5bb;border-radius:6px}
+.strategicNote textarea{width:100%;box-sizing:border-box;resize:vertical}
+.strategicNote button{margin-top:8px}
+.strategicNoteText{white-space:pre-wrap;border-bottom:1px solid #e7eceb;padding:10px 0}
+.strategicDocument footer{font-size:12px;margin-top:22px}

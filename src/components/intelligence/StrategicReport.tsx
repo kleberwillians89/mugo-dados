@@ -1,0 +1,122 @@
+import {useEffect,useRef,useState,type ReactNode} from "react";
+import {getActiveClientId} from "../../app/activeClient";
+import {generateIntelligenceAnalysis,getLatestIntelligenceAnalysis} from "../../app/api";
+import {formatMetric,reportDate,reportPeriod,sourceLabel,validReport,comparableReportMetric,type ReportKind} from "../../app/intelligenceReport";
+import {type IntelligenceAnalysisRecord} from "../../app/intelligenceTypes";
+import {captureStrategicReport,readStrategicReport,saveStrategicNote,type StrategicState,type Topic} from "../../app/strategicReport";
+import {getPathForRoute,navigateToAppRoute,type AppRoute} from "../../app/routes";
+import {useOptionalPeriod,type Period} from "../../app/PeriodContext";
+import "../../styles/strategic-report.css";
+
+const topicNames:Record<Topic,string>={executive:"Síntese executiva",performance:"Desempenho",consumer:"A voz do consumidor",market:"Inteligência de mercado",next_steps:"Insights e próximos passos"};
+const sourceRoute=(id:string):AppRoute|null=>{
+  if(id.startsWith("meta_campaign_"))return "media";
+  const routes:Record<string,AppRoute>={paid_media:"media",meta:"meta",meta_ads:"media",google_ads:"google",ga4:"google",shopify:"ecommerce",fbits:"ecommerce",fbits_official:"ecommerce",commerce:"ecommerce",instagram:"channels",instagram_content:"channels",whatsapp:"whatsapp",crm:"origins",email_marketing:"email_marketing"};
+  return routes[id]||null;
+};
+const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+const prior=(kind:ReportKind)=>{
+  const start=reportPeriod(kind,today()).start;
+  const day=new Date(start+"T12:00:00Z");day.setUTCDate(day.getUTCDate()-1);return day.toISOString().slice(0,10);
+};
+const statusText=(status:string)=>status==="unavailable"?"Fonte indisponível na captura.":status==="no_data"?"Nenhum registro encontrado no período; a cobertura não está confirmada.":"";
+function SourceLink({route,period,children}:{route:AppRoute;period:Period;children:ReactNode}){
+  const ctx=useOptionalPeriod();
+  return <a href={getPathForRoute(route)} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();ctx?.setPeriod(period);navigateToAppRoute(route);}}>{children} ↗</a>;
+}
+function TopicNote({topic,state,id,onSave}:{topic:Topic;state:StrategicState;id:string;onSave:(state:StrategicState)=>void}){
+  const mine=state.notes.find(n=>n.topic===topic&&n.mine);
+  const [body,setBody]=useState(mine?.body||"");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const client=getActiveClientId();
+  useEffect(()=>{setBody(mine?.body||"");},[id,mine?.body]);
+  async function save(){
+    if(busy||getActiveClientId()!==client)return;
+    setBusy(true);setError("");setNotice("");
+    try{const result=await saveStrategicNote(id,topic,body);if(getActiveClientId()===client){onSave(result);setNotice("Comentário salvo nesta versão.");}}
+    catch{setError("Não foi possível salvar. Seu texto continua aqui.");}
+    finally{setBusy(false);}
+  }
+  return <details className="strategicNote"><summary>Visão do especialista {state.notes.filter(n=>n.topic===topic).length?("· "+state.notes.filter(n=>n.topic===topic).length):""}</summary>
+    {state.notes.filter(n=>n.topic===topic).map((n,i)=><div key={i} className="strategicNoteText"><b>{n.author_name}{n.mine?" (você)":""}</b><p>{n.body}</p><small>{reportDate(n.updated_at)}</small></div>)}
+    <label>Seu comentário sobre {topicNames[topic].toLowerCase()}<textarea rows={4} maxLength={3000} value={body} onChange={e=>{setBody(e.target.value);setNotice("");}} placeholder="Acrescente contexto, interpretação ou uma recomendação."/></label>
+    <button type="button" className="ds-button" disabled={busy||body.trim()===(mine?.body||"")} onClick={()=>void save()}>{busy?"Salvando…":"Salvar comentário"}</button>
+    {notice?<small role="status">{notice}</small>:null}{error?<p role="alert">{error}</p>:null}
+  </details>;
+}
+export function StrategicDocument({record,state,onSave}:{record:IntelligenceAnalysisRecord;state:StrategicState;onSave:(state:StrategicState)=>void}){
+  const period={start:record.period_start,end:record.period_end};
+  const analysis=record.analysis!;
+  const metrics=record.metrics_snapshot.filter(m=>m.value!=null&&["confirmed","partial"].includes(m.status));
+  const byId=new Map(metrics.map(m=>[m.id,m]));
+  const insights=analysis.insights.filter(i=>i.metric_ids.length>0&&i.metric_ids.every(id=>byId.has(id)));
+  const routes=[...new Set(metrics.map(m=>m.source))].map(id=>({id,route:sourceRoute(id)})).filter(x=>x.route);
+  const evidence=state.evidence!;
+  const sourceLinks=<div className="strategicLinks">{routes.map(({id,route})=><SourceLink key={id} route={route!} period={period}>{sourceLabel(id)}</SourceLink>)}</div>;
+  const topic=(id:Topic,index:string,children:ReactNode)=><section className="strategicTopic"><h3><span>{index}</span> {topicNames[id]}</h3>{children}<TopicNote key={record.id+id} topic={id} state={state} id={record.id} onSave={onSave}/></section>;
+  return <article className="strategicDocument">
+    <header><small>MUGOVERSO · INTELIGÊNCIA ESTRATÉGICA</small><h2>Entender o que passou.<br/>Enxergar o que vem pela frente.</h2><p>{reportDate(period.start)} a {reportDate(period.end)}</p><small>Análise de {reportDate(record.completed_at||record.created_at)} · Evidências complementares capturadas em {reportDate(state.captured_at||"")}</small></header>
+    {topic("executive","01",<><p className="strategicLead">{analysis.executive.overall}</p><p><b>Prioridade:</b> {analysis.executive.priority_action}</p>{sourceLinks}<SourceLink route="brand_ai" period={period}>Contexto da Marca</SourceLink></>)}
+    {topic("performance","02",<><p>{analysis.executive.main_change}</p>{insights.slice(0,5).map((i,n)=><div className="strategicInsight" key={n}><h4>{i.title}</h4><p>{i.interpretation}</p><details><summary>Entenda as evidências</summary><ul>{i.metric_ids.map(id=>{const m=byId.get(id)!;return <li key={id}>{m.label}: {formatMetric(m)} · {sourceLabel(m.source)}{comparableReportMetric(m)?" · "+m.variation_percent!.toLocaleString("pt-BR")+"% vs. base anterior":""}</li>;})}</ul><p>Confiança da análise: {i.confidence==="high"?"alta":i.confidence==="medium"?"média":"baixa"}.</p></details></div>)}
+      {!insights.length?<p>Não há cruzamentos sustentados suficientes nesta análise.</p>:null}
+      <details><summary>Todos os indicadores e cobertura</summary><ul>{record.metrics_snapshot.map(m=><li key={m.id}>{m.label}: {formatMetric(m)} · {sourceLabel(m.source)}</li>)}</ul><p>{record.data_quality.message}</p><p>Dados ausentes não equivalem a zero. As comparações utilizam a janela anterior de mesma duração do motor atual.</p></details>{sourceLinks}</>)}
+    {topic("consumer","03",<><p>{evidence.comments.status==="observed"?("Foram encontrados "+(evidence.comments.truncated?"pelo menos ":"")+evidence.comments.sample_count+" comentários registrados no Instagram."):statusText(evidence.comments.status)}</p>
+      {evidence.comments.sentiment&&evidence.comments.status==="observed"?<><p>{Object.entries(evidence.comments.sentiment).map(([k,v])=>({positivo:"Positivos",neutro:"Neutros",negativo:"Negativos",misto:"Mistos",sem_analise:"Sem análise"}[k]||k)+": "+v).join(" · ")}</p><small>Classificação já existente no Mugoverso, não uma pesquisa representativa da percepção da marca.</small></>:null}
+      <p>Para identificar dúvidas e objeções, consulte os comentários e as conversas disponíveis. Nesta prévia não há interpretação automatizada dessas fontes junto aos indicadores.</p><div className="strategicLinks"><SourceLink route="engagement" period={period}>Comentários</SourceLink><SourceLink route="brand_health" period={period}>Saúde da Marca</SourceLink><SourceLink route="whatsapp" period={period}>WhatsApp</SourceLink></div></>)}
+    {topic("market","04",<><p>{evidence.clipping.status==="observed"?("Clipping: "+(evidence.clipping.truncated?"amostra limitada a ":"")+evidence.clipping.sample_count+" matérias do período consultadas."):statusText(evidence.clipping.status)}</p>
+      {evidence.clipping.articles?.map(a=><div className="strategicInsight" key={a.id}><h4>{a.title}</h4><small>{a.source} · {reportDate(a.published_at||"")}</small>{a.url&&/^https?:\/\//i.test(a.url)?<p><a href={a.url} target="_blank" rel="noopener noreferrer">Ler a matéria original ↗</a></p>:null}</div>)}
+      <p>Radar: tendências atuais podem ser consultadas, mas não há histórico verificado para atribuí-las a este período.</p><div className="strategicLinks"><SourceLink route="clipping" period={period}>Clipping</SourceLink><SourceLink route="radar" period={period}>Radar atual</SourceLink><SourceLink route="benchmark" period={period}>Benchmark</SourceLink></div></>)}
+    {topic("next_steps","05",<><p>{analysis.executive.opportunity}</p>{analysis.actions.filter(a=>byId.has(a.metric_id)).slice(0,5).map((a,n)=><div className="strategicInsight" key={n}><h4>{a.recommendation}</h4><p>{a.justification}</p><small>Indicador de acompanhamento: {byId.get(a.metric_id)!.label} · {sourceLabel(byId.get(a.metric_id)!.source)}</small>{a.impact_expected?<p>Resultado esperado (hipótese): {a.impact_expected}</p>:null}</div>)}{sourceLinks}<div className="strategicLinks"><SourceLink route="planning" period={period}>Planejamento</SourceLink><SourceLink route="goals" period={period}>Metas</SourceLink></div></>)}
+    <footer>Prévia interna · Análise existente, evidências registradas e visão humana. Links abrem as fontes atuais; o histórico congelado permanece nesta versão. Nenhuma recomendação é executada automaticamente.</footer>
+  </article>;
+}
+export default function StrategicReport({clientId}:{clientId:string}){
+  const [kind,setKind]=useState<ReportKind>("monthly");
+  const [reference,setReference]=useState(()=>prior("monthly"));
+  const [loaded,setLoaded]=useState<{record:IntelligenceAnalysisRecord;state:StrategicState}|null>(null);
+  const [busy,setBusy]=useState("");
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const request=useRef<AbortController|null>(null);
+  useEffect(()=>()=>request.current?.abort(),[]);
+  const period=reportPeriod(kind,reference);
+  const closed=period.end<today();
+  const shown=loaded&&loaded.record.client_id===clientId&&loaded.record.period_start===period.start&&loaded.record.period_end===period.end?loaded:null;
+  async function load(generate:boolean){
+    if(request.current||!closed||getActiveClientId()!==clientId)return;
+    const ctrl=new AbortController();request.current=ctrl;
+    setBusy(generate?"generate":"read");setError("");setNotice("");
+    try{
+      const response=generate?await generateIntelligenceAnalysis(period,{signal:ctrl.signal}):await getLatestIntelligenceAnalysis(period,{signal:ctrl.signal});
+      if(ctrl.signal.aborted||getActiveClientId()!==clientId)return;
+      if(!validReport(response.analysis,clientId,period)){setNotice(generate?"Não há análise concluída e validada. Confira a configuração de IA e a cobertura dos dados.":"Não há análise concluída para este período. Gere uma análise para preparar o relatório.");return;}
+      const record=response.analysis;
+      let state=await readStrategicReport(record.id);
+      if(ctrl.signal.aborted||getActiveClientId()!==clientId)return;
+      // Opening a report is read-only. Capture is explicit under the same
+      // preparation command that generated/reused the canonical analysis.
+      if(generate&&!state.captured)state=await captureStrategicReport(record.id);
+      if(!ctrl.signal.aborted&&getActiveClientId()===clientId)setLoaded({record,state});
+    }catch(e){if(!ctrl.signal.aborted&&getActiveClientId()===clientId)setError(e instanceof Error?e.message:"Não foi possível preparar o relatório.");}
+    finally{if(request.current===ctrl){request.current=null;setBusy("");}}
+  }
+  async function capture(){
+    if(!shown||busy||getActiveClientId()!==clientId)return;
+    setBusy("capture");setError("");
+    try{const state=await captureStrategicReport(shown.record.id);if(getActiveClientId()===clientId)setLoaded({...shown,state});}
+    catch(e){setError(e instanceof Error?e.message:"Não foi possível registrar as evidências.");}
+    finally{setBusy("");}
+  }
+  return <div className="strategicWorkspace"><p className="strategicIntro">Uma leitura clara dos resultados, do contexto e das próximas decisões. Aprofunde nas fontes e acrescente a visão de quem conhece o negócio.</p>
+    <div className="strategicControls"><label>Período<select disabled={!!busy} value={kind} onChange={e=>{const next=e.target.value as ReportKind;setKind(next);setReference(prior(next));setNotice("");setError("");}}><option value="weekly">Semanal</option><option value="monthly">Mensal</option></select></label>
+      <label>{kind==="monthly"?"Mês":"Semana"}<input disabled={!!busy} type={kind==="monthly"?"month":"date"} value={kind==="monthly"?reference.slice(0,7):reference} max={kind==="monthly"?prior("monthly").slice(0,7):prior("weekly")} onChange={e=>{if(e.target.value){setReference(e.target.value+(kind==="monthly"?"-01":""));setNotice("");setError("");}}}/></label>
+      <button className="ds-button" type="button" disabled={!!busy||!closed} onClick={()=>void load(false)}>Consultar</button>
+      <button className="ds-button is-primary" type="button" disabled={!!busy||!closed} onClick={()=>void load(true)}>{busy==="generate"?"Preparando…":"Preparar relatório"}</button>
+    </div><small>{reportDate(period.start)} a {reportDate(period.end)} · {closed?"Período encerrado":"Escolha um período encerrado."}</small>
+    {error?<p role="alert" className="studioError">{error}</p>:null}{notice?<p role="status">{notice}</p>:null}{busy==="read"?<p role="status">Consultando análise salva…</p>:null}
+    {shown&&!shown.state.captured?<p>A análise está salva. <button type="button" className="ds-button" disabled={!!busy} onClick={()=>void capture()}>Registrar evidências complementares</button></p>:null}
+    {shown?.state.captured&&shown.state.evidence?<StrategicDocument key={shown.record.id} record={shown.record} state={shown.state} onSave={state=>setLoaded(current=>current?.record.id===shown.record.id?{...current,state}:current)}/>:null}
+  </div>;
+}

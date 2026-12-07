@@ -1712,6 +1712,59 @@ ERRORS.update({
 })
 
 
+# Internal preview in the existing report area. No client/public release yet.
+class StrategicNoteInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    topic: Literal["executive","performance","consumer","market","next_steps"]
+    body: str = Field(max_length=3000)
+
+
+ERRORS.update({
+    "STRATEGIC_REPORT_NOT_FOUND": (404,"Análise concluída não encontrada nesta empresa."),
+    "STRATEGIC_PERIOD_INVALID": (422,"Selecione uma semana ou um mês completo."),
+    "STRATEGIC_PERIOD_OPEN": (422,"Selecione um período encerrado."),
+    "STRATEGIC_NOTE_INVALID": (422,"Comentário inválido."),
+    "STRATEGIC_SAVE_FAILED": (502,"Não foi possível preservar as evidências."),
+})
+
+
+@router.get("/social-report/strategic/{analysis_id}")
+async def strategic_report_read(client_id: str, analysis_id: UUID, authorization: str | None = Header(default=None)):
+    from services import strategic_report as sr
+    cid=await require_client_read(client_id,authorization)
+    await _agency_only(authorization)
+    uid=await require_user_id(authorization)
+    try:
+        return await sr.read(cid,str(analysis_id),uid)
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/social-report/strategic/{analysis_id}/capture")
+async def strategic_report_capture(client_id: str, analysis_id: UUID, authorization: str | None = Header(default=None)):
+    from services import strategic_report as sr
+    cid=await require_client_role(client_id,authorization,allowed_roles=WRITERS)
+    await _agency_only(authorization)
+    uid=await require_user_id(authorization)
+    try:
+        await sr.capture(cid,str(analysis_id))
+        return await sr.read(cid,str(analysis_id),uid)
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
+@router.put("/social-report/strategic/{analysis_id}/note")
+async def strategic_report_note(client_id: str, analysis_id: UUID, body: StrategicNoteInput, authorization: str | None = Header(default=None)):
+    from services import strategic_report as sr
+    cid=await require_client_role(client_id,authorization,allowed_roles=WRITERS)
+    await _agency_only(authorization)
+    uid=await require_user_id(authorization)
+    try:
+        return await sr.save_note(cid,str(analysis_id),uid,_chat_author(authorization,uid),body.topic,body.body)
+    except StudioError as exc:
+        raise _http(exc) from None
+
+
 @router.get("/social-report/{month}")
 async def social_report_read(client_id: str, month: str, authorization: str | None = Header(default=None)):
     """Relatório do mês já gerado (com os links das imagens renovados). Cliente só vê o mês liberado pela equipe."""
