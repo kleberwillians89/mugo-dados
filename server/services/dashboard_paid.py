@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from .connection_resolver import resolve_connection_for_scope
+from .ads_meta import ad_account_variants as _ad_account_variants  # regra única de conta Meta
 from .freshness import source_freshness
 from .ig_dashboard import get_dashboard as get_organic_dashboard
 from .ig_supabase import sb_select
@@ -117,21 +118,6 @@ def _is_missing_relation_error(exc: httpx.HTTPStatusError, table_name: str) -> b
     return table in body and ("relation" in body or "does not exist" in body or "schema cache" in body)
 
 
-def _ad_account_variants(value: Any) -> List[str]:
-    raw = str(value or "").strip()
-    if not raw:
-        return []
-    variants = [raw]
-    if raw.startswith("act_"):
-        variants.append(raw.replace("act_", "", 1))
-    else:
-        variants.append(f"act_{raw}")
-    out: List[str] = []
-    for item in variants:
-        text = str(item or "").strip()
-        if text and text not in out:
-            out.append(text)
-    return out
 
 
 def _paid_totals_template() -> Dict[str, float]:

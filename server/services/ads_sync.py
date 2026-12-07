@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from .ads_meta import (
+    ad_account_variants,
     fetch_ad_account_insights,
     fetch_ad_catalog,
     fetch_ad_creatives,
@@ -174,21 +175,7 @@ def _date_ranges_overlap(
     return start_a <= end_b and end_a >= start_b
 
 
-def _ad_account_variants(value: Any) -> List[str]:
-    raw = _safe_str(value)
-    if not raw:
-        return []
-    variants = [raw]
-    if raw.startswith("act_"):
-        variants.append(raw.replace("act_", "", 1))
-    else:
-        variants.append(f"act_{raw}")
-    out: List[str] = []
-    for item in variants:
-        text = _safe_str(item)
-        if text and text not in out:
-            out.append(text)
-    return out
+_ad_account_variants = ad_account_variants  # regra única em ads_meta
 
 
 def _count_boosted_sources(rows: List[Dict[str, Any]]) -> Dict[str, int]:
