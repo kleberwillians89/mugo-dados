@@ -2,6 +2,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { ArrowRight, BarChart3, CalendarDays, FileText, HeartPulse, Instagram, Linkedin, Mail, Megaphone, MessageCircle, MessageSquare, Music2, PenLine, Pin, Search, ShoppingCart, Sparkles, Target, UserPlus, Users } from "lucide-react";
 import { getActiveClientName } from "../app/activeClient";
 import { getPathForRoute, openAppRoute, type AppRoute } from "../app/routes";
+import CrmRecoverySummary from "../components/CrmRecoverySummary";
 import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
 import { requestGoalsSection, requestNewProject } from "../app/newProjectRequest";
@@ -172,6 +173,7 @@ export default function ProcessEntry({ kind, canView, canUse, onOpen }: Props) {
     return <Shell title="CRM" variant="editorial"><div className="ds-page processEntryPage">
       <PageHeader company={getActiveClientName() || "empresa"} title="Visão geral do CRM" />
       <p className="processEntryLead">Acompanhe a operação comercial e escolha sua próxima ação.</p>
+      {canView("crm_carts") ? <CrmRecoverySummary /> : null}
       <section className="planningStart"><div className="planningSectionHeading"><div><h2>Oportunidades de venda</h2></div></div>
       <div className="planningStartGrid">{actions.filter(a => canView(a.route)).map(a => { const Icon = a.icon; return <a key={a.route} className="planningStartCard" href={getPathForRoute(a.route)} onClick={e => open(e, a.route)}><span className="planningStartIcon"><Icon size={21}/></span><span><strong>{a.label}</strong><small>{a.description}</small></span><ArrowRight size={18}/></a>; })}</div></section>
       <nav className="processHomeInformation" aria-label="Análises complementares">{tools.filter(t => t.route === "social_report" || t.route === "brand_health").map(t => <a key={t.route} href={getPathForRoute(t.route)} onClick={e => open(e,t.route)}>{t.label}<ArrowRight size={15}/></a>)}</nav>
