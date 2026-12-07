@@ -472,9 +472,12 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
         <details className="postEditorSection">
           <summary>Contexto e histórico</summary>
           <div className="postEditorSectionBody">
-            {item && (item.rationale || signals) ? <details className="postWhy">
+            {(canManage && !clientMode) || item.rationale || signals ? <details className="postWhy">
               <summary>Por que esta pauta, neste dia</summary>
-              {item.rationale ? <p>{item.rationale}</p> : null}
+              {canManage && !clientMode ? <textarea style={{ width: "100%" }} aria-label="Por que esta pauta, neste dia"
+                rows={3} maxLength={1200} value={draft.rationale} disabled={busy}
+                onChange={(event) => set({ rationale: event.target.value })} />
+                : item.rationale ? <p>{item.rationale}</p> : null}
               <ul className="studioSignals">
                 {signals?.seasonal ? <li><CalendarDays className="uiGlyph" size={14} aria-hidden="true" /> {signals.seasonal}</li> : null}
                 {signals?.basis?.hours ? <li>⏱ Melhor faixa: {signals.basis.hours}{signals.basis.slot_reach_index ? ` (alcance ${signals.basis.slot_reach_index.toLocaleString("pt-BR")}x a média)` : ""}{signals.basis.confidence ? ` · confiança ${signals.basis.confidence}` : ""}</li> : null}
