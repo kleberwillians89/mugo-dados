@@ -30,7 +30,7 @@ import {
   type ItemEvent,
   type PipelineItem,
 } from "../app/studio";
-import { artSlides } from "../app/artLinks";
+import { approvalArtSlides } from "../app/artLinks";
 import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
 import ApprovalArtPreview from "../components/studio/ApprovalArtPreview";
@@ -372,7 +372,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
 }
 
 function ContentPreview({ item, mode }: { item: PipelineItem; mode: PreviewMode }) {
-  const slides = artSlides(item.art_url);
+  const slides = approvalArtSlides(item.art_url, item.format);
   const when = localParts(item.scheduled_at);
   const account = getActiveClientName() || "marca";
   return <article className={`approvalDevice is-${mode}`}>

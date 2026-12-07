@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { STUDIO_FORMATS, decidePublicApproval, getPublicApproval, localParts, type PublicApproval, type PublicApprovalItem } from "../app/studio";
 import ArtLink from "../components/studio/ArtLink";
 import ArtCarousel from "../components/studio/ArtCarousel";
-import { artList, artSlides } from "../app/artLinks";
+import { artList, approvalArtSlides } from "../app/artLinks";
 import "../styles/studio.css";
 
 /** Página pública: o cliente aprova ou pede ajuste nas pautas, sem login. O token do link é a credencial. */
@@ -38,6 +38,7 @@ export default function ClientApproval({ token }: { token: string }) {
     <label className="approvalName">Seu nome<input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="Para a equipe saber quem aprovou" /></label>
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     <div className="approvalList">{data.items.map((item) => {
+      const slides = approvalArtSlides(item.art_url, item.format);
       const when = localParts(item.scheduled_at);
       return <article key={item.id} className={`studioCard ${item.decision === "aprovado" ? "is-aprovado" : item.decision ? "is-rejeitado" : ""}`}>
         <header><div><strong className="studioDate">{when.weekday.charAt(0).toUpperCase() + when.weekday.slice(1)}, {when.label} · {when.time}</strong>
@@ -46,8 +47,8 @@ export default function ClientApproval({ token }: { token: string }) {
         <h3>{item.title}</h3>
         {item.hook ? <p className="studioHook">“{item.hook}”</p> : null}
         {item.caption_draft ? <p className="studioCaption">{item.caption_draft}</p> : null}
-        {artSlides(item.art_url).length ? <ApprovalArt vertical={["reels", "stories", "video"].includes(item.format)} slides={artSlides(item.art_url)} /> : null}
-        <ArtLink url={artList(item.art_url)[0] || null} preview={!artSlides(item.art_url).length} count={artList(item.art_url).length} />
+        {slides.length ? <ApprovalArt vertical={["reels", "stories", "video"].includes(item.format)} slides={slides} /> : null}
+        <ArtLink url={artList(item.art_url)[0] || null} preview={!slides.length} count={artList(item.art_url).length} />
         {item.comment ? <p className="studioReview">Seu comentário: {item.comment}</p> : null}
         {adjusting?.id === item.id ? <form className="studioForm" onSubmit={(e) => { e.preventDefault(); void decide(item, "ajuste_solicitado", adjusting.comment); }}>
           <label>O que precisa mudar?<textarea rows={3} maxLength={1000} required value={adjusting.comment} onChange={(e) => setAdjusting({ id: item.id, comment: e.target.value })} /></label>

@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Expand, X } from "lucide-react";
-import { isArtVideo } from "../../app/artLinks";
+import { isArtVideo, isDriveArtPreview } from "../../app/artLinks";
 import ArtCarousel from "./ArtCarousel";
 import { approvalRatio } from "./artCarousel.helpers";
 
@@ -62,6 +62,7 @@ function ArtLightbox({ src, index, total, onClose }: { src: string; index: numbe
     <button type="button" className="approvalLightboxClose" aria-label="Fechar" onClick={onClose}><X size={20} aria-hidden="true" /></button>
     <div className={`approvalLightboxBody${zoom ? " is-zoom" : ""}`} onClick={(event) => event.stopPropagation()}>
       {isArtVideo(src) ? <video src={src} controls autoPlay playsInline />
+        : isDriveArtPreview(src) ? <iframe src={src} title="Prévia completa do Drive" allowFullScreen />
         : <img src={src} alt={`Arte completa, slide ${index + 1} de ${total}`} title={zoom ? "Clique para caber na tela" : "Clique para ver no tamanho original"}
             onClick={() => setZoom((v) => !v)} />}
     </div>

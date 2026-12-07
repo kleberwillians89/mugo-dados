@@ -4,7 +4,7 @@ import {
   STUDIO_FORMATS, STUDIO_STATUS, addItemComment, addItemReference, deleteReference, listItemComments, listItemReferences, localParts, uploadReference,
   type BrandReference, type CalendarItem, type ItemComment, type StudioFormat, type StudioStatus,
 } from "../../app/studio";
-import { artList, artSlides, isDriveFolder } from "../../app/artLinks";
+import { artList, approvalArtSlides, isDriveFolder } from "../../app/artLinks";
 import ArtCarousel from "./ArtCarousel";
 import Linkified from "./Linkified";
 
@@ -43,7 +43,7 @@ export default function PostReview({ item, handle, busy, error, onClose, onDecid
   const [sent, setSent] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const slides = artSlides(item.art_url);
+  const slides = approvalArtSlides(item.art_url, item.format);
   const art = slides.length && slides[0] !== artFailed ? slides : null;
   const folder = artList(item.art_url).some(isDriveFolder);
   const vertical = VERTICAL.includes(item.format);
