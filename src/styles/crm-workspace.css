@@ -31,3 +31,9 @@
 .crmWorkspaceTabs button[aria-pressed="true"] { background:#19394e; color:white; border-color:#19394e; }
 @media(max-width:1000px){.crmMetricGrid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:700px){.crmOverviewGrid{grid-template-columns:1fr;}.crmOverviewToolbar{flex-wrap:wrap;}}
+
+.crmWorkspaceTabs { display:flex; flex-wrap:nowrap; overflow-x:auto; gap:4px; padding:4px; border:1px solid var(--ds-border,#ddd); border-radius:9px; }
+.crmWorkspaceTab { display:flex; align-items:center; justify-content:center; gap:8px; flex:1 0 auto; padding:10px 14px; font-size:13px; font-weight:500; text-decoration:none; color:inherit; border-radius:6px; white-space:nowrap; }
+.crmWorkspaceTab:hover { background:var(--ds-surface,#f4f5f6); }
+.crmWorkspaceTab[aria-current="page"] { background:#19394e; color:white; }
+.crmWorkspaceTab:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
