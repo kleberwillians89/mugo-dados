@@ -25,7 +25,7 @@ from .customers import recurring_customers_in_period
 from .ig_supabase import _is_column_compat_error, sb_insert, sb_select, sb_update
 from .instagram_organic_history import aggregate_instagram_months
 from .technical_text import build_labels, humanize_analysis, humanize_analysis_row, humanize_answer
-from . import strategic_synthesis
+from . import strategic_synthesis, strategic_payload
 
 
 # ---------------------------------------------------------------------------
@@ -2196,7 +2196,7 @@ async def _call_provider(
     body = {
         "model": model,
         "instructions": instructions,
-        "input": json.dumps(payload, ensure_ascii=False),
+        "input": (strategic_payload.encoded(payload) if schema["name"] == "mugo_intelligence_strategic_transversal" and strategic_payload.enabled() else json.dumps(payload, ensure_ascii=False)),
         "temperature": 0.2,
         "text": {
             "format": {
@@ -2361,6 +2361,11 @@ def context_fingerprint(snapshot: Dict[str, Any]) -> str:
     expira sozinho.
     """
     period = snapshot.get("period") or {}
+    if snapshot.get("strategic_input") is not None and strategic_payload.enabled():
+        return strategic_payload.fingerprint(
+            _analysis_payload(snapshot, period), snapshot["strategic_input"],
+            analysis_version=ANALYSIS_VERSION,
+        )
     commerce = snapshot.get("commerce_context") or {}
     business = (snapshot.get("business_context") or {}).get("context") or {}
     external = snapshot.get("external_research") or {}
@@ -2564,7 +2569,13 @@ async def generate_analysis(
     try:
         snapshot = await calculate_intelligence_snapshot(
             client_id=client_id, start=start, end=end, days=days, request_id=request_id,
+            **({"include_external_research": False} if strategic and strategic_payload.enabled() else {}),
         )
+        if strategic and strategic_payload.enabled():
+            snapshot = {**snapshot, "external_research": {
+                "status": "not_requested_closed_period", "provider": None,
+                "market_signals": [], "content_references": [], "ugc_creators": [],
+            }}
     except BaseException as exc:
         log_stage_failed(
             stage=LOG_STAGE_SNAPSHOT, request_id=request_id,
@@ -2661,6 +2672,25 @@ async def generate_analysis(
         )
 
 
+def _analysis_payload(snapshot, period, policy=None):
+    """Canonical semantic input, reused by the report cache and generation."""
+    return {
+        "period": period,
+        "metrics": _metrics_with_source_ids(snapshot),
+        "sources": snapshot.get("sources") or [],
+        "quality": snapshot.get("quality") or {},
+        "crossings": snapshot.get("crossings") or [],
+        "top_campaigns": snapshot.get("top_campaigns") or [],
+        "campaign_context_status": snapshot.get("campaign_context_status"),
+        "analysis_policy": policy if policy is not None else _build_analysis_policy(snapshot),
+        "real_operation": snapshot.get("executive_context"),
+        "commerce_context": snapshot.get("commerce_context"),
+        "business_context": (snapshot.get("business_context") or {}).get("context"),
+        "external_research": snapshot.get("external_research"),
+        "historical_context": snapshot.get("historical_context"),
+    }
+
+
 @measured_operation("intelligence_generation", limit=True)
 async def _generate_with_provider(
     *,
@@ -2678,31 +2708,7 @@ async def _generate_with_provider(
         if not any(metric.get("value") is not None and metric.get("status") not in {"unavailable", "disconnected", "error"}
                    for metric in snapshot.get("metrics") or []):
             raise RuntimeError("AI_INSUFFICIENT_DATA")
-        payload={
-                "period": period,
-                # source_ids resolve o rótulo de procedência para os IDs reais
-                # de `sources`, o único vocabulário que a validação aceita.
-                "metrics": _metrics_with_source_ids(snapshot),
-                "sources": snapshot["sources"],
-                "quality": snapshot["quality"],
-                "crossings": snapshot["crossings"],
-                "top_campaigns": snapshot["top_campaigns"],
-                "campaign_context_status": snapshot.get("campaign_context_status"),
-                "analysis_policy": policy,
-                # Números já calculados (Shopify líquido, ROAS combinado com
-                # fontes incluídas explícitas, GA4 separado) — a IA só
-                # interpreta, nunca soma/divide nada daqui.
-                "real_operation": snapshot.get("executive_context"),
-                # Provider de e-commerce com procedência dos KPIs: impede
-                # atribuir a uma loja FBITS semântica de Shopify.
-                "commerce_context": snapshot.get("commerce_context"),
-                # Texto editorial da empresa: segmento, público, objetivos.
-                "business_context": (snapshot.get("business_context") or {}).get("context"),
-                # Sem provider externo, chega not_configured e nada é inventado.
-                "external_research": snapshot.get("external_research"),
-                # Monthly aggregates only: no order, customer, email or other PII.
-                "historical_context": snapshot.get("historical_context"),
-        }
+        payload = _analysis_payload(snapshot, period, policy)
         strategic_input=snapshot.get("strategic_input")
         schema=ANALYSIS_SCHEMA
         instructions=ANALYSIS_INSTRUCTIONS
@@ -2711,15 +2717,23 @@ async def _generate_with_provider(
             schema=strategic_synthesis.schema_for(ANALYSIS_SCHEMA)
             instructions+=strategic_synthesis.INSTRUCTIONS
             payload={**payload,"strategic_decisions":model_context(strategic_input["evidence"].get("memory") or {})}
+        model_payload = {**payload, **({"strategic_evidence": strategic_input["references"]} if strategic_input is not None else {})}
+        if strategic_input is not None and strategic_payload.enabled():
+            compacted = strategic_payload.compact(model_payload)
+            sizes = strategic_payload.report_sizes(model_payload, compacted)
+            # Record size only, not content or estimated provider tokens.
+            print("[intelligence][strategic_context_size] " + json.dumps(sizes, separators=(",", ":")), flush=True)
+            model_payload = compacted
+            instructions += strategic_payload.TABLE_INSTRUCTIONS
         analysis = await _call_analysis_with_numeric_repair(
             client_id=client_id,
-            payload={**payload,**({"strategic_evidence":strategic_input["references"]} if strategic_input is not None else {})},
+            payload=model_payload,
             schema=schema,instructions=instructions,request_id=request_id,
         )
         if strategic_input is not None:
             raw=analysis.pop("strategic_findings",[])
             # Complementary counts must not expand numeric validation of the canonical analysis.
-            _assert_no_untrusted_numeric_text(analysis,trusted=_trusted_numbers(payload),request_id=request_id)
+            _assert_no_untrusted_numeric_text(analysis,trusted=_trusted_numbers({k:v for k,v in model_payload.items() if k!="strategic_evidence"}),request_id=request_id)
             findings=strategic_synthesis.validate_findings(raw,snapshot,strategic_input["references"])
             frozen=strategic_synthesis.frozen_evidence(strategic_input["evidence"],strategic_input["references"],findings)
             base_row={**base_row,"data_quality":{**base_row["data_quality"],strategic_synthesis.PRIVATE_SNAPSHOT:
