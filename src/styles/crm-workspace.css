@@ -5,3 +5,5 @@
 .crmWorkspaceLinks a { color:inherit; text-decoration:none; padding:6px 0; }
 .crmWorkspaceLinks a[aria-current="page"] { font-weight:700; border-bottom:2px solid currentColor; }
 @media(max-width:600px){.crmWorkspaceNav{padding:10px 12px;}.crmWorkspaceTabs{flex-wrap:nowrap;overflow-x:auto;}.crmWorkspaceTabs button{white-space:nowrap;}}
+
+.crmRecoverySummary{margin:20px 0}.crmRecoverySummary h2{margin-bottom:4px}.crmRecoverySummary p{margin-top:0}.crmRecoveryMetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.crmRecoveryMetrics>div{display:flex;flex-direction:column;gap:8px;padding:16px;border:1px solid var(--ds-border,#d8d8d8);border-radius:10px}.crmRecoveryMetrics strong{font-size:1.4rem;font-variant-numeric:tabular-nums}
