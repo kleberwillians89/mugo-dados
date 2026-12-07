@@ -33,6 +33,7 @@ OPERATION_LIMITS = {
     "default": 8192,
     "chat": 4096,
     "summary": 4096,
+    "strategic_report": 8192,  # Explicit editorial report, not other summaries.
     "calendar": 8192,
     "matrix": 16384,
 }

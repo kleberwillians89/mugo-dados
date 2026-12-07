@@ -2210,7 +2210,8 @@ async def _call_provider(
     from .studio_llm import _accepts_temperature
     if not _accepts_temperature(model):
         body.pop("temperature", None)
-    body["max_output_tokens"] = bounded_output_tokens("summary", max_output_tokens, model)
+    operation = "strategic_report" if schema["name"] == "mugo_intelligence_strategic_transversal" else "summary"
+    body["max_output_tokens"] = bounded_output_tokens(operation, max_output_tokens, model)
     # Só metadados da chamada: nem prompt, nem payload, nem chave.
     log_stage_completed(
         stage=LOG_STAGE_MODEL_REQUEST, request_id=request_id,
@@ -2221,7 +2222,7 @@ async def _call_provider(
         try:
             result = await structured_json(runtime, instructions=instructions, prompt=body["input"],
                                            schema=schema["schema"], feature=f"intelligence:{schema.get('name') or 'chat'}",
-                                           operation="summary", max_output_tokens=max_output_tokens, timeout=timeout_seconds)
+                                           operation=operation, max_output_tokens=max_output_tokens, timeout=timeout_seconds)
         except AiRuntimeError as exc:
             raise RuntimeError(exc.code) from None
         numeric_text = ({key: value for key, value in result.items() if key != "direct_answer"}
@@ -2270,7 +2271,7 @@ async def _call_provider(
     )
     try:
         response_data = response.json()
-        if max_output_tokens is not None and response_data.get("status") == "incomplete":
+        if (max_output_tokens is not None or operation == "strategic_report") and response_data.get("status") == "incomplete":
             raise RuntimeError("AI_PROVIDER_INCOMPLETE")
         text = _extract_output_text(response_data)
         if not text:

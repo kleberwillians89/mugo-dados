@@ -140,6 +140,10 @@ async def structured_json(runtime: AiRuntime, *, instructions: str, prompt: str,
             usage = {"input_tokens": inp, "output_tokens": out, "total_tokens": inp + out}
             blocks = [part for part in body.get("content", [])
                       if part.get("type") == "tool_use" and part.get("name") == "submit_result"]
+            if operation == "strategic_report" and body.get("stop_reason") == "max_tokens":
+                record("incomplete_output")
+                print(f"[ai_provider] provider=anthropic feature={feature} reason=max_tokens output_tokens={out} limit={limit}")
+                raise AiRuntimeError("AI_PROVIDER_INCOMPLETE", "Resposta incompleta do provedor.", 502)
             if body.get("stop_reason") == "tool_use" and len(blocks) == 1:
                 result = blocks[0]["input"]
             elif body.get("stop_reason") == "end_turn" and not blocks:
@@ -154,13 +158,21 @@ async def structured_json(runtime: AiRuntime, *, instructions: str, prompt: str,
             out = int(source.get("candidatesTokenCount") or 0) + int(source.get("thoughtsTokenCount") or 0)
             usage = {"input_tokens": inp, "output_tokens": out, "total_tokens": int(source.get("totalTokenCount") or inp + out)}
             candidate = body["candidates"][0]
+            if operation == "strategic_report" and candidate.get("finishReason") == "MAX_TOKENS":
+                record("incomplete_output")
+                print(f"[ai_provider] provider=google feature={feature} reason=max_tokens output_tokens={out} limit={limit}")
+                raise AiRuntimeError("AI_PROVIDER_INCOMPLETE", "Resposta incompleta do provedor.", 502)
             if candidate.get("finishReason") != "STOP":
                 raise ValueError("incomplete or refused")
             result = json.loads("".join(part.get("text", "") for part in candidate["content"]["parts"] if not part.get("thought")))
         if not isinstance(result, dict):
             raise ValueError("not an object")
         validate(result, schema)
-    except (ValueError, TypeError, KeyError, IndexError, AttributeError, ValidationError, SchemaError):
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, ValidationError, SchemaError) as exc:
+        if operation == "strategic_report":
+            # Diagnostic metadata only; never log content, validation values or credentials.
+            reason = "schema_mismatch" if isinstance(exc, ValidationError) else "schema_error" if isinstance(exc, SchemaError) else "decode_or_stop"
+            print(f"[ai_provider] provider={runtime.provider} feature={feature} reason={reason} output_tokens={usage.get('output_tokens', 0)} limit={limit}")
         record("invalid_output")
         raise AiRuntimeError("AI_INVALID_OUTPUT", "O provedor nao devolveu um resultado valido.", 502) from None
     record()
