@@ -685,6 +685,26 @@ def _historical_context(
     }
 
 
+def paid_days_without_spend(data_dates: List[str], last_success_day: Optional[str], since: date, until: date) -> set:
+    """Dias sem linha de mídia paga que são, na verdade, dias sem gasto.
+
+    A Meta e o Google só gravam linha em dia com gasto, e a coleta é por janela contínua até o dia da sincronização.
+    Então, a partir do primeiro dia com dado, todo dia até a última sincronização bem-sucedida foi coletado: o vazio
+    é gasto zero. Antes do primeiro dado (histórico ainda não puxado) e depois da última coleta continua buraco."""
+    if not data_dates:
+        return set()
+    first = date.fromisoformat(min(data_dates))
+    last = date.fromisoformat(max(data_dates))
+    try:
+        if last_success_day:
+            last = max(last, date.fromisoformat(last_success_day))
+    except ValueError:
+        pass
+    first, last = max(first, since), min(last, until)
+    days = {(first + timedelta(days=i)).isoformat() for i in range(max(0, (last - first).days + 1))}
+    return days - set(data_dates)
+
+
 async def _read_model_executive_context(
     client_id: str, start_date: date, end_date: date, previous_start: date, previous_end: date, *, include_media: bool = True
 ) -> Dict[str, Any]:
@@ -721,6 +741,7 @@ async def _read_model_executive_context(
             "total_paid_media": {"paid_media_spend": paid, "included_paid_sources": [provider for provider, value in (("meta", meta_spend), ("google_ads", google_spend)) if value], "blended_roas": net / paid if paid else None},
         }
 
+
     def add_coverage(payload: Dict[str, Any], since: date, until: date) -> None:
         for provider, field in (("shopify", "shopify_net_revenue"), ("meta", "meta_spend"),
                                 ("google_ads", "google_ads_spend"), ("ga4", "ga4_sessions"),
@@ -728,6 +749,10 @@ async def _read_model_executive_context(
             dates = sorted({str(row["metric_date"]) for row in rows
                             if since.isoformat() <= str(row.get("metric_date") or "") <= until.isoformat()
                             and row.get(field) is not None})
+            if provider in {"meta", "google_ads"}:
+                # Mídia paga só grava linha em dia com gasto. Dia sem campanha não é buraco (ver paid_days_without_spend).
+                synced = _text(by_provider.get(provider, {}).get("last_success_at"))[:10] or None
+                dates = sorted(set(dates) | paid_days_without_spend(dates, synced, since, until))
             if not dates:
                 fields = {"shopify": ("net_revenue", "orders", "new_customers"),
                           "meta": ("spend", "attributed_revenue"), "google_ads": ("spend", "attributed_revenue"),

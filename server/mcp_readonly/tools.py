@@ -24,7 +24,7 @@ TOOLS = (
     "get_business_context", "get_latest_analysis", "get_best_posting_times", "get_social_report",
 )
 SOURCES = frozenset({"meta", "meta_ads", "google_ads", "ga4", "shopify", "fbits", "instagram", "commerce", "paid_media", "shopify+paid_media"})
-STATUSES = frozenset({"available", "partial", "unavailable", "no_data", "disconnected", "error", "good", "limited", "ok", "stale", "not_connected", "migration_pending", "connected", "active", "ready", "confirmed", "connected_no_data"})
+STATUSES = frozenset({"available", "partial", "unavailable", "no_data", "disconnected", "error", "good", "limited", "ok", "stale", "not_connected", "migration_pending", "connected", "active", "ready", "confirmed", "connected_no_data", "not_configured"})
 NUMERIC = frozenset({"spend", "investment", "revenue", "orders", "average_ticket", "impressions", "clicks", "ctr", "cpc", "conversions", "conversion_value", "roas", "cpa", "sessions", "active_users", "total_users", "event_count", "purchases", "purchase_revenue", "total_revenue", "customers", "new_customers", "repeat_customers", "recurring_customers", "repeat_rate", "target_value", "actual", "progress_percent", "remaining", "share_of_revenue", "orders_with_origin", "orders_with_utm", "origin_coverage_percent", "utm_coverage_percent", "transactions", "key_events", "engaged_sessions", "screen_page_views", "new_users", "ecommerce_purchases", "elapsed_percent", "projected_value", "pace_delta"})
 OMITTED = "Itens de texto que continham padrão de e-mail, CPF/CNPJ ou telefone foram omitidos. Dados de compradores nunca são retornados."
 
@@ -138,6 +138,26 @@ def metrics(rows):
             "unit": row.get("format") if row.get("format") in {"currency", "integer", "percent", "decimal", "ratio", "number"} else None,
             "source": row.get("source") if row.get("source") in SOURCES else None, "status": state(row.get("status"))})
     return result
+
+
+async def google_setup_pending(cid):
+    """GA4/Google Ads autorizados sem propriedade/conta escolhida. Falha de leitura não esconde nada."""
+    from services.ig_supabase import sb_select
+    try:
+        rows = await sb_select("integration_connections", select="client_id,provider,status,metadata",
+                               filters={"client_id": f"eq.{cid}", "provider": "in.(ga4,google_ads)"}, limit=20)
+    except Exception:  # noqa: BLE001
+        return set()
+    keys = {"ga4": "ga4_property_id", "google_ads": "google_ads_customer_id"}
+    seen, ready = set(), set()
+    for row in rows:
+        provider = str(row.get("provider") or "")
+        if row.get("client_id") != cid or provider not in keys or row.get("status") == "disconnected":
+            continue
+        seen.add(provider)
+        if str((row.get("metadata") or {}).get(keys[provider]) or "").strip():
+            ready.add(provider)
+    return seen - ready
 
 
 def freshness_row(key, row):
@@ -487,9 +507,14 @@ async def _read(uid, name, cid, window, provider, pilots):
             "observacoes": [str(n)[:200] for n in data.get("observacoes", [])[:6]]}
     if name == "get_data_freshness":
         by_id = {r["id"]: r for r in sources}
+        pending = await google_setup_pending(cid)
         result = []
         for key in ("meta", "google_ads", "ga4", "shopify", "fbits", "instagram"):
-            result.append(freshness_row(key, by_id.get(key, {"id": key, "connected": False, "status": "unavailable"})))
+            row = by_id.get(key, {"id": key, "connected": False, "status": "unavailable"})
+            if key in pending and row.get("status") not in {"available", "partial"}:
+                # Autorizou o Google mas nunca escolheu propriedade/conta: não é fonte conectada.
+                row = {**row, "connected": False, "status": "not_configured"}
+            result.append(freshness_row(key, row))
         return {"sources": result, "observacoes": ["Consulte a cobertura antes de comparar fontes; tentativa ou coleta parcial não atesta sucesso integral."]}
     if name == "get_customer_summary":
         return {"total": None, "repurchase_rate": None, "ticket_by_group": None,

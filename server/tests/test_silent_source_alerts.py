@@ -97,3 +97,58 @@ class McpFreshnessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PaidCoverageTests(unittest.TestCase):
+    """Roove/Ruah: dia sem campanha rodando não é buraco de dado."""
+
+    def test_days_without_spend_between_data_and_last_sync_are_covered(self):
+        from datetime import date
+        from services.intelligence import paid_days_without_spend
+        filled = paid_days_without_spend(["2026-11-18", "2026-11-20", "2026-12-01"], "2026-12-07",
+                                         date(2026, 11, 8), date(2026, 12, 7))
+        self.assertIn("2026-11-19", filled)          # entre dias com gasto
+        self.assertIn("2026-12-05", filled)          # depois do último gasto, até a última coleta
+        self.assertNotIn("2026-11-10", filled)       # antes do primeiro dado continua buraco
+        self.assertEqual(len(filled) + 3, 20)        # 18/11..07/12
+
+    def test_no_data_never_invents_coverage(self):
+        from datetime import date
+        from services.intelligence import paid_days_without_spend
+        self.assertEqual(paid_days_without_spend([], "2026-12-07", date(2026, 11, 8), date(2026, 12, 7)), set())
+
+    def test_meta_screen_counts_continuous_window(self):
+        from services.dashboard_paid import _covered_paid_days
+        self.assertEqual(_covered_paid_days(["2026-11-18", "2026-11-25"]), 8)
+        self.assertEqual(_covered_paid_days([]), 0)
+
+
+class GoogleWithoutSelectionTests(unittest.IsolatedAsyncioTestCase):
+    """Ruah: Google autorizado sem propriedade/conta escolhida não é "conectado" nem falha de job."""
+
+    async def test_ads_job_skips_connection_without_account(self):
+        from services import cron_jobs
+
+        async def companies(*_a, **_k):
+            return [{"id": "ruah", "status": "active"}]
+
+        sync = AsyncMock()
+        with patch("services.client_lifecycle.sb_select", side_effect=companies), \
+             patch.object(cron_jobs, "sb_select", AsyncMock(return_value=[{"id": "g1", "client_id": "ruah", "metadata": {}}])), \
+             patch("services.google_ads.sync_google_ads", sync):
+            result = await cron_jobs.run_google_ads_sync_all(window_days=7)
+        sync.assert_not_awaited()
+        self.assertFalse(run_jobs.provider_sync_failed(result))
+
+    def test_data_health_ga4_without_property_is_not_connected(self):
+        row = {"id": "conn-a", "client_id": "ruah", "provider": "ga4", "status": "connected", "metadata": {}}
+        result = health.compose_source("ga4", row, [], [], [], "2026-11-08", "2026-12-07", now=NOW)
+        self.assertFalse(result["connected"])
+        self.assertEqual(result["error_code"], "SETUP_REQUIRED")
+
+    async def test_mcp_lists_pending_google_setup(self):
+        from mcp_readonly import tools
+        rows = [{"client_id": "ruah", "provider": "ga4", "status": "connected", "metadata": {}},
+                {"client_id": "ruah", "provider": "google_ads", "status": "connected", "metadata": {"google_ads_customer_id": "1"}}]
+        with patch("services.ig_supabase.sb_select", AsyncMock(return_value=rows)):
+            self.assertEqual(await tools.google_setup_pending("ruah"), {"ga4"})
