@@ -5,6 +5,7 @@ import { http } from "../app/api";
 import { TASK_STATUS, TASK_PRIORITY, dueInfo, taskChanged, type TaskStatus } from "../app/crm";
 import "../styles/my-tasks.css";
 import "../styles/studio.css";
+import "../styles/agency-calendar.css";
 
 type Task = { id: string; client_id: string; title: string; status: TaskStatus; priority: string; due_date: string | null; assignee_name: string | null };
 const MOVES: Record<string, string[]> = {pending:["in_progress","cancelled"],in_progress:["pending","completed","cancelled"],changes:["in_progress","cancelled"],completed:["in_progress"],cancelled:["pending"]};
@@ -87,7 +88,7 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
       <select aria-label="Status" value={status} onChange={e => {setStatus(e.target.value);setOffset(0);}}><option value="">Todos os status</option>{Object.entries(TASK_STATUS).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select>
     </div>
     {moveError && <p role="alert">{moveError}</p>}
-    {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : view === "calendar" ? <div>{Array.from(new Set(data.tasks.map(t => t.due_date || ""))).sort((a,b) => (a || "9999").localeCompare(b || "9999")).map(day => <section className="myTasksGroup" key={day}><h2>{day || "Sem prazo"}</h2><ul>{data.tasks.filter(t => (t.due_date || "") === day).map(t => <li key={t.id}><button className="myTaskRow" onClick={() => onOpenTask(t.client_id,t.id)}>{clients.find(c => c.client_id === t.client_id)?.name || t.client_id} · {t.title} · {TASK_STATUS[t.status]}</button></li>)}</ul></section>)}</div> : view === "kanban" ? <div className="taskBoardWrap"><div className="kanban is-compact taskBoard" aria-label="Quadro de tarefas">{Object.entries(TASK_STATUS).filter(([key]) => !status || key === status).map(([key,label]) => {
+    {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : view === "calendar" ? <AgencyCalendar tasks={data.tasks} clients={clients} onOpenTask={onOpenTask} onCreate={day=>{setDraftClient(client);setDraftDue(day);setCreating(true);}} partial={data.has_more || offset>0}/>  : view === "kanban" ? <div className="taskBoardWrap"><div className="kanban is-compact taskBoard" aria-label="Quadro de tarefas">{Object.entries(TASK_STATUS).filter(([key]) => !status || key === status).map(([key,label]) => {
       const cards = data.tasks.filter(t => t.status === key);
       return <section key={key} className={`kanbanCol is-task-${key}`} aria-label={label} onDragOver={e => {if (!moving) e.preventDefault();}} onDrop={e => {e.preventDefault();const task = data.tasks.find(t => t.id === e.dataTransfer.getData("text/plain"));if (task) void move(task,key);}}>
         <header><b>{label}</b><span>{cards.length}</span></header>
@@ -106,4 +107,22 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
     <p>Os cartões e contagens do quadro correspondem à página atual. Clique para editar a tarefa original.</p>
     <button className="ds-button" disabled={!offset} onClick={() => setOffset(v => Math.max(0,v-200))}>Anterior</button> <button className="ds-button" disabled={!data?.has_more} onClick={() => setOffset(v => v+200)}>Próxima</button>
   </div></Shell>;
+}
+
+function AgencyCalendar({tasks,clients,onOpenTask,onCreate,partial}:{tasks:Task[];clients:{client_id:string;name:string}[];onOpenTask:(clientId:string,taskId:string)=>void;onCreate:(day:string)=>void;partial:boolean}){
+ const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const [month,setMonth]=useState(today.slice(0,7));
+ const [year,m]=month.split("-").map(Number);
+ const first=new Date(year,m-1,1);
+ const start=new Date(year,m-1,1-(first.getDay()+6)%7);
+ const dateKey=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+ const change=(delta:number)=>setMonth(dateKey(new Date(year,m-1+delta,1)).slice(0,7));
+ const days=Array.from({length:42},(_,i)=>new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));
+ const taskButton=(t:Task)=><button type="button" key={t.client_id+":"+t.id} className={"agencyCalendarTask status-"+t.status} onClick={()=>onOpenTask(t.client_id,t.id)} title={t.title+" · "+TASK_STATUS[t.status]}><small>{clients.find(c=>c.client_id===t.client_id)?.name||t.client_id}</small><strong>{t.title}</strong><span>{TASK_STATUS[t.status]}</span></button>;
+ return <section className="agencyCalendar">
+ <header><h2>{first.toLocaleDateString("pt-BR",{month:"long",year:"numeric"})}</h2><div><button className="ds-button" onClick={()=>change(-1)} aria-label="Mês anterior">‹</button><button className="ds-button" onClick={()=>setMonth(today.slice(0,7))}>Hoje</button><button className="ds-button" onClick={()=>change(1)} aria-label="Próximo mês">›</button></div></header>
+ {partial&&<p role="status">Agenda parcial: exibe apenas as tarefas da página carregada. Use os filtros ou a paginação para consultar as demais.</p>}
+ <div className="agencyCalendarScroll"><div className="agencyCalendarGrid">{["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"].map(d=><div className="agencyCalendarWeekday" key={d}>{d}</div>)}{days.map(d=>{const key=dateKey(d);return <div key={key} className={"agencyCalendarDay"+(key===today?" is-today":"")+(d.getMonth()!==m-1?" is-outside":"")}><div className="agencyCalendarDate"><span>{d.getDate()}</span><button type="button" aria-label={"Nova tarefa em "+key} onClick={()=>onCreate(key)}>+</button></div>{tasks.filter(t=>t.due_date?.slice(0,10)===key).map(taskButton)}</div>})}</div></div>
+ {tasks.some(t=>!t.due_date)&&<details><summary>Tarefas sem prazo ({tasks.filter(t=>!t.due_date).length})</summary>{tasks.filter(t=>!t.due_date).map(taskButton)}</details>}
+ </section>;
 }
