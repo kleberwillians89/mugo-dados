@@ -138,7 +138,7 @@ export function BriefingAssignment({ itemId, disabled, pending }: { itemId: stri
   };
 
   return <div>
-    {!sending ? <button type="button" className="ds-button" disabled={disabled} onClick={() => setSending(true)}>Enviar briefing para…</button> : null}
+    {!sending ? <button type="button" className="ds-button is-primary" disabled={disabled} onClick={() => setSending(true)}>Atribuir ao time</button> : null}
     {sending && pending ? <small className="postArtHint is-pending">Salve as alterações da pauta antes de atribuir a tarefa.</small> : null}
     {sending ? <div className="postBriefingForm briefingSend">
       <small>A pessoa recebe o briefing nas Tarefas do Mugoverso.</small>

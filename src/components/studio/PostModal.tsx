@@ -287,29 +287,21 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
           {channel !== "instagram" ? <span className={`studioChip is-platform is-${channel}`}>{channelLabel}</span> : null}
         </div>
         <label>Título da pauta
-          <input value={draft.title} maxLength={200} readOnly={!canManage || busy}
-            onChange={(e) => set({ title: e.target.value })} />
-          <small>Nome que aparece no calendário.</small>
+          <textarea className="postTitleField" rows={2} value={draft.title} maxLength={200} readOnly={!canManage || busy}
+            onChange={(e) => set({ title: e.target.value.replace(/\r?\n/g, " ") })} />
         </label>
-        {item && canManage && !clientMode ? <div>
-          <button type="button" className="ds-button" onClick={async () => {
-            const url = new URL("/calendario", window.location.origin);
-            url.searchParams.set("item", item.id);
-            url.searchParams.set("data", localParts(item.scheduled_at).date);
-            setShareUrl(url.href);
-            try {
-              await navigator.clipboard.writeText(url.href);
-              setShareCopied(true);
-            } catch {
-              setShareCopied(false);
-            }
-          }}>{shareCopied ? "Link copiado" : "Copiar link para o time"}</button>
-          <BriefingAssignment key={item.id} itemId={item.id} disabled={busy} pending={dirty} />
-          {shareUrl ? <label>Link da pauta
-            <input value={shareUrl} readOnly onFocus={(event) => event.currentTarget.select()} />
-            <small>Abra com acesso à marca {getActiveClientName() || "da pauta"} selecionada.</small>
-          </label> : null}
-        </div> : null}
+        {canManage && !clientMode ? (
+        <details className="postEditorSection">
+          <summary>Briefing e referências</summary>
+          <div className="postEditorSectionBody">
+            {item ? <BriefingPanel key={item.id} item={item} hook={draft.hook} disabled={busy} showAssignment={false}
+              piece={draft.piece} onPiece={(piece) => set({ piece })} direction={draft.creative_direction || {}} onDirection={(creative_direction) => set({ creative_direction })} /> : null}
+            {!item ? <CreativeDirection value={draft.creative_direction || {}} onChange={(creative_direction) => set({ creative_direction })}
+              itemId={null} disabled={busy} /> : null}
+            {item ? <PostReferences itemId={item.id} isAgency={!clientMode} /> : null}
+          </div>
+        </details>
+        ) : null}
         <label>Formato<select value={draft.format} disabled={!canManage || clientMode} onChange={(e) => set({ format: e.target.value as StudioFormat })}>
             {[...new Set([draft.format, ...formatsFor])].map((k) => <option key={k} value={k}>{STUDIO_FORMATS[k]}</option>)}</select></label>
         {canManage && !clientMode ? <div className="postArt">
@@ -350,16 +342,6 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
         <ArtLink url={artList(draft.art_url)[0] || null} preview={!art} count={artList(draft.art_url).length} />
 
         {canManage && !clientMode ? <>
-        <details className="postEditorSection">
-          <summary>Briefing e referências</summary>
-          <div className="postEditorSectionBody">
-            {item ? <BriefingPanel key={item.id} item={item} hook={draft.hook} disabled={busy} showAssignment={false}
-              piece={draft.piece} onPiece={(piece) => set({ piece })} direction={draft.creative_direction || {}} onDirection={(creative_direction) => set({ creative_direction })} /> : null}
-            {!item ? <CreativeDirection value={draft.creative_direction || {}} onChange={(creative_direction) => set({ creative_direction })}
-              itemId={null} disabled={busy} /> : null}
-            {item ? <PostReferences itemId={item.id} isAgency={!clientMode} /> : null}
-          </div>
-        </details>
         <details className="postEditorSection" open={!item || interactiveStory}>
           <summary>Opções de publicação</summary>
           <div className="postEditorSectionBody">
@@ -541,6 +523,25 @@ export default function PostModal({ item, initial, handle, canManage, busy, erro
           : <p className="postPublishWarn">Aprovado. <b>{interactiveStory ? "Este Story exige sticker manual" : channelLabel + " não publica sozinho"}</b>: reserve o horário para a publicação manual, ou marque <b>Já publiquei à mão</b>.</p>) : null}
         {canManage && !clientMode && item && item.status === "publicado" && !item.publish_status ? <p className="postPublishWarn is-muted">
           Marcado como publicado à mão: o Mugoverso não enviou este post ao {channelLabel}.</p> : null}
+        {item && canManage && !clientMode && !dirty ? <div className="postTeamActions">
+          <BriefingAssignment key={item.id} itemId={item.id} disabled={busy} />
+          <button type="button" className="ds-button" onClick={async () => {
+            const url = new URL("/calendario", window.location.origin);
+            url.searchParams.set("item", item.id);
+            url.searchParams.set("data", localParts(item.scheduled_at).date);
+            setShareUrl(url.href);
+            try {
+              await navigator.clipboard.writeText(url.href);
+              setShareCopied(true);
+            } catch {
+              setShareCopied(false);
+            }
+          }}>{shareCopied ? "Link copiado" : "Copiar link"}</button>
+          {shareUrl && !shareCopied ? <label className="postTeamLink">Link da pauta
+            <input value={shareUrl} readOnly onFocus={(event) => event.currentTarget.select()} />
+            <small>Abra com acesso à marca {getActiveClientName() || "da pauta"} selecionada.</small>
+          </label> : null}
+        </div> : null}
         {canManage && !clientMode ? <div className="postActions">
           {dirty || !item ? <button className="ds-button is-primary" disabled={busy}>{busy ? "Salvando…" : item ? "Salvar alterações" : "Criar pauta"}</button> : null}
           {item && !dirty ? <>
