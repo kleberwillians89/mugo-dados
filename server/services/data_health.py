@@ -116,7 +116,10 @@ def compose_source(provider, connection, jobs, locks, daily, start, end, *, now,
 
     if status == "running" and not live_lock:
         status = "unknown"
-    reauth = row.get("requires_reauth") or row.get("status") in {"reauth_required", "needs_reauth", "token_expired"}
+    # Google mantém status "connected" quando a autorização vence e grava o código em last_error
+    # (ver google_oauth._mark_reauth): sem olhar o código, a fonte parecia só "sem dados".
+    reauth = (row.get("requires_reauth") or row.get("status") in {"reauth_required", "needs_reauth", "token_expired"}
+              or str(row.get("last_error") or "").startswith("GOOGLE_REAUTH_REQUIRED"))
     code = "REAUTH_REQUIRED" if reauth else "SYNC_FAILED" if status == "error" else None
     if status == "partial": code = "INCOMPLETE_COLLECTION"
     if last.get("status") == "running" and not live_lock: code = "OPERATION_NOT_CONFIRMED_RUNNING"
@@ -170,7 +173,7 @@ def official_source(connection, start, end, *, now):
 
 async def client_data_health(client_id: str, start: str, end: str):
     queries = [
-        ("integration_connections", "id,client_id,provider,status,disconnected_at,last_sync_at,metadata", 50),
+        ("integration_connections", "id,client_id,provider,status,disconnected_at,last_sync_at,last_error,metadata", 50),
         ("meta_connections", "id,client_id,platform,connection_type,ad_account_id,status,requires_reauth,last_synced_at,last_sync_at,last_sync_status", 50),
         ("cron_job_runs", "client_id,connection_id,ad_account_id,job_name,status,started_at,finished_at,payload_json", 100),
         ("cron_locks", "client_id,job_name,locked_until", 100),

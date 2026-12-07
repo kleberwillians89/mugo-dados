@@ -6,7 +6,8 @@ Regras (todas por números do banco, conferíveis):
 - aprovacao_parada: posts esperando o cliente há mais de 48 h num pedido de aprovação aberto;
 - publicacao_falhou: post que falhou ao publicar nos últimos 7 dias (urgente: vai também por WhatsApp);
 - data_com_rascunho: post dos próximos 3 dias ainda em rascunho ou ajuste, ou e-mail dos próximos 5 dias em rascunho;
-- integracao_caida: conexão que pede reconexão ou está com erro;
+- integracao_caida: conexão que pede reconexão ou está com erro — inclusive as que continuam "connected"/"active" mas
+  vencidas (Google grava GOOGLE_REAUTH_REQUIRED_* em last_error; Meta marca requires_reauth) e ficam fora dos jobs;
 - conta_sem_saldo: conta de anúncios com pagamento pendente, desativada ou no limite de gastos (urgente).
 
 A frase é montada a partir desses números, sem texto livre de IA. O job ``mugo-notices`` roda de hora em hora,
@@ -32,7 +33,9 @@ URGENCY = {"publicacao_falhou": 100, "conta_sem_saldo": 95, "custo_subindo": 80,
            "integracao_caida": 60, "data_com_rascunho": 50}
 ICON = {"publicacao_falhou": "🚫", "conta_sem_saldo": "💳", "custo_subindo": "⚠️", "aprovacao_parada": "⏰",
         "integracao_caida": "🔌", "data_com_rascunho": "📅"}
-URGENT = {"publicacao_falhou", "conta_sem_saldo"}
+# integracao_caida é urgente: fonte parada some do painel em silêncio (Curavino ficou um mês sem Meta, nov/2026).
+# Vai por WhatsApp só para a equipe Mugô que ativou o aviso, uma vez por nível.
+URGENT = {"publicacao_falhou", "conta_sem_saldo", "integracao_caida"}
 COST_MIN_SPEND_3D = 50.0
 COST_JUMP = 1.2
 APPROVAL_HOURS = 48
@@ -248,9 +251,16 @@ async def compute(client_id: str, *, now: Optional[datetime] = None, with_accoun
                        filters={**cid, "status": "in.(needs_reauth,error,disconnected)"}, limit=10)
     other_q = sb_select("integration_connections", select="provider,status",
                         filters={**cid, "status": "in.(token_expired,reauth_required,sync_error,disconnected)"}, limit=20)
-    stats, requests, review, failed, soon, emails, meta_conns, others = await asyncio.gather(
+    # Vencidas sem mudar de status: os jobs pulam (Meta) ou falham em toda rodada (Google) sem nada na tela.
+    meta_reauth_q = sb_select("meta_connections", select="platform,connection_type,status",
+                              filters={**cid, "requires_reauth": "is.true", "status": "in.(active,error)"}, limit=10)
+    google_reauth_q = sb_select("integration_connections", select="provider,status",
+                                filters={**cid, "status": "eq.connected", "last_error": "like.GOOGLE_REAUTH_REQUIRED*"}, limit=20)
+    stats, requests, review, failed, soon, emails, meta_conns, others, meta_reauth, google_reauth = await asyncio.gather(
         _safe(stats_q, []), _safe(requests_q, []), _safe(review_q, []), _safe(failed_q, []), _safe(soon_q, []),
-        _safe(emails_q, []), _safe(meta_q, []), _safe(other_q, []))
+        _safe(emails_q, []), _safe(meta_q, []), _safe(other_q, []), _safe(meta_reauth_q, []), _safe(google_reauth_q, []))
+    meta_conns = list(meta_conns) + [{**row, "status": "needs_reauth"} for row in meta_reauth]
+    others = list(others) + [{**row, "status": "reauth_required"} for row in google_reauth]
     labels = {"needs_reauth": "precisa reconectar", "token_expired": "acesso expirado", "reauth_required": "precisa reconectar",
               "error": "com erro", "sync_error": "erro ao sincronizar", "disconnected": "desconectada"}
     connections: Dict[str, Dict[str, Any]] = {}
