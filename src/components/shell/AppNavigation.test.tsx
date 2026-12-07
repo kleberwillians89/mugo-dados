@@ -87,7 +87,7 @@ describe("AppNavigation — sidebar global", () => {
     await render({ agencyAdmin: true });
     expect(groupNames()).toEqual(["Configurações"]);
     expect([...container.querySelectorAll(".appNavPrimaryList a")].map((item) => item.textContent?.trim())).toEqual([
-      "Início", "Dashboard", "Calendário", "Mugô IA", "Aprovação Interna","Aprovação Final", "Biblioteca",
+      "Início", "Dashboard", "Relatório", "Calendário", "Mugô IA", "Aprovação Interna","Aprovação Final", "Biblioteca",
     ]);
     expect(groupLinks("config")).toEqual([
       "Contexto da Marca", "Integrações", "Usuários", "Empresas", "Saúde das integrações", "Plano e implantação", "Planos e cobrança", "Consumo de IA", "Automações",
@@ -171,6 +171,16 @@ describe("AppNavigation — sidebar global", () => {
     expect(container.querySelectorAll('a[href="/central"]')).toHaveLength(0);
     expect(link("Início")).toBeTruthy();
     expect(link("Mugô IA")).toBeTruthy();
+  });
+
+  it("Relatório abre a rota existente e respeita a permissão de visualização", async () => {
+    const {onOpen}=await render({route:"social_report"});
+    expect(link("Relatório")?.getAttribute("href")).toBe("/relatorio-social");
+    expect(link("Relatório")?.getAttribute("aria-current")).toBe("page");
+    await act(async()=>link("Relatório")!.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,button:0})));
+    expect(onOpen).toHaveBeenCalledWith("social_report");
+    await render({canView:route=>route!=="social_report"});
+    expect(link("Relatório")).toBeUndefined();
   });
 
   it("Mugô IA some sem a permissão dela", async () => {

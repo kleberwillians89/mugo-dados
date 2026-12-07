@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import {
-  Activity, BrainCircuit, Building2, CalendarDays, CheckCheck, ChevronDown, Circle, ClipboardCheck, ClipboardList, Cpu, CreditCard, Globe, Home, LayoutDashboard,
+  Activity, BrainCircuit, Building2, CalendarDays, CheckCheck, ChevronDown, Circle, ClipboardCheck, ClipboardList, Cpu, CreditCard, FileText, Globe, Home, LayoutDashboard,
   Library, Menu, MessageCircleQuestion, PanelLeftClose, PanelLeftOpen, Plug, Settings, UserCog, Workflow, X, type LucideIcon,
 } from "lucide-react";
 import type { ClientMembership } from "../../app/api";
@@ -40,7 +40,7 @@ const COLLAPSE_KEY = "mugo.sidebarCollapsed";
 
 // Um ícone por página: com o menu recolhido sobra só o ícone (o nome aparece ao passar o mouse).
 const ROUTE_ICONS: Partial<Record<AppRoute, LucideIcon>> = {
-  home: Home, central: LayoutDashboard, calendar: CalendarDays, library: Library,
+  home: Home, central: LayoutDashboard, social_report: FileText, calendar: CalendarDays, library: Library,
   internal_approval: ClipboardCheck, final_approval: CheckCheck,
   integrations: Plug, users: UserCog, companies: Building2, integration_health: Activity, plan: ClipboardList,
   plans_admin: CreditCard, ai_usage: Cpu, intel_admin: Globe, automations: Workflow, brand_ai: BrainCircuit, mugo_ia: MessageCircleQuestion,
@@ -51,6 +51,7 @@ const ROUTE_ICONS: Partial<Record<AppRoute, LucideIcon>> = {
 const PRIMARY_ITEMS: NavItem[] = [
   { route: "home", label: "Início" },
   { route: "central", label: "Dashboard" },
+  { route: "social_report", label: "Relatório" },
   { route: "calendar", label: "Calendário" },
   { route: "mugo_ia", label: "Mugô IA", highlight: "gold" },
   { route: "internal_approval", label: "Aprovação Interna" },
