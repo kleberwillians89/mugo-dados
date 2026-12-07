@@ -2399,6 +2399,8 @@ def context_fingerprint(snapshot: Dict[str, Any]) -> str:
     }
     if snapshot.get("strategic_input") is not None:
         fingerprint_payload["strategic_input"] = snapshot["strategic_input"]
+        if (snapshot.get("quality") or {}).get("commercial_report_scope") is not None:
+            fingerprint_payload["commercial_report_scope"] = snapshot["quality"]["commercial_report_scope"]
         fingerprint_payload["strategic_comparisons"] = [
             {"id": m.get("id"), "previous_value": m.get("previous_value"),
              "variation_percent": m.get("variation_percent")}
@@ -2562,20 +2564,27 @@ async def generate_analysis(
     days: int = 30,
     request_id: str | None = None,
     strategic: bool = False,
+    source_scope=None,
 ) -> Dict[str, Any]:
     # request_started é emitido pela rota, que é a entrada real do HTTP e
     # conhece o período pedido antes de qualquer resolução.
     snapshot_started = time.monotonic()
     try:
-        snapshot = await calculate_intelligence_snapshot(
-            client_id=client_id, start=start, end=end, days=days, request_id=request_id,
-            **({"include_external_research": False} if strategic and strategic_payload.enabled() else {}),
-        )
-        if strategic and strategic_payload.enabled():
-            snapshot = {**snapshot, "external_research": {
-                "status": "not_requested_closed_period", "provider": None,
-                "market_signals": [], "content_references": [], "ugc_creators": [],
-            }}
+        if source_scope is not None:
+            if not strategic:
+                raise ValueError("commercial_scope_requires_strategic_report")
+            from .commercial_report_scope import collect_snapshot
+            snapshot = await collect_snapshot(client_id,start,end,source_scope)
+        else:
+            snapshot = await calculate_intelligence_snapshot(
+                client_id=client_id, start=start, end=end, days=days, request_id=request_id,
+                **({"include_external_research": False} if strategic and strategic_payload.enabled() else {}),
+            )
+            if strategic and strategic_payload.enabled():
+                snapshot = {**snapshot, "external_research": {
+                    "status": "not_requested_closed_period", "provider": None,
+                    "market_signals": [], "content_references": [], "ugc_creators": [],
+                }}
     except BaseException as exc:
         log_stage_failed(
             stage=LOG_STAGE_SNAPSHOT, request_id=request_id,
@@ -2593,7 +2602,12 @@ async def generate_analysis(
         from .strategic_report import _period, collect_evidence
         first,last=_period({"period_start":period["start"],"period_end":period["end"]})
         from .strategic_memory import prior_context
-        evidence,memory=await asyncio.gather(collect_evidence(client_id,first,last),prior_context(client_id,first,last,snapshot))
+        if source_scope is not None:
+            evidence=await collect_evidence(client_id,first,last,source_scope=source_scope)
+            # Prior free text and decisions may have been derived from a wider contract.
+            memory={"status":"not_requested","items":[],"truncated":False}
+        else:
+            evidence,memory=await asyncio.gather(collect_evidence(client_id,first,last),prior_context(client_id,first,last,snapshot))
         evidence={**evidence,"memory":memory}
         snapshot={**snapshot,"strategic_input":{"version":strategic_synthesis.VERSION,
             "evidence":evidence,"references":strategic_synthesis.projection(evidence,snapshot)}}
@@ -2639,7 +2653,7 @@ async def generate_analysis(
         }
 
     reusable = await _reusable_analysis(client_id=client_id, period=period, fingerprint=fingerprint)
-    if reusable:
+    if reusable and (source_scope is None or source_scope.accepts(reusable)):
         print(f"[intelligence][cache] client_id={client_id} status=reused period={period['start']}..{period['end']}")
         return reused_payload(reusable)
 
@@ -2651,7 +2665,7 @@ async def generate_analysis(
         reusable = await _reusable_analysis(
             client_id=client_id, period=period, fingerprint=fingerprint,
         )
-        if reusable:
+        if reusable and (source_scope is None or source_scope.accepts(reusable)):
             print(
                 f"[intelligence][cache] client_id={client_id} status=reused_after_wait "
                 f"period={period['start']}..{period['end']}",

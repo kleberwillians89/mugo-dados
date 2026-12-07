@@ -164,26 +164,36 @@ async def _existing(cid,aid):
     return rows[0] if rows else None
 
 
-async def collect_evidence(cid,start,end):
-    comments,clipping,benchmark=await asyncio.gather(_comments(cid,start,end),_clipping(cid,start,end),_benchmark(cid,start,end),return_exceptions=True)
-    return {"comments":comments if not isinstance(comments,Exception) else {"status":"unavailable"},
-            "clipping":clipping if not isinstance(clipping,Exception) else {"status":"unavailable"},
-            "benchmark":benchmark if not isinstance(benchmark,Exception) else {"status":"unavailable"},
-            "radar":{"status":"historical_not_verified"}}
+async def collect_evidence(cid,start,end,*,source_scope=None):
+    collectors={"comments":_comments,"clipping":_clipping,"benchmark":_benchmark}
+    selected=list(collectors) if source_scope is None else [k for k in collectors if k in source_scope.sources]
+    results=await asyncio.gather(*(collectors[k](cid,start,end) for k in selected),return_exceptions=True)
+    evidence={k:result if not isinstance(result,Exception) else {"status":"unavailable"} for k,result in zip(selected,results)}
+    if source_scope is None:
+        evidence["radar"]={"status":"historical_not_verified"}
+    return evidence
 
 
-async def capture(cid,aid):
+async def capture(cid,aid,*,source_scope=None):
     from .strategic_synthesis import PRIVATE_SNAPSHOT, VERSION
     record=await _record(cid,aid)
+    if source_scope is not None and not source_scope.accepts(record):
+        raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
+    frozen=(record.get("data_quality") or {}).get(PRIVATE_SNAPSHOT)
+    if source_scope is not None and (not isinstance(frozen,dict) or frozen.get("version")!=VERSION or not isinstance(frozen.get("evidence"),dict)):
+        raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
     prior=await _existing(cid,aid)
     if prior:
+        if source_scope is not None and prior.get("evidence") != frozen["evidence"]:
+            raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
         return prior
-    frozen=(record.get("data_quality") or {}).get(PRIVATE_SNAPSHOT)
     if frozen is not None:
         if not isinstance(frozen,dict) or frozen.get("version")!=VERSION or not isinstance(frozen.get("evidence"),dict):
             raise StudioError("STRATEGIC_SAVE_FAILED")
         evidence=frozen["evidence"]
     else:
+        if source_scope is not None:
+            raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
         start,end=_period(record)
         evidence=await collect_evidence(cid,start,end)
     try:
@@ -192,16 +202,20 @@ async def capture(cid,aid):
         if exc.response.status_code!=409:raise
         row=await _existing(cid,aid)
     if not row:raise StudioError("STRATEGIC_SAVE_FAILED")
+    if source_scope is not None and row.get("evidence") != evidence:
+        raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
     return row
 
 
-async def latest_for_period(cid,start,end):
+async def latest_for_period(cid,start,end,*,source_scope=None):
     """Prefer the last prepared report over unrelated analysis attempts."""
     from .strategic_synthesis import public_row
     from .technical_text import humanize_analysis_row
     _period({"period_start":start,"period_end":end})
     filters={"client_id":f"eq.{cid}","period_start":f"eq.{start}",
              "period_end":f"eq.{end}","status":"eq.completed"}
+    if source_scope is not None:
+        filters["data_quality->>commercial_report_scope"]=f"eq.{source_scope.marker}"
     rows=await sb_select("ai_analyses",select="*,strategic_report_evidence!inner(analysis_id)",
                          filters=filters,order="created_at.desc,id.desc",limit=1)
     if not rows:
@@ -210,13 +224,24 @@ async def latest_for_period(cid,start,end):
     row=rows[0] if rows else None
     if not row or row.get("client_id")!=cid or row.get("period_start")!=start or row.get("period_end")!=end or row.get("status")!="completed":
         return {"analysis":None}
+    if source_scope is not None and not source_scope.accepts(row):
+        return {"analysis":None}
     return {"analysis":public_row(humanize_analysis_row({k:v for k,v in row.items() if k!="strategic_report_evidence"}))}
 
 
-async def read(cid,aid,uid):
+async def read(cid,aid,uid,*,source_scope=None):
     record=await _record(cid,aid)
+    if source_scope is not None and not source_scope.accepts(record):
+        raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
     row=await _existing(cid,aid)
     if not row:return {"captured":False,"notes":[]}
+    if source_scope is not None:
+        # Do not expose free-text notes from an unrestricted administrative session.
+        frozen=(record.get("data_quality") or {}).get("_strategic_snapshot") or {}
+        if frozen.get("evidence") != row.get("evidence"):
+            raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
+        return {"captured":True,"captured_at":row["captured_at"],"evidence":row["evidence"],
+                "transversal":transversal_signals(record,row["evidence"]),"notes":[]}
     notes=await sb_select(NOTES,select="topic,author_id,author_name,body,updated_at",
                           filters={"client_id":f"eq.{cid}","analysis_id":f"eq.{aid}"},
                           order="updated_at.asc,author_id.asc",limit=500)
