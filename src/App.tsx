@@ -23,6 +23,7 @@ import {
 import { routeAfterInvitationAccepted, shouldOpenHomeAfterSignIn } from "./app/authNavigation";
 import { canonicalizeClientId, clearTenantBrowserState, getActiveClient, getPreferredClient, MUGO_APP_NAME, setActiveClient } from "./app/activeClient";
 import { setActiveConnectionId } from "./app/connectionState";
+import CrmWorkspaceNav from "./components/CrmWorkspaceNav";
 import { canViewAppRoute, canViewCommercialRoute, OPT_IN_CODES } from "./app/teamRules";
 import { WorkContext, type WorkValue } from "./app/WorkContext";
 import { reportTokenFromPath } from "./app/monthlyReport";
@@ -1069,6 +1070,7 @@ function PrivateApp() {
       />
       <div className="appFrameMain">
       {route !== "meta" && route !== "google" ? <DataHealthSummary onReconnect={canManageIntegrations ? () => setView("setup") : undefined} /> : null}
+      <CrmWorkspaceNav key={`${route}:${activeClientId}`} route={route} canView={canView} onOpen={openRoute} />
       <WorkContext.Provider value={workValue}>
       <DashboardErrorBoundary key={route}><Suspense fallback={<PageLoading />}>
       {route === "not_found" ? (
