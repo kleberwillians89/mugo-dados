@@ -246,7 +246,11 @@ async def crm_assignees(client_id: str, authorization: Optional[str] = Header(No
     from services.member_departments import departments_of
     people = [{"user_id": m["user_id"], "name": m.get("name") or m.get("login") or "Sem nome"}
               for m in members if m.get("user_id") and m.get("status") == "active"]
-    areas = await departments_of([p["user_id"] for p in people])
+    try:
+        areas = await departments_of(cid, [m for m in members if m.get("status") == "active"])
+    except Exception as exc:  # sem sugestões de áreas, mas mantém responsáveis existentes
+        print(f"[crm][assignees] departments_unavailable error_type={type(exc).__name__}")
+        areas = {}
     for person in people:
         person["departments"] = areas.get(str(person["user_id"]), [])
     people.sort(key=lambda p: str(p["name"]).lower())
