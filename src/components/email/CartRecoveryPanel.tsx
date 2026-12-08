@@ -14,7 +14,7 @@ const DELAYS = [15, 30, 60, 120, 180, 360, 720, 1440, 2880, 4320, 10080];
 const WA_VARS: { id: CartSettings["whatsapp_variables"][number]; label: string }[] = [
   { id: "nome", label: "Nome" }, { id: "produto", label: "Produto" }, { id: "valor", label: "Valor" }, { id: "link", label: "Link do carrinho" },
 ];
-const TOUCH_LABEL: Record<string, string> = { enviado: "enviado", simulado: "simulado", pulado: "pulado", falhou: "falhou" };
+const TOUCH_LABEL: Record<string, string> = { enviado: "Envio aceito (entrega não confirmada)", simulado: "Simulado — não enviado", pulado: "Não enviado", falhou: "Falha ou envio sem confirmação" };
 
 export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean; onOpenLists?: () => void }) {
   const [emailOpen, setEmailOpen] = useState(false);
@@ -116,13 +116,13 @@ export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean; onOpe
                     <td>{c.products?.length ? c.products.map((p, i) => <div key={i}>{p.quantity} × {p.title || "Produto sem nome"}</div>) : c.first_item || "Produtos não informados"}</td>
                     <td>{c.recovery_url ? <div><a href={c.recovery_url} target="_blank" rel="noopener noreferrer">Abrir carrinho</a><div><button type="button" className="ds-button" onClick={() => void run("copy", async () => { await navigator.clipboard.writeText(c.recovery_url || ""); setMessage("Link copiado."); })}>Copiar link</button></div></div> : "Link indisponível"}</td>
                     <td>{money(c.value)}</td>
-                    <td>{c.last_touch ? `${c.last_touch.channel === "email" ? "E-mail" : "WhatsApp"} · ${TOUCH_LABEL[c.last_touch.status]}${c.last_touch.reason ? ` (${c.last_touch.reason})` : ""}` : "—"}</td>
+                    <td>{c.last_touch ? <div><strong>{c.last_touch.channel === "email" ? "E-mail" : "WhatsApp"} · {TOUCH_LABEL[c.last_touch.status]}</strong>{c.last_touch.reason && <div>{c.last_touch.reason}</div>}<small>{formatDateTimeSaoPaulo(c.last_touch.at)}</small>{!!c.history?.length && <details><summary>Histórico ({c.history.length})</summary>{c.history.map((h, i) => <div key={i}><strong>{h.channel === "whatsapp" ? "WhatsApp" : "E-mail"} · {TOUCH_LABEL[h.status] || h.status}</strong><div>{formatDateTimeSaoPaulo(h.at)}</div>{h.reason && <div>{h.reason}</div>}{h.provider_id && <small title={h.provider_id}>ID: {h.provider_id}</small>}</div>)}</details>}</div> : "Nenhuma tentativa registrada"}</td>
                     <td><span className={`emPill is-${c.status}`}>{CART_STATUS_LABEL[c.status]}</span>{c.recovered_value ? <small> {money(c.recovered_value)}</small> : null}</td>
-                    <td>{canEdit && c.status === "pausado" && !c.steps_done ? <button type="button" className="ds-button is-primary" disabled={!!busy} onClick={() => {
+                    <td>{canEdit && c.status === "pausado" && !c.steps_done ? <><button type="button" className="ds-button is-primary" disabled={!!busy || !c.phone || !c.recovery_url || data.simulated.whatsapp} onClick={() => {
                       if (!settings.whatsapp_template || !settings.whatsapp_variables.includes("link")) { setConfigOpen(true); setError("Selecione o template de WhatsApp e a variável do link do carrinho."); return; }
                       if (!window.confirm("Enviar agora o template "+settings.whatsapp_template+" com o link individual deste carrinho?")) return;
-                      void run("recover-now", async () => { const out = await recoverCartNow(String(c.checkout_id)); await load(); setMessage(out.status === "enviado" ? "Mensagem enviada." : "Não enviada: "+(out.reason || out.status)); });
-                    }}>Enviar WhatsApp</button> : null}</td>
+                      void run("recover-now", async () => { const out = await recoverCartNow(String(c.checkout_id)); await load(); if (out.status === "enviado") setMessage("Envio aceito pela Meta. Entrega ainda não confirmada."); else setError("Envio não confirmado: "+(out.reason || out.status)); });
+                    }}>{busy === "recover-now" ? "Aguarde…" : "Enviar WhatsApp"}</button>{!c.phone || !c.recovery_url || data.simulated.whatsapp ? <div className="emMuted">{!c.phone ? "Sem telefone. " : ""}{!c.recovery_url ? "Sem link. " : ""}{data.simulated.whatsapp ? "Envio real desativado." : ""}</div> : null}</> : null}</td>
                   </tr>
                 ))}
               </tbody>

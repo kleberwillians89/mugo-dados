@@ -50,6 +50,7 @@ export type CartStatus = "aberto" | "recuperado" | "comprou_sem_contato" | "expi
 export type CartRow = {
   checkout_id: string; created_at: string | null; value: number; items: number; first_item: string | null; status: CartStatus;
   customer_name?: string | null; phone?: string | null; email?: string | null; recovery_url?: string | null;
+  history?: { step: number; channel: string; status: string; reason: string | null; at: string; provider_id: string | null }[];
   products?: { title: string; quantity: number }[]; accepts_marketing?: boolean;
   steps_done: number; recovered_value: number | null;
   last_touch: { channel: "email" | "whatsapp"; status: "enviado" | "simulado" | "pulado" | "falhou"; reason: string | null; at: string } | null;
