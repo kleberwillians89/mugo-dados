@@ -117,3 +117,49 @@ it("contribuição não autoriza geração, e geração não exige edição",asy
  await click("Confirmar preparação");
  expect(report.prepareStrategicPeriod).toHaveBeenCalledTimes(1);
 });
+
+const scopedRow={...row,data_quality:{...row.data_quality,commercial_report_scope:"commercial-report-v1:ga4,google_ads"}} as IntelligenceAnalysisRecord;
+it("relatório restrito mantém os cinco capítulos sem pressupor comentários, clipping ou radar",async()=>{
+ const scopedState:StrategicState={captured:true,captured_at:"2026-12-06",notes:[],evidence:{memory:{status:"not_requested",items:[],truncated:false}}};
+ await act(async()=>root.render(<StrategicDocument canEdit={true} restricted allowedRoutes={["google"]} record={scopedRow} state={scopedState} onSave={()=>{}}/>));
+ expect(host.querySelectorAll(".strategicTopic")).toHaveLength(5);
+ expect(host.querySelectorAll(".strategicNote")).toHaveLength(5);
+ expect(host.textContent).toContain("Comentários não incluídos nesta análise.");
+ expect(host.textContent).toContain("Clipping não incluído nesta análise.");
+ expect(host.textContent).toContain("Fontes ausentes não representam resultado zero.");
+ expect(host.textContent).not.toContain("Radar: tendências atuais");
+ expect(host.textContent).toContain("Acompanhar recomendações desta versão");
+ const links=Array.from(host.querySelectorAll("a")).map(a=>a.getAttribute("href"));
+ expect(links.length).toBeGreaterThan(0);
+ expect(new Set(links)).toEqual(new Set(["/google"]));
+});
+
+it("evidência congelada permanece legível sem link interno não autorizado",async()=>{
+ const finding={id:"scoped",topic:"market" as const,kind:"hypothesis" as const,title:"Hipótese preservada",interpretation:"Leitura.",recommendation:"Investigar.",limitation:"Não comprova causalidade.",metric_ids:["sessions"],evidence_ids:["clipping:a"]};
+ const scopedState:StrategicState={...state,evidence:{clipping:state.evidence!.clipping,synthesis:{version:"strategic-transversal-v1",status:"available",references:{"clipping:a":{source:"clipping",title:"Notícia"}},findings:[finding]}}};
+ await act(async()=>root.render(<StrategicDocument canEdit={false} restricted allowedRoutes={[]} record={scopedRow} state={scopedState} onSave={()=>{}}/>));
+ expect(host.textContent).toContain("Hipótese preservada");
+ expect(host.textContent).toContain("Notícia");
+ expect(host.querySelector('a[href="https://example.com/article"]')).not.toBeNull();
+ expect(Array.from(host.querySelectorAll("a")).every(a=>a.getAttribute("href")==="https://example.com/article")).toBe(true);
+});
+
+it("não carrega evidências de versão sem marcador no modo independente",async()=>{
+ report.loadStrategicPeriod.mockResolvedValue({analysis:row});
+ await act(async()=>root.render(<StrategicReport clientId="a" restricted canEdit={false}/>));
+ await click("Consultar");
+ expect(report.readStrategicReport).not.toHaveBeenCalled();
+ expect(host.textContent).toContain("não corresponde ao escopo autorizado");
+ expect(host.querySelector(".strategicDocument")).toBeNull();
+});
+
+it("nova consulta restrita sem autorização limpa relatório previamente exibido",async()=>{
+ report.loadStrategicPeriod.mockResolvedValueOnce({analysis:scopedRow}).mockRejectedValueOnce(new Error("Sem acesso"));
+ report.readStrategicReport.mockResolvedValue({captured:true,evidence:{},notes:[]});
+ await act(async()=>root.render(<StrategicReport clientId="a" restricted canEdit={false}/>));
+ await click("Consultar");
+ expect(host.querySelector(".strategicDocument")).not.toBeNull();
+ await click("Consultar");
+ expect(host.querySelector(".strategicDocument")).toBeNull();
+ expect(host.textContent).toContain("Sem acesso");
+});
