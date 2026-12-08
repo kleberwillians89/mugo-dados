@@ -520,25 +520,31 @@ async def _register_delivery_webhook(client, shop, access_token, callback):
         response = await client.post(url, headers=headers, json={"query": query, "variables": variables or {}})
         response.raise_for_status()
         return response.json()
+    scope_body = await graphql("query { currentAppInstallation { accessScopes { handle } } }")
+    installation = (scope_body.get("data") or {}).get("currentAppInstallation")
+    if scope_body.get("errors") or not isinstance(installation, dict):
+        return "graphql_scope_query_failed"
+    if not any(scope.get("handle") == "read_fulfillments" for scope in installation.get("accessScopes", [])):
+        return "missing_read_fulfillments"
     cursor = None
     while True:
         body = await graphql(
             """query($after: String) {
               webhookSubscriptions(first: 100, after: $after, topics: [FULFILLMENT_EVENTS_CREATE]) {
-                nodes { endpoint { ... on WebhookHttpEndpoint { callbackUrl } } }
+                nodes { uri }
                 pageInfo { hasNextPage endCursor }
               }
-              currentAppInstallation { accessScopes { handle } }
             }""", {"after": cursor})
         data = body.get("data") or {}
         subscriptions = data.get("webhookSubscriptions")
         if body.get("errors") or not isinstance(subscriptions, dict):
-            return "graphql_query_failed"
-        if any((node.get("endpoint") or {}).get("callbackUrl") == callback for node in subscriptions.get("nodes", [])):
+            errors = body.get("errors") or []
+            codes = {str((error.get("extensions") or {}).get("code", "")) for error in errors}
+            if "ACCESS_DENIED" in codes:
+                return "graphql_subscription_access_denied"
+            return "graphql_subscription_query_failed"
+        if any(node.get("uri") == callback for node in subscriptions.get("nodes", [])):
             return "skipped"
-        scopes = (data.get("currentAppInstallation") or {}).get("accessScopes") or []
-        if not any(scope.get("handle") == "read_fulfillments" for scope in scopes):
-            return "missing_read_fulfillments"
         page = subscriptions.get("pageInfo") or {}
         if not page.get("hasNextPage"):
             break
@@ -552,7 +558,7 @@ async def _register_delivery_webhook(client, shop, access_token, callback):
             webhookSubscription { id }
             userErrors { field message }
           }
-        }""", {"subscription": {"callbackUrl": callback, "format": "JSON"}})
+        }""", {"subscription": {"uri": callback, "format": "JSON"}})
     result = (body.get("data") or {}).get("webhookSubscriptionCreate") or {}
     if not body.get("errors") and not result.get("userErrors") and (result.get("webhookSubscription") or {}).get("id"):
         return "registered"
