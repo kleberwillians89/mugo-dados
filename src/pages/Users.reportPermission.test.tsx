@@ -46,7 +46,7 @@ it("administrador independente gerencia somente vínculos comuns da empresa",asy
  api.listTeamMembers.mockResolvedValue({items:[member,ordinary,{...ordinary,user_id:"staff",is_global_role:true}]});
  vi.spyOn(window,"confirm").mockReturnValue(true);
  await act(async()=>root.render(<Users canManage independentPilot myAccessTotal myUserId="admin"/>));
- expect(host.querySelectorAll(".usersActions")).toHaveLength(1);
+ expect(host.querySelectorAll(".usersActions")).toHaveLength(2);
  expect(button("Nova senha")).toBeUndefined();
  expect(button("+ Novo usuário")).toBeDefined();
  await act(async()=>button("Desativar").click());

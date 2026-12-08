@@ -71,6 +71,17 @@ def eligible_codes(modules: Iterable[str]) -> frozenset[str]:
     return frozenset(result)
 
 
+def project_codes(modules: Iterable[str], codes: Iterable[str]) -> frozenset[str]:
+    """Contract-filtered effective rights; never add permissions or authorize routes."""
+    result=set(codes) & eligible_codes(modules)
+    for code in tuple(result):
+        if (code.endswith(".edit") or code in {"tasks.all","tasks.approve",ta.REPORT_GENERATE}) and code.split(".",1)[0]+".view" not in result:
+            result.discard(code)
+    if "calendar.view" in result and not {"final_approval.view","final_approval.edit"} <= result:
+        result -= {"calendar.view","calendar.edit"}
+    return frozenset(result)
+
+
 def plan_delegation(*, modules: Iterable[str], actor_codes: Iterable[str],
                     actor_full_admin: bool, current_codes: Iterable[str],
                     requested_codes: Iterable[str], target_full_admin: bool = False,
