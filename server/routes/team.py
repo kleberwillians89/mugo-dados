@@ -388,6 +388,33 @@ async def team_support_admin_change(user_id: str, body: SupportAdminInput, clien
         raise _fail(exc) from None
 
 
+class SupportLifecycleInput(Strict):
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    action: Literal["deactivate","reactivate","remove"]
+
+
+@router.get("/members/{user_id}/support-lifecycle")
+async def team_support_lifecycle_read(user_id: str,client_id: Optional[str] = Query(default=None),
+                                      authorization: Optional[str] = Header(default=None)):
+    from services.independent_support_lifecycle import read
+    cid,uid=await _support_actor(client_id,authorization)
+    try:
+        return await read(cid,uid,user_id)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
+@router.post("/members/{user_id}/support-lifecycle")
+async def team_support_lifecycle_change(user_id: str,body: SupportLifecycleInput,client_id: Optional[str] = Query(default=None),
+                                        authorization: Optional[str] = Header(default=None)):
+    from services.independent_support_lifecycle import change
+    cid,uid=await _support_actor(client_id,authorization)
+    try:
+        return await change(cid,uid,user_id,body.revision,body.action)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
 class Departments(BaseModel):
     model_config = ConfigDict(extra="forbid")
     departments: List[str] = Field(default_factory=list, max_length=20)

@@ -34,6 +34,7 @@ PLANNING_MIGRATIONS = (
     "20270201001900_000191_intel_benchmarking.sql",
 )
 MEDIA_REVIEW_MIGRATION = "20270202000100_000195_media_proposal_reviews.sql"  # reserved by open PR #731
+CREDENTIAL_RECOVERY_MIGRATION = "20270202002100_000215_independent_support_credentials.sql"  # reserved by draft PR #846
 TIKTOK_SCHEDULE_MIGRATION = "20270201000700_000179_tiktok_direct_schedule.sql"
 
 
@@ -60,7 +61,7 @@ def assert_migration_sequence(test: unittest.TestCase, names: list[str]) -> None
         excluded_numbers.update(briefing_numbers)
 
     # 000182/000183 e 000190/000191 têm identidade reservada em PRs independentes.
-    for name in (*USER_ADMIN_MIGRATIONS, *PLANNING_MIGRATIONS, MEDIA_REVIEW_MIGRATION):
+    for name in (*USER_ADMIN_MIGRATIONS, *PLANNING_MIGRATIONS, MEDIA_REVIEW_MIGRATION, CREDENTIAL_RECOVERY_MIGRATION):
         number = int(name.split("_", 2)[1])
         present = [n for n in names if int(n.split("_", 2)[1]) == number]
         if present:
@@ -110,6 +111,16 @@ class MigrationBootstrapContractTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             assert_migration_sequence(self, sorted(names + ["20270201001000_000182_wrong.sql"]))
         assert_migration_sequence(self, sorted(names + list(USER_ADMIN_MIGRATIONS)))
+
+    def test_reserved_credential_migration_keeps_exact_identity(self):
+        names = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
+        names = [name for name in names if name != CREDENTIAL_RECOVERY_MIGRATION]
+        assert_migration_sequence(self, names)
+        assert_migration_sequence(self, sorted(names + [CREDENTIAL_RECOVERY_MIGRATION]))
+        with self.assertRaises(AssertionError):
+            assert_migration_sequence(self, sorted(names + ["20270202002100_000215_wrong.sql"]))
+        with self.assertRaises(AssertionError):
+            assert_migration_sequence(self, sorted(names + [CREDENTIAL_RECOVERY_MIGRATION, "20270202002101_000215_duplicate.sql"]))
 
     def test_snapshot_table_precedes_its_first_index_and_rls(self):
         sql = (MIGRATIONS / "20260305_000001_multi_tenant_and_features.sql").read_text()
