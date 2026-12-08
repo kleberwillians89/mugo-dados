@@ -377,6 +377,9 @@ class CompanyCreationAuthorityTests(unittest.IsolatedAsyncioTestCase):
 
 
 class PermanentCompanyDeletionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        guard=patch("services.legacy_admin_guard.get_configuration",AsyncMock(side_effect=lambda cid:{"client_id":cid,"membership_guard_enabled":False}))
+        guard.start();self.addCleanup(guard.stop)
     async def test_service_scopes_rpc_to_path_company_and_confirmation(self):
         rpc = AsyncMock(return_value={
             "deleted_client_id": "tenant-a",

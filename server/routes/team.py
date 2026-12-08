@@ -79,8 +79,11 @@ def _fail(exc: AccessError) -> HTTPException:
     return HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message})
 
 
-async def _manager(client_id: Optional[str], authorization: Optional[str]) -> tuple[str, Dict[str, Any]]:
+async def _manager(client_id: Optional[str], authorization: Optional[str], *, legacy_membership_write: bool = False) -> tuple[str, Dict[str, Any]]:
     cid = await require_client_role(client_id, authorization, allowed_roles=MANAGERS)
+    if legacy_membership_write:
+        from services.legacy_admin_guard import require_legacy_admin_write
+        await require_legacy_admin_write(cid)
     uid = await require_user_id(authorization)
     return cid, await team_admin.actor_scope(cid, uid, team=await is_agency_user(authorization, cid))
 
@@ -141,7 +144,7 @@ async def team_members(client_id: Optional[str] = Query(default=None),
 async def team_create(body: NewMember, client_id: Optional[str] = Query(default=None),
                       x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
                       authorization: Optional[str] = Header(default=None)):
-    cid, actor = await _manager(client_id or x_client_id, authorization)
+    cid, actor = await _manager(client_id or x_client_id, authorization, legacy_membership_write=True)
     try:
         return await team_admin.create_member(client_id=cid, actor=actor, name=body.name, login=body.login,
                                               password=body.password, preset=body.preset, view_all=body.view_all,
@@ -167,7 +170,7 @@ async def team_link(body: LinkMember, client_id: Optional[str] = Query(default=N
                     x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
                     authorization: Optional[str] = Header(default=None)):
     """Vincula uma conta existente (sem senha, sem nova conta, sem mexer em papel global)."""
-    cid, actor = await _manager(client_id or x_client_id, authorization)
+    cid, actor = await _manager(client_id or x_client_id, authorization, legacy_membership_write=True)
     try:
         return await team_admin.link_existing(client_id=cid, actor=actor, user_id=body.user_id, preset=body.preset,
                                               view_all=body.view_all, access_total=body.access_total, codes=body.codes)
@@ -179,7 +182,7 @@ async def team_link(body: LinkMember, client_id: Optional[str] = Query(default=N
 async def team_update(user_id: str, body: Permissions, client_id: Optional[str] = Query(default=None),
                       x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
                       authorization: Optional[str] = Header(default=None)):
-    cid, actor = await _manager(client_id or x_client_id, authorization)
+    cid, actor = await _manager(client_id or x_client_id, authorization, legacy_membership_write=True)
     try:
         return await team_admin.update_permissions(client_id=cid, actor=actor, user_id=user_id, preset=body.preset,
                                                    view_all=body.view_all, access_total=body.access_total, codes=body.codes)
@@ -360,7 +363,7 @@ async def team_set_departments(user_id: str, body: Departments, client_id: Optio
 async def team_status(user_id: str, body: StatusInput, client_id: Optional[str] = Query(default=None),
                       x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
                       authorization: Optional[str] = Header(default=None)):
-    cid, actor = await _manager(client_id or x_client_id, authorization)
+    cid, actor = await _manager(client_id or x_client_id, authorization, legacy_membership_write=True)
     try:
         return await team_admin.set_status(client_id=cid, actor=actor, user_id=user_id, status=body.status)
     except AccessError as exc:
@@ -371,7 +374,7 @@ async def team_status(user_id: str, body: StatusInput, client_id: Optional[str] 
 async def team_password(user_id: str, body: PasswordInput, client_id: Optional[str] = Query(default=None),
                         x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
                         authorization: Optional[str] = Header(default=None)):
-    cid, actor = await _manager(client_id or x_client_id, authorization)
+    cid, actor = await _manager(client_id or x_client_id, authorization, legacy_membership_write=True)
     try:
         return await team_admin.reset_password(client_id=cid, actor=actor, user_id=user_id, password=body.password)
     except AccessError as exc:
@@ -382,7 +385,7 @@ async def team_password(user_id: str, body: PasswordInput, client_id: Optional[s
 async def team_remove(user_id: str, client_id: Optional[str] = Query(default=None),
                       x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
                       authorization: Optional[str] = Header(default=None)):
-    cid, actor = await _manager(client_id or x_client_id, authorization)
+    cid, actor = await _manager(client_id or x_client_id, authorization, legacy_membership_write=True)
     try:
         return await team_admin.remove_member(client_id=cid, actor=actor, user_id=user_id)
     except AccessError as exc:

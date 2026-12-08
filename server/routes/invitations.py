@@ -56,6 +56,8 @@ async def invite(payload: Dict[str, Any], authorization: str | None = Header(def
         authorization,
         allowed_roles=("agency_admin",),
     )
+    from services.legacy_admin_guard import require_legacy_admin_write
+    await require_legacy_admin_write(cid)
     user_id = await require_user_id(authorization)
     requested_role = str(payload.get("role") or "viewer")
     inviter_role = await get_client_role(cid, authorization)
