@@ -8,7 +8,7 @@ const team = vi.hoisted(() => ({
   getTeamCatalog: vi.fn(async () => ({ modules: [], permissions: [], presets: [{ code: "visualizacao", label: "Visualização", view_all: true, access_total: false, codes: [] }] })),
   listTeamMembers: vi.fn(async () => ({ items: [] as unknown[] })),
   getTeamDepartments: vi.fn(async () => ({ catalog: [], by_user: {} })),
-  searchLinkableAccounts: vi.fn(), linkExistingMember: vi.fn(), createTeamMember: vi.fn(), createIndependentSupportMember: vi.fn(), recoverIndependentSupportMember: vi.fn(), removeTeamMember: vi.fn(), readIndependentSupportLifecycle:vi.fn(),changeIndependentSupportLifecycle:vi.fn(),
+  searchIndependentSupportResponsibles:vi.fn(),readIndependentSupportResponsible:vi.fn(),changeIndependentSupportResponsible:vi.fn(),searchLinkableAccounts: vi.fn(), linkExistingMember: vi.fn(), createTeamMember: vi.fn(), createIndependentSupportMember: vi.fn(), recoverIndependentSupportMember: vi.fn(), removeTeamMember: vi.fn(), readIndependentSupportLifecycle:vi.fn(),changeIndependentSupportLifecycle:vi.fn(),
 }));
 vi.mock("../app/team", async (original) => ({ ...(await original<typeof import("../app/team")>()), ...team }));
 vi.mock("../app/activeClient", () => ({ getActiveClientId: () => "m2", getActiveClientName: () => "M2" }));
@@ -162,4 +162,39 @@ describe("Suporte global: ciclo de vida",()=>{
       expect(button("Remover")).toBeUndefined();
     }finally{team.listTeamMembers.mockResolvedValue({items:[]});team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:false,guarded:false,can_support:true});}
   });
+});
+
+it("vincula somente responsável Mugô pelo fluxo revisado, na empresa explícita",async()=>{
+ team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:true,guarded:true,can_support:true});
+ team.searchIndependentSupportResponsibles.mockResolvedValue({client_id:"m2",items:[{user_id:"staff",name:"Pessoa Mugô",login:"staff@example.test",team:true},{user_id:"customer",name:"Cliente",login:"customer@example.test",team:false}]});
+ team.readIndependentSupportResponsible.mockResolvedValue({client_id:"m2",user_id:"staff",revision:"rev",linked:false});
+ team.changeIndependentSupportResponsible.mockResolvedValue({client_id:"m2",user_id:"staff",action:"link",account_preserved:true});
+ const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+ vi.useFakeTimers({shouldAdvanceTime:true});
+ try{
+  await show(<Users canManage isTeam myUserId="global"/>);
+  await act(async()=>button("Vincular responsável Mugô")!.click());
+  const drawer=host.querySelector('[data-drawer="Vincular responsável Mugô"]')!;
+  await type(drawer.querySelector("input")!,"pessoa");
+  await act(async()=>vi.advanceTimersByTime(400));
+  await act(async()=>{});
+  expect(team.searchIndependentSupportResponsibles).toHaveBeenCalledWith("m2","pessoa");
+  expect(drawer.textContent).not.toContain("customer@example.test");
+  await act(async()=>button("Vincular")!.click());
+  expect(team.changeIndependentSupportResponsible).toHaveBeenCalledWith("m2","staff","rev","link");
+  expect(team.linkExistingMember).not.toHaveBeenCalled();
+ }finally{confirm.mockRestore();team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:false,guarded:false,can_support:true});}
+});
+it("desvincula somente a atribuição local de um integrante Mugô",async()=>{
+ team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:true,guarded:true,can_support:true});
+ team.listTeamMembers.mockResolvedValue({items:[{user_id:"staff",name:"Pessoa Mugô",login:"staff@example.test",role:"account_manager",is_global_role:true,status:"active",codes:[],view_all:false,access_total:false}]});
+ team.readIndependentSupportResponsible.mockResolvedValue({client_id:"m2",user_id:"staff",revision:"rev",linked:true});
+ team.changeIndependentSupportResponsible.mockResolvedValue({client_id:"m2",user_id:"staff",action:"unlink",account_preserved:true});
+ const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+ try{
+  await show(<Users canManage isTeam myUserId="global"/>);
+  await act(async()=>button("Desvincular")!.click());
+  expect(team.changeIndependentSupportResponsible).toHaveBeenCalledWith("m2","staff","rev","unlink");
+  expect(team.removeTeamMember).not.toHaveBeenCalled();
+ }finally{confirm.mockRestore();team.listTeamMembers.mockResolvedValue({items:[]});team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:false,guarded:false,can_support:true});}
 });

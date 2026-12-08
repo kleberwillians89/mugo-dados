@@ -2,7 +2,7 @@ import { uiMessage as message } from "../app/uiMessage";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
-  OPT_IN_CODES, USERNAME_RE, getIndependentSupportConfig, readIndependentSupportAdmin, changeIndependentSupportAdmin, readIndependentSupportLifecycle, changeIndependentSupportLifecycle, type IndependentSupportConfig, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createIndependentSupportMember, recoverIndependentSupportMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
+  OPT_IN_CODES, USERNAME_RE, getIndependentSupportConfig, readIndependentSupportAdmin, changeIndependentSupportAdmin, readIndependentSupportLifecycle, changeIndependentSupportLifecycle, readIndependentSupportResponsible, changeIndependentSupportResponsible, type IndependentSupportConfig, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createIndependentSupportMember, recoverIndependentSupportMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
   resetTeamMemberPassword, setTeamMemberStatus, updateTeamMember,
   type PermissionInput, type TeamCatalog, type TeamMember, type TeamPreset,
 } from "../app/team";
@@ -38,7 +38,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   const [filter, setFilter] = useState<"active" | "inactive" | "all">("active");
   const [areas, setAreas] = useState<{ catalog: string[]; by_user: Record<string, string[]>; can_edit_internal?: boolean } | null>(null);
   const [areasFor, setAreasFor] = useState<TeamMember | null>(null);
-  const [linking, setLinking] = useState(false);
+  const [linking, setLinking] = useState<{clientId:string;support:boolean}|null>(null);
   const [delegating,setDelegating]=useState<{member:TeamMember;clientId:string;support:boolean}|null>(null);
   const [support,setSupport]=useState<IndependentSupportConfig|null>(null);
   const [supportError,setSupportError]=useState(false);
@@ -158,6 +158,24 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     if (ok) setSecret({ login: member.login, password });
   }
 
+  function supportResponsibleAllowed(member:TeamMember) {
+    return Boolean(canManage && supportCreate && member.is_global_role && member.role==="account_manager" && member.user_id!==myUserId);
+  }
+
+  async function unlinkSupportResponsible(member:TeamMember){
+    if(!supportResponsibleAllowed(member)||getActiveClientId()!==clientId)return;
+    const ok=await run(`support-responsible:${member.user_id}`,async()=>{
+      const state=await readIndependentSupportResponsible(clientId,member.user_id);
+      if(getActiveClientId()!==clientId||state.client_id!==clientId||state.user_id!==member.user_id||state.linked!==true)throw new Error("Vínculo mudou. Atualize a lista.");
+      if(!window.confirm(`Desvincular ${member.name||member.login} de ${clientName}? A conta, as áreas gerais Mugô e os outros vínculos serão preservados. A operação será auditada.`))return;
+      if(getActiveClientId()!==clientId)throw new Error("Empresa ativa mudou.");
+      const result=await changeIndependentSupportResponsible(clientId,member.user_id,state.revision,"unlink");
+      if(result.client_id!==clientId||result.user_id!==member.user_id||result.action!=="unlink"||result.account_preserved!==true)throw new Error("Desvinculação não confirmada.");
+      if(getActiveClientId()===clientId)setNotice("Responsável desvinculado desta empresa.");
+    },"Não foi possível desvincular o responsável.");
+    if(ok&&getActiveClientId()===clientId)await load();
+  }
+
   function supportPermissionsAllowed(member:TeamMember) {
     return Boolean(canManage && supportCreate && member.status==="active" && !member.is_global_role && member.user_id!==myUserId && ((member.role==="viewer" && !member.access_total)||(["client_admin","owner","admin"].includes(member.role)&&member.access_total&&member.preset==="administrador")));
   }
@@ -259,7 +277,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     <div className="usersToolbar">
       <SegmentedControl ariaLabel="Status" value={filter} onSelect={(id) => setFilter(id as typeof filter)}
         options={[{ id: "active", label: "Ativos" }, { id: "inactive", label: "Inativos" }, { id: "all", label: "Todos" }]} />
-      {canManage && isTeam && legacyAvailable ? <button type="button" className="ds-button" onClick={() => setLinking(true)}>Adicionar usuário existente</button> : null}
+      {canManage && isTeam && (supportCreate||legacyAvailable) ? <button type="button" className="ds-button" onClick={() => setLinking({clientId,support:Boolean(supportCreate)})}>{supportCreate?"Vincular responsável Mugô":"Adicionar usuário existente"}</button> : null}
       {canManage && (supportCreate || (legacyAvailable && (!independentPilot || myAccessTotal))) ? <button type="button" className="ds-button is-primary" onClick={openNew} disabled={!catalog}>+ Novo usuário</button> : null}
     </div>
     {isTeam && supportError ? <p role="alert">Não foi possível verificar a configuração administrativa. As alterações de vínculos estão indisponíveis.</p>:null}
@@ -296,9 +314,9 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void resetPassword(m)}>Nova senha</button>
             {!supportLifecycleAllowed(m)?<><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void toggleStatus(m)}>{m.status === "active" ? "Desativar" : "Reativar"}</button>
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={() => void remove(m)}>Remover</button></>:null}
-          </div> : canManage && isTeam && legacyAvailable && m.is_global_role && m.role === "account_manager" ? <div className="usersActions">
+          </div> : canManage && isTeam && legacyAvailable && !supportResponsibleAllowed(m) && m.is_global_role && m.role === "account_manager" ? <div className="usersActions">
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={() => void remove(m)}>Desvincular</button>
-          </div> : null}{isTeam && support?.independent && support.can_support && support.client_id===clientId && !m.is_global_role && m.status==="active" && m.user_id!==myUserId && ["viewer","client_admin","owner","admin"].includes(m.role) ? <div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"promote")}>{m.role==="viewer"?"Tornar administrador local":"Regularizar administração"}</button>{m.role!=="viewer"?<button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"demote")}>Retirar administração local</button>:null}</div>:null}{supportPermissionsAllowed(m)&&catalog?<div className="usersActions"><button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating({member:m,clientId,support:true})}>Permissões</button></div>:null}{supportLifecycleAllowed(m)?<div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportLifecycle(m,m.status==="active"?"deactivate":"reactivate")}>{m.status==="active"?"Desativar":"Reativar"}</button><button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportLifecycle(m,"remove")}>Remover</button></div>:null}</td>
+          </div> : null}{isTeam && support?.independent && support.can_support && support.client_id===clientId && !m.is_global_role && m.status==="active" && m.user_id!==myUserId && ["viewer","client_admin","owner","admin"].includes(m.role) ? <div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"promote")}>{m.role==="viewer"?"Tornar administrador local":"Regularizar administração"}</button>{m.role!=="viewer"?<button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"demote")}>Retirar administração local</button>:null}</div>:null}{supportPermissionsAllowed(m)&&catalog?<div className="usersActions"><button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating({member:m,clientId,support:true})}>Permissões</button></div>:null}{supportResponsibleAllowed(m)?<div className="usersActions"><button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void unlinkSupportResponsible(m)}>Desvincular</button></div>:null}{supportLifecycleAllowed(m)?<div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportLifecycle(m,m.status==="active"?"deactivate":"reactivate")}>{m.status==="active"?"Desativar":"Reativar"}</button><button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportLifecycle(m,"remove")}>Remover</button></div>:null}</td>
         </tr>)}</tbody>
       </table></div>}
 
@@ -315,8 +333,9 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
         setAreas((cur) => cur && { ...cur, by_user: { ...cur.by_user, [areasFor.user_id]: saved } });
         setNotice(`Áreas de ${areasFor.name || areasFor.login} salvas.`); setAreasFor(null);
       }} /> : null}
-    <LinkExistingDrawer open={!independentPilot && legacyAvailable && linking} clientName={clientName} onClose={() => setLinking(false)} onLinked={(who) => {
-      setLinking(false);
+    <LinkExistingDrawer key={`${clientId}:${Boolean(linking?.support)}`} open={Boolean(linking?.clientId===clientId && (linking.support?supportCreate:!independentPilot && legacyAvailable && !supportCreate))} supportClientId={linking?.support?linking.clientId:undefined} clientName={clientName} onClose={() => setLinking(null)} onLinked={(who) => {
+      if(getActiveClientId()!==clientId)return;
+      setLinking(null);
       setNotice(`${who.name || who.login} agora tem acesso a ${clientName}${who.team ? " e já aparece entre os responsáveis das tarefas" : ""}. Senha e outros acessos não mudaram.`);
       void load();
     }} />
