@@ -2,7 +2,7 @@ import { uiMessage as message } from "../app/uiMessage";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
-  OPT_IN_CODES, USERNAME_RE, getIndependentSupportConfig, readIndependentSupportAdmin, changeIndependentSupportAdmin, type IndependentSupportConfig, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createIndependentSupportMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
+  OPT_IN_CODES, USERNAME_RE, getIndependentSupportConfig, readIndependentSupportAdmin, changeIndependentSupportAdmin, type IndependentSupportConfig, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createIndependentSupportMember, recoverIndependentSupportMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
   resetTeamMemberPassword, setTeamMemberStatus, updateTeamMember,
   type PermissionInput, type TeamCatalog, type TeamMember, type TeamPreset,
 } from "../app/team";
@@ -42,6 +42,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   const [delegating,setDelegating]=useState<TeamMember|null>(null);
   const [support,setSupport]=useState<IndependentSupportConfig|null>(null);
   const [supportError,setSupportError]=useState(false);
+  const [recovery,setRecovery]=useState<{clientId:string;login:string;status?:string}|null>(null);
   const supportCreate=isTeam && support?.client_id===clientId && support.independent && support.can_support;
   const legacyAvailable=!isTeam || (support?.client_id===clientId && !support.guarded);
 
@@ -194,6 +195,25 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     if(ok&&getActiveClientId()===clientId)await load();
   }
 
+  async function recoverLink(event:FormEvent){
+    event.preventDefault();
+    if(!recovery||!supportCreate||recovery.clientId!==clientId||getActiveClientId()!==clientId)return;
+    const login=recovery.login.trim().toLowerCase();
+    if(!/^mgi-[a-z0-9._-]{3,14}-[0-9a-f]{12}$/.test(login)){setError("Informe o login interno completo da tentativa de criação.");return;}
+    const action=recovery.status==="identified"?"recover":"inspect";
+    if(action==="recover"&&!window.confirm(`Recuperar o vínculo de ${login} em ${clientName}, sem alterar a senha ou liberar permissões?`))return;
+    if(getActiveClientId()!==clientId)return;
+    const ok=await run("recover",async()=>{
+      const result=await recoverIndependentSupportMember(clientId,login,action);
+      if(result.client_id!==clientId||result.login!==login||!["pending","identified","completed","recovered"].includes(result.status))throw new Error("Recuperação não confirmada.");
+      if(getActiveClientId()!==clientId)return;
+      if(result.status==="recovered"){setRecovery(null);setNotice("Vínculo recuperado sem permissões. A senha não foi alterada.");}
+      else setRecovery({clientId,login,status:result.status});
+    },"Não foi possível recuperar o vínculo.");
+    if(getActiveClientId()!==clientId){setRecovery(null);return;}
+    if(ok&&action==="recover")await load();
+  }
+
   const shown = (members || []).filter((m) => filter === "all" || m.status === filter);
   const isOptIn = (code: string) => OPT_IN_CODES.has(code);
   const groups = useMemo(() => (catalog?.modules || []).map((m) => ({
@@ -254,6 +274,13 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
         </tr>)}</tbody>
       </table></div>}
 
+    <Drawer open={Boolean(supportCreate && recovery?.clientId===clientId)} title="Recuperar vínculo" width="lg" description="Use a referência da tentativa de criação interrompida. Nenhuma conta será recriada e a senha não será alterada." onClose={()=>{if(!busy)setRecovery(null);}}>
+      {recovery?<form className="usersForm" onSubmit={recoverLink}>
+        <label className="ds-field">Referência da criação<input required maxLength={31} value={recovery.login} autoCapitalize="none" spellCheck={false} onChange={e=>setRecovery({clientId,login:e.target.value})}/></label>
+        {recovery.status==="pending"?<p role="status">A identidade não foi confirmada. Solicite revisão técnica antes de tentar criar outra conta.</p>:recovery.status==="identified"?<p role="status">Identidade registrada; é possível tentar concluir o vínculo após nova verificação.</p>:recovery.status==="completed"?<p role="status">A criação foi concluída anteriormente. Consulte a lista, inclusive inativos. Não será recriado um vínculo removido.</p>:null}
+        <div className="usersFormActions"><button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setRecovery(null)}>Fechar</button><button className="ds-button is-primary" disabled={Boolean(busy)||recovery.status==="completed"}>{recovery.status==="identified"?"Recuperar vínculo":"Consultar tentativa"}</button></div>
+      </form>:null}
+    </Drawer>
     {independentPilot && delegating && catalog ? <IndependentPermissionsEditor key={delegating.user_id} clientId={clientId} member={delegating} catalog={catalog} onClose={()=>setDelegating(null)} onSaved={()=>{const own=delegating.user_id===myUserId;setDelegating(null);setNotice(own?"Permissões atualizadas. Atualize a página para refletir seus acessos.":"Permissões atualizadas.");void load();}}/>:null}
     {!independentPilot && areasFor && areas ? <MemberDepartmentsEditor member={areasFor} catalog={areas.catalog} current={areas.by_user[areasFor.user_id] || []}
       onClose={() => setAreasFor(null)} onSaved={(saved) => {
@@ -315,6 +342,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
           </div>
         </fieldset> : null}
         </> : null}
+        {editing.supportCreate?<button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>{setEditing(null);setRecovery({clientId,login:""});}}>Recuperar vínculo de uma criação anterior</button>:null}
         <div className="usersFormActions"><button type="button" className="ds-button" onClick={() => setEditing(null)}>Cancelar</button>
           <button className="ds-button is-primary" disabled={Boolean(busy)}>{busy === "save" ? "Salvando…" : editing.member ? "Salvar permissões" : "Criar usuário"}</button></div>
       </form> : null}

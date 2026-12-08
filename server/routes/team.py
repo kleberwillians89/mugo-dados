@@ -27,7 +27,7 @@ class TeamRoute(APIRoute):
                 return await handler(request)
             except RequestValidationError as exc:
                 if request.method != "POST" or not (
-                    self.path.endswith("/members") or self.path.endswith("/password") or self.path.endswith("/members/independent")
+                    self.path.endswith("/members") or self.path.endswith("/password") or self.path.endswith("/members/independent") or self.path.endswith("/members/support-independent")
                 ):
                     raise
                 # Validation errors can include the input, including credentials.
@@ -341,6 +341,22 @@ async def team_support_create(body: IndependentNewMember, client_id: Optional[st
     cid,uid=await _support_actor(client_id,authorization)
     try:
         return await create(cid,uid,body.name,body.alias,body.password,support=True)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
+class SupportRecoveryInput(Strict):
+    login: str = Field(min_length=20,max_length=31)
+    action: Literal["inspect","recover"]
+
+
+@router.post("/members/support-recover")
+async def team_support_recover(body: SupportRecoveryInput,client_id: Optional[str] = Query(default=None),
+                               authorization: Optional[str] = Header(default=None)):
+    from services.independent_member_create import recover
+    cid,uid=await _support_actor(client_id,authorization)
+    try:
+        return await recover(cid,uid,body.login,confirm=body.action=="recover")
     except AccessError as exc:
         raise _fail(exc) from None
 

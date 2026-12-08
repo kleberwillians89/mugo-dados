@@ -8,7 +8,7 @@ const team = vi.hoisted(() => ({
   getTeamCatalog: vi.fn(async () => ({ modules: [], permissions: [], presets: [{ code: "visualizacao", label: "Visualização", view_all: true, access_total: false, codes: [] }] })),
   listTeamMembers: vi.fn(async () => ({ items: [] as unknown[] })),
   getTeamDepartments: vi.fn(async () => ({ catalog: [], by_user: {} })),
-  searchLinkableAccounts: vi.fn(), linkExistingMember: vi.fn(), createTeamMember: vi.fn(), createIndependentSupportMember: vi.fn(), removeTeamMember: vi.fn(),
+  searchLinkableAccounts: vi.fn(), linkExistingMember: vi.fn(), createTeamMember: vi.fn(), createIndependentSupportMember: vi.fn(), recoverIndependentSupportMember: vi.fn(), removeTeamMember: vi.fn(),
 }));
 vi.mock("../app/team", async (original) => ({ ...(await original<typeof import("../app/team")>()), ...team }));
 vi.mock("../app/activeClient", () => ({ getActiveClientId: () => "m2", getActiveClientName: () => "M2" }));
@@ -109,4 +109,26 @@ describe("Suporte global: criação independente", () => {
     expect(button("+ Novo usuário")).toBeUndefined();
     expect(team.createIndependentSupportMember).not.toHaveBeenCalled();
   });
+});
+
+it("consulta e recupera somente a referência explícita", async () => {
+  team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:true,guarded:true,can_support:true});
+  const login="mgi-ana-123456789abc";
+  team.recoverIndependentSupportMember.mockResolvedValueOnce({client_id:"m2",login,status:"identified"}).mockResolvedValueOnce({client_id:"m2",login,status:"recovered"});
+  const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+  try {
+    await show(<Users canManage isTeam />);
+    await act(async()=>button("+ Novo usuário")!.click());
+    await act(async()=>button("Recuperar vínculo de uma criação anterior")!.click());
+    const form=host.querySelector("form")!;
+    expect(form.querySelectorAll("input")).toHaveLength(1);
+    await type(form.querySelector("input")!,login);
+    await act(async()=>{form.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));});
+    expect(team.recoverIndependentSupportMember).toHaveBeenCalledWith("m2",login,"inspect");
+    expect(host.textContent).toContain("Identidade registrada");
+    await act(async()=>{form.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));});
+    expect(team.recoverIndependentSupportMember).toHaveBeenCalledWith("m2",login,"recover");
+    expect(host.textContent).toContain("Vínculo recuperado");
+    expect(team.createIndependentSupportMember).not.toHaveBeenCalled();
+  } finally {confirm.mockRestore();team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:false,guarded:false,can_support:true});}
 });
