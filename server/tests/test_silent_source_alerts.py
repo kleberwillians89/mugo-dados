@@ -189,3 +189,46 @@ class StalledSourceNoticeTests(unittest.TestCase):
         self.assertIn("Google Analytics não atualizam desde segunda (30/11)", ga4["message"])
         self.assertEqual(ga4["level"], 3)  # sobe a cada 3 dias: WhatsApp não repete toda hora
         self.assertTrue(ga4["urgent"])
+
+
+class PaidWithoutSpendTests(unittest.TestCase):
+    """Meta/Google respondeu e não havia gasto: a fonte está em dia, não atrasada."""
+
+    def test_no_spend_run_counts_as_fresh_sync(self):
+        now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+        row = {"id": "c1", "client_id": "roove", "platform": "meta_ads", "ad_account_id": "act_1", "status": "active"}
+        old = {"client_id": "roove", "connection_id": "c1", "ad_account_id": "act_1", "job_name": "meta_ads_hourly_sync",
+               "status": "success", "started_at": "2026-12-02T02:45:00+00:00", "finished_at": "2026-12-02T02:46:00+00:00",
+               "payload_json": {"sync_outcome": "success", "collection_complete": True, "read_model_refreshed": True,
+                                "date_range": {"since": "2026-11-08", "until": "2026-12-02"}}}
+        quiet = {"client_id": "roove", "connection_id": "c1", "ad_account_id": "act_1", "job_name": "meta_ads_hourly_sync",
+                 "status": "skipped", "started_at": "2026-12-08T09:05:00+00:00", "finished_at": "2026-12-08T09:05:30+00:00",
+                 "payload_json": {"sync_outcome": "no_data", "date_range": {"since": "2026-12-01", "until": "2026-12-08"}}}
+        daily = [{"metric_date": "2026-12-01", "meta_spend": 10}]
+        result = health.compose_source("meta_ads", row, [old, quiet], [], daily, "2026-11-09", "2026-12-08", now=now)
+        self.assertEqual(result["state"], "synced")
+        self.assertEqual(result["last_successful_sync_at"], "2026-12-08T09:05:30+00:00")
+        self.assertEqual(mn.stalled_sources([{**result, "connected": True}], now), [])
+
+    def test_ga4_without_data_is_unchanged(self):
+        now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+        row = {"id": "g1", "client_id": "x", "provider": "ga4", "status": "connected", "metadata": {"ga4_property_id": "1"}}
+        quiet = {"client_id": "x", "connection_id": "g1", "job_name": "ga4_sync_cron", "status": "skipped",
+                 "started_at": "2026-12-08T09:00:00+00:00", "finished_at": "2026-12-08T09:01:00+00:00",
+                 "payload_json": {"sync_outcome": "no_data"}}
+        result = health.compose_source("ga4", row, [quiet], [], [], "2026-11-09", "2026-12-08", now=now)
+        self.assertIsNone(result["last_successful_sync_at"])
+
+
+class McpUsesHealthClockTests(unittest.IsolatedAsyncioTestCase):
+    async def test_newer_health_sync_wins_for_paid_and_commerce(self):
+        from mcp_readonly import tools
+        health = {"sources": [
+            {"provider": "meta_ads", "connected": True, "last_successful_sync_at": "2026-12-08T09:05:30+00:00"},
+            {"provider": "fbits", "connected": True, "last_successful_sync_at": "2026-12-08T10:00:00+00:00"},
+            {"provider": "ga4", "connected": True, "last_successful_sync_at": "2026-12-08T09:00:00+00:00"},
+            {"provider": "shopify", "connected": False, "last_successful_sync_at": "2026-12-08T10:00:00+00:00"},
+        ]}
+        with patch("services.data_health.client_data_health", AsyncMock(return_value=health)):
+            out = await tools.paid_last_sync("curavino", {"start": "2026-11-09", "end": "2026-12-08"})
+        self.assertEqual(out, {"meta": "2026-12-08T09:05:30+00:00", "fbits": "2026-12-08T10:00:00+00:00"})
