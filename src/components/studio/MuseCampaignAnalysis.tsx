@@ -93,7 +93,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
         <h2 className="ds-sectionTitle">Análise de campanhas</h2>
         <p className="ds-caption">Gestão das campanhas ativas com aprendizado do histórico.</p>
       </div></div>
-      <span className="muse-readonly">Somente leitura</span>
+      <span className="muse-readonly">{onManage ? "Execução com aprovação" : "Somente leitura"}</span>
     </div>
     <div className="muse-plan-context">
       <strong>Orçamento do mês</strong>
@@ -113,12 +113,12 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
       <div className="muse-result-header"><FileText size={20}/><div><strong>Relatório de inteligência</strong><p className="ds-caption">{result.date_range?.since} a {result.date_range?.until} · {result.campaigns.length} {result.campaigns.length === 1 ? "campanha" : "campanhas"}</p></div></div>
       <p className="ds-caption">{result.providers ? result.providers.join(" + ") || "IA indisponível" : "Muse"}{result.partial ? " · Relatório parcial." : ""}</p>
       <div className="muse-plan-context"><strong>{activeCount} campanhas ativas · {(result.campaigns.length - activeCount)} referências históricas</strong><p>As recomendações operacionais são direcionadas às campanhas ativas. O histórico orienta novos testes.</p></div>
-      <div className="muse-summary"><h3>Diagnóstico da gestão</h3><AnalysisText value={result.analysis.split(/\n##\s+(?:Evidências|Próximas ações|Limitações)/i)[0]}/></div>
+      
       {result.recommendations?.length ? <div className="muse-recommendations"><h3>Prioridades das campanhas ativas</h3>{result.recommendations.map((item,i) => <div className="muse-recommendation" key={`${item.campaign_id}-${i}`}><small>Prioridade {i+1} · Meta Ads</small><strong>{item.campaign_name || item.campaign_id}</strong><p>{item.action}</p>{item.operation === "reduce_budget" && typeof item.current_daily_budget === "number" && typeof item.proposed_daily_budget === "number" ? <div className="muse-plan-context"><strong>Proposta de redução diária</strong><p>{item.current_daily_budget.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} → {item.proposed_daily_budget.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</p>{onManage && !approval[item.campaign_id] ? <button type="button" className="ds-button" onClick={() => void approve(item.campaign_id, item.current_daily_budget!, item.proposed_daily_budget!)}>Aprovar redução na Meta</button> : null}{approval[item.campaign_id] ? <p role="status">{approval[item.campaign_id]}</p> : null}</div> : item.operation === "pause" ? <div><p><strong>Proposta: pausar campanha inteira</strong></p>{onManage && !approval[item.campaign_id] ? <button type="button" className="ds-button" onClick={() => void pause(item.campaign_id, item.campaign_name || item.campaign_id)}>Aprovar pausa na Meta</button> : null}{approval[item.campaign_id] ? <p role="status">{approval[item.campaign_id]}</p> : null}</div> : null}<p><strong>Justificativa:</strong> {item.reason}</p><p><strong>Risco:</strong> {item.risk}</p><small>Alterações exigem confirmação do gestor.</small>{onManage ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Revisar verba e criativos desta campanha</button> : null}</div>)}</div> : null}
-      <details className="muse-diagnostic"><summary>Relatório completo e evidências</summary><AnalysisText value={result.analysis}/></details>
+      <details className="muse-diagnostic"><summary>Diagnóstico completo e evidências</summary><AnalysisText value={result.analysis}/></details>
       <details className="muse-diagnostic"><summary>Histórico desta sessão ({history.length})</summary>{history.map((entry, i) => <details key={entry.at + i}><summary>{new Date(entry.at).toLocaleString("pt-BR")} · {entry.days} dias</summary><AnalysisText value={entry.result.analysis}/></details>)}</details>
       {!result.recommendations?.length ? <p className="ds-caption">Nenhuma recomendação operacional validada para campanhas ativas neste relatório.</p> : null}
-      {onManage ? <button type="button" className="ds-button is-primary" onClick={() => onManage()}>Revisar campanhas no Meta Ads</button> : null}
+      {onManage ? <button type="button" className="ds-button is-primary" onClick={() => onManage()}>Gerenciar campanhas no MugôVerso</button> : null}
       <p className="ds-caption muse-note">Análise gerada por IA. Revise as recomendações antes de alterar campanhas.</p>
     </div> : !busy && !error ? <div className="muse-empty">Selecione o período e gere uma análise das suas campanhas Meta.</div> : null}
   </section>;
