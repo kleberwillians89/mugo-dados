@@ -149,6 +149,15 @@ REVIEWED_ROUTES = {
     ("GET", "/api/google/ga4/campaigns", "routes.google", "ga4_campaigns"): (("google",), ("google.view",)),
     ("GET", "/api/google/ga4/events", "routes.google", "ga4_events"): (("google",), ("google.view",)),
     ("GET", "/api/google/ads/report", "routes.google", "google_ads_report"): (("google",), ("google.view",)),
+    # Order views and the existing Shopify customers tab belong to Ecommerce.
+    ("GET", "/api/fbits/dashboard", "routes.fbits", "fbits_dashboard"): (("ecommerce",), ("ecommerce.view",)),
+    ("GET", "/api/fbits/orders/summary", "routes.fbits", "fbits_orders_summary"): (("ecommerce",), ("ecommerce.view",)),
+    ("GET", "/api/fbits/orders", "routes.fbits", "fbits_orders"): (("ecommerce",), ("ecommerce.view",)),
+    ("GET", "/api/shopify/customers", "routes.shopify", "shopify_customers"): (("ecommerce",), ("ecommerce.view",)),
+    # Consolidated CRM identity/history is a separate capability. A shared
+    # customers.view code granted by Email Marketing is not sufficient.
+    ("GET", "/api/customers", "routes.customers", "customers_list"): (("crm",), ("customers.view",)),
+    ("GET", "/api/customers/{customer_id}", "routes.customers", "customers_detail"): (("crm",), ("customers.view",)),
 }
 
 # Shared editorial configuration belongs to the tenant, not a purchased
