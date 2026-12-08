@@ -964,9 +964,10 @@ async def _effective_campaign_delivery(campaign_id: str, token: str) -> str:
     return "UNKNOWN"
 
 
-async def list_meta_campaigns(client_id: str, *, include_finished: bool = False) -> List[Dict[str, Any]]:
+async def list_meta_campaigns(client_id: str, *, include_finished: bool = False,
+                              account: Dict[str, str] | None = None) -> List[Dict[str, Any]]:
     """Campanhas da conta de anúncios; a visão geral inclui arquivadas e datas de encerramento."""
-    account = await _ad_account(client_id)
+    account = account or await _ad_account(client_id)
     statuses = ["ACTIVE", "PAUSED", "IN_PROCESS", "WITH_ISSUES", "CAMPAIGN_PAUSED",
                 "PENDING_REVIEW", "DISAPPROVED"]
     if include_finished:

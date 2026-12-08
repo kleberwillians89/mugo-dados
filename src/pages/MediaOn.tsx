@@ -27,6 +27,7 @@ import "../styles/goals.css";
 import GoogleAdsPanel, { type GooglePrepareRequest } from "../components/studio/GoogleAdsPanel";
 import MediaCampaignHub from "../components/studio/MediaCampaignHub";
 import MediaLiveCampaigns from "../components/studio/MediaLiveCampaigns";
+import GoogleCampaignQuickActions from "../components/studio/GoogleCampaignQuickActions";
 import MediaNow from "../components/studio/MediaNow";
 import MediaClientCampaigns from "../components/studio/MediaClientCampaigns";
 import { listBriefs, type Brief } from "../app/briefs";
@@ -58,6 +59,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
   const [liveRead, setLiveRead] = useState<LiveRead | null>(null);
   const [reviewCampaignId, setReviewCampaignId] = useState<string | undefined>();
   const [prepare, setPrepare] = useState<PrepareRequest>(null);
+  const [showGoogleActions, setShowGoogleActions] = useState(false);
   const [googlePrepare, setGooglePrepare] = useState<GooglePrepareRequest>(null);
   const [mediaBriefs, setMediaBriefs] = useState<Brief[]>([]);
   const [selectedBriefId, setSelectedBriefId] = useState("");
@@ -337,17 +339,27 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
             <div className="mediaAdCreation" id="media-campaign-builder">
               {creationChannel === "meta" && canManage
                 ? <MetaAdsPanel month={month} objective={objective} daysLeft={strategy?.days || 14} request={prepare} reviewCampaignId={reviewCampaignId} />
-                : <GoogleAdsPanel request={googlePrepare} />}
+                : <GoogleAdsPanel key={clientId} request={googlePrepare} />}
             </div>
           </> : null}
         </> : null}
       </section> : null}
       {canManage ? <MediaClientCampaigns onIntelligence={() => setTab("inteligencia")} onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setBuilding(true); setCreationChannel("meta"); } : undefined} /> : null}
+      {canManage && clientId ? <details className="ds-section" onToggle={event => setShowGoogleActions(event.currentTarget.open)}>
+        <summary>Ajustes rápidos no Google Ads</summary>
+        {showGoogleActions ? <GoogleCampaignQuickActions key={clientId} clientId={clientId}
+          canAct={canManageCampaigns} onIntelligence={() => setTab("inteligencia")} /> : null}
+      </details> : null}
       <MediaNow showRecommendations={false} googleOnly={canManage}
         reportLink={canView("google") ? <a className="ds-button" href={getPathForRoute("google")}>Relatório do Google</a> : null}
         history={canManage ? undefined : <MediaLiveCampaigns defaultFilter="encerrada" fixedFilter title="Campanhas encerradas na Meta" />} />
     </> : null}
-    {planning ? <MediaLiveRead onData={setLiveRead} /> : null}
+    {planning ? <details className="ds-section">
+      <summary>Consultar campanhas no ar</summary>
+      <p className="ds-caption">O diagnóstico consolidado fica na aba Inteligência.</p>
+      <button type="button" className="ds-button" onClick={() => setTab("inteligencia")}>Abrir Inteligência</button>
+      <MediaLiveRead autoLoad={false} onData={setLiveRead} />
+    </details> : null}
     {planning ? <>
     {canManage ? <MediaKpiStrip onOpen={(target) => { navigateToAppRoute(target); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} /> : null}
     {canManage ? <MediaGoals onOpenPlanning={() => { requestGoalsSection(); navigateToAppRoute("planning"); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} /> : null}

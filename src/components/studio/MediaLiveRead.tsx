@@ -23,7 +23,7 @@ function keyNumbers(objective: string, n: LiveReadNumbers): [string, string][] {
 }
 
 /** Leitura da IA das campanhas no ar: todas as ativas da Meta (ao vivo) e do Google (sincronização diária). */
-export default function MediaLiveRead({ onData }: { onData?: (data: LiveRead) => void }) {
+export default function MediaLiveRead({ onData, autoLoad = true }: { onData?: (data: LiveRead) => void; autoLoad?: boolean }) {
   const [data, setData] = useState<LiveRead | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +34,7 @@ export default function MediaLiveRead({ onData }: { onData?: (data: LiveRead) =>
     catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível ler as campanhas agora."); }
     finally { setBusy(false); }
   }, [onData]);
-  useEffect(() => { void load(false); }, [load]);
+  useEffect(() => { if (autoLoad) void load(false); }, [autoLoad, load]);
 
   return <section className="studioCard mediaLiveRead" aria-labelledby="media-live-read" data-testid="media-live-read">
     <div className="ds-sectionHead"><div className="ds-sectionHeadText">
