@@ -131,6 +131,11 @@ REVIEWED_ROUTES = {
     ("GET", "/api/clients/{client_id}/studio/social-report/strategic/{analysis_id}", "routes.studio", "strategic_report_read"): (("reports",), ("social_report.view",)),
     ("POST", "/api/clients/{client_id}/studio/social-report/strategic/{analysis_id}/capture", "routes.studio", "strategic_report_capture"): (("reports",), ("social_report.view","social_report.edit")),
     ("GET", "/api/google/ga4/hourly", "routes.google", "ga4_hourly"): (("google",), ("google.view",)),
+    ("GET", "/api/google/ga4/report", "routes.google", "ga4_report"): (("google",), ("google.view",)),
+    ("GET", "/api/google/ga4/channels", "routes.google", "ga4_channels"): (("google",), ("google.view",)),
+    ("GET", "/api/google/ga4/campaigns", "routes.google", "ga4_campaigns"): (("google",), ("google.view",)),
+    ("GET", "/api/google/ga4/events", "routes.google", "ga4_events"): (("google",), ("google.view",)),
+    ("GET", "/api/google/ads/report", "routes.google", "google_ads_report"): (("google",), ("google.view",)),
 }
 
 # Shared editorial configuration belongs to the tenant, not a purchased

@@ -229,6 +229,41 @@ async def ga4_sync(
         )
 
 
+async def _ga4_investment_scope(client_id: str, authorization: str | None) -> dict:
+    """Additional source authorization for the two mixed GA4 reports.
+
+    Caller already passed canonical tenant/route authorization. Preserve legacy
+    and internal flows. Never infer access to Meta from the Google contract.
+    """
+    from services.commercial_access import pilot_selected, contract_for
+    from services.commercial_delegation import project_codes
+    from services.member_departments import global_department_admin
+    from services.team_access import _member_access
+
+    if not pilot_selected(client_id):
+        return {}
+    uid = await require_user_id(authorization)
+    try:
+        if await global_department_admin(uid):
+            return {}
+        access = await _member_access(client_id, uid, fresh=True)
+        if not access or access["status"] != "active":
+            raise HTTPException(403, "Acesso à empresa indisponível.")
+        if access["role"] == "account_manager":
+            return {}
+        contract = await contract_for(client_id, fresh=True)
+        if contract is None:
+            return {}
+        codes = project_codes(contract["module_keys"], access["codes"])
+        if "google" not in contract["module_keys"] or "google.view" not in codes:
+            raise HTTPException(403, "Acesso ao Google indisponível.")
+        return {} if "meta" in contract["module_keys"] and "meta.view" in codes else {"include_meta": False}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, "Não foi possível verificar as fontes autorizadas.") from None
+
+
 @router.get("/api/google/ga4/report")
 async def ga4_report(
     start: str | None = Query(default=None),
@@ -255,10 +290,12 @@ async def ga4_report(
     try:
         await require_user_id(authorization)
         period = resolve_ga4_report_period(start=start, end=end, days=days)
+        investment_scope = await _ga4_investment_scope(client_id, authorization)
         payload = await build_ga4_report(
             client_id=client_id,
             property_id=property_id,
             period=period,
+            **investment_scope,
         )
         _log_endpoint_done(
             endpoint=endpoint,
@@ -421,10 +458,12 @@ async def ga4_campaigns(
     try:
         await require_user_id(authorization)
         period = resolve_ga4_report_period(start=start, end=end, days=days)
+        investment_scope = await _ga4_investment_scope(client_id, authorization)
         payload = await build_ga4_campaigns_report(
             client_id=client_id,
             property_id=property_id,
             period=period,
+            **investment_scope,
         )
         _log_endpoint_done(
             endpoint=endpoint,

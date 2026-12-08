@@ -151,10 +151,12 @@ def _spend_by_unique_name(rows: List[Dict[str, Any]], *, spend_key: str) -> Dict
     return {name: round(value, 2) for name, value in spend.items() if len(ids_by_name[name]) == 1}
 
 
-async def campaign_investments(client_id: str, start: str, end: str) -> Dict[str, Dict[str, float]]:
+async def campaign_investments(client_id: str, start: str, end: str, *, include_meta: bool = True) -> Dict[str, Dict[str, float]]:
     """Investimento por plataforma e nome; falha de uma plataforma não derruba o relatório."""
     out: Dict[str, Dict[str, float]] = {}
     for provider, loader in (("google_ads", _google_ads_spend), ("meta_ads", _meta_spend)):
+        if provider == "meta_ads" and not include_meta:
+            continue
         try:
             out[provider] = await loader(client_id, start, end)
         except Exception as exc:  # noqa: BLE001 — só o tipo vai para o log
