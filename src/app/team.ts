@@ -43,6 +43,11 @@ export const saveIndependentDelegation = (clientId:string,userId:string,revision
 const adminPermissionsPath = (clientId:string,userId:string) => `/api/team/members/${encodeURIComponent(userId)}/admin-permissions?client_id=${encodeURIComponent(clientId)}`;
 export const readIndependentAdminPermissions = (clientId:string,userId:string) => http<IndependentDelegation>(adminPermissionsPath(clientId,userId),{cache:"no-store"});
 export const saveIndependentAdminPermissions = (clientId:string,userId:string,revision:string,codes:string[]) => http<{codes:string[]}>(adminPermissionsPath(clientId,userId),json("PUT",{revision,codes}));
+export type IndependentSupportConfig = {client_id:string;independent:boolean;guarded:boolean;can_support:boolean};
+export const getIndependentSupportConfig = (clientId:string) => http<IndependentSupportConfig>(`/api/team/independent-support?client_id=${encodeURIComponent(clientId)}`,{cache:"no-store"});
+const supportAdminPath = (clientId:string,userId:string) => `/api/team/members/${encodeURIComponent(userId)}/support-admin?client_id=${encodeURIComponent(clientId)}`;
+export const readIndependentSupportAdmin = (clientId:string,userId:string) => http<{client_id:string;user_id:string;revision:string;role:string;canonical_admin:boolean}>(supportAdminPath(clientId,userId),{cache:"no-store"});
+export const changeIndependentSupportAdmin = (clientId:string,userId:string,revision:string,action:"promote"|"demote") => http(supportAdminPath(clientId,userId),json("POST",{revision,action}));
 export const createIndependentMember = (clientId:string,input:{name:string;alias:string;password:string}) =>
   http<{user_id:string;login:string;account_created:boolean;password_applied:boolean;email_confirmed:boolean}>(`/api/team/members/independent?client_id=${encodeURIComponent(clientId)}`,json("POST",input));
 export const changeIndependentLocalAdmin = (clientId:string,userId:string,action:"promote"|"demote") =>

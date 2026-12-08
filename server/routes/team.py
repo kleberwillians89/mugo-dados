@@ -302,6 +302,65 @@ async def team_admin_permissions_save(user_id: str, body: DelegationInput, clien
         raise _fail(exc) from None
 
 
+async def _support_actor(client_id: Optional[str], authorization: Optional[str]) -> tuple[str,str]:
+    from services.member_departments import global_department_admin
+    if not client_id or not client_id.strip():
+        raise HTTPException(400,"Informe a empresa.")
+    uid=await require_user_id(authorization)
+    if not await global_department_admin(uid):
+        raise HTTPException(403,"Acesso exclusivo da administração global Mugô.")
+    cid=await require_client_read(client_id,authorization)
+    return cid,uid
+
+
+@router.get("/independent-support")
+async def team_support_config(client_id: Optional[str] = Query(default=None),
+                              authorization: Optional[str] = Header(default=None)):
+    from services.tenant_commercial_config import get_configuration
+    from services.member_departments import global_department_admin
+    if not client_id or not client_id.strip():
+        raise HTTPException(400,"Informe a empresa.")
+    cid=await require_client_read(client_id,authorization)
+    uid=await require_user_id(authorization)
+    if not await is_agency_user(authorization,cid):
+        raise HTTPException(403,"Acesso exclusivo da equipe Mugô.")
+    try:
+        config=await get_configuration(cid)
+        if config.get("client_id")!=cid or type(config.get("membership_guard_enabled")) is not bool:
+            raise ValueError("invalid_support_config")
+        return {"client_id":cid,"independent":config.get("operation_mode")=="independent",
+                "guarded":config["membership_guard_enabled"],"can_support":await global_department_admin(uid)}
+    except Exception:
+        raise HTTPException(503,"Não foi possível verificar a administração da empresa.") from None
+
+
+class SupportAdminInput(Strict):
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    action: Literal["promote","demote"]
+
+
+@router.get("/members/{user_id}/support-admin")
+async def team_support_admin_read(user_id: str, client_id: Optional[str] = Query(default=None),
+                                  authorization: Optional[str] = Header(default=None)):
+    from services.independent_support_admin import read
+    cid,uid=await _support_actor(client_id,authorization)
+    try:
+        return await read(cid,uid,user_id)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
+@router.post("/members/{user_id}/support-admin")
+async def team_support_admin_change(user_id: str, body: SupportAdminInput, client_id: Optional[str] = Query(default=None),
+                                    authorization: Optional[str] = Header(default=None)):
+    from services.independent_support_admin import change
+    cid,uid=await _support_actor(client_id,authorization)
+    try:
+        return await change(cid,uid,user_id,body.revision,body.action)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
 class Departments(BaseModel):
     model_config = ConfigDict(extra="forbid")
     departments: List[str] = Field(default_factory=list, max_length=20)

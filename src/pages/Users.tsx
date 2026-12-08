@@ -2,7 +2,7 @@ import { uiMessage as message } from "../app/uiMessage";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
-  OPT_IN_CODES, USERNAME_RE, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
+  OPT_IN_CODES, USERNAME_RE, getIndependentSupportConfig, readIndependentSupportAdmin, changeIndependentSupportAdmin, type IndependentSupportConfig, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
   resetTeamMemberPassword, setTeamMemberStatus, updateTeamMember,
   type PermissionInput, type TeamCatalog, type TeamMember, type TeamPreset,
 } from "../app/team";
@@ -40,6 +40,9 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   const [areasFor, setAreasFor] = useState<TeamMember | null>(null);
   const [linking, setLinking] = useState(false);
   const [delegating,setDelegating]=useState<TeamMember|null>(null);
+  const [support,setSupport]=useState<IndependentSupportConfig|null>(null);
+  const [supportError,setSupportError]=useState(false);
+  const legacyAvailable=!isTeam || (support?.client_id===clientId && !support.guarded);
 
   const load = useCallback(async () => {
     setError(null);
@@ -47,9 +50,13 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       const [cat, list] = await Promise.all([getTeamCatalog(), listTeamMembers()]);
       if (getActiveClientId() !== clientId) return;
       setCatalog(cat); setMembers(list.items);
+      if(isTeam){
+        try{const config=await getIndependentSupportConfig(clientId);if(getActiveClientId()===clientId){if(config.client_id!==clientId)throw new Error("Empresa divergente");setSupport(config);setSupportError(false);}}
+        catch{if(getActiveClientId()===clientId){setSupport(null);setSupportError(true);}}
+      }
       if (!independentPilot) getTeamDepartments().then((d) => { if (getActiveClientId() === clientId) setAreas(d); }).catch(() => setAreas(null));
     } catch (cause) { setError(message(cause, "Não foi possível carregar os usuários.")); }
-  }, [clientId,independentPilot]);
+  }, [clientId,independentPilot,isTeam]);
   useEffect(() => { void load(); }, [load]);
 
   async function run(key: string, fn: () => Promise<unknown>, fallback: string): Promise<boolean> {
@@ -164,6 +171,20 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     if (ok && getActiveClientId()===clientId) { setNotice(action==="promote"?"Administrador da empresa definido.":"Administração retirada. Revise os acessos individuais."); await load(); }
   }
 
+  async function supportAdmin(member:TeamMember,action:"promote"|"demote"){
+    if(getActiveClientId()!==clientId || !support?.can_support || support.client_id!==clientId)return;
+    const who=member.name||member.login;
+    const ok=await run(`support:${member.user_id}`,async()=>{
+      const current=await readIndependentSupportAdmin(clientId,member.user_id);
+      if(getActiveClientId()!==clientId||current.client_id!==clientId||current.user_id!==member.user_id)throw new Error("Empresa ou usuário divergente.");
+      if(!window.confirm(`${action==="promote"?"Definir":"Retirar"} a administração local de ${who} em ${clientName}? As permissões individuais anteriores, inclusive geração de relatórios com IA, serão removidas. A operação será auditada.`))return;
+      if(getActiveClientId()!==clientId)throw new Error("A empresa ativa mudou.");
+      await changeIndependentSupportAdmin(clientId,member.user_id,current.revision,action);
+      if(getActiveClientId()===clientId)setNotice("Administração local atualizada.");
+    },"Não foi possível alterar a administração local.");
+    if(ok&&getActiveClientId()===clientId)await load();
+  }
+
   const shown = (members || []).filter((m) => filter === "all" || m.status === filter);
   const isOptIn = (code: string) => OPT_IN_CODES.has(code);
   const groups = useMemo(() => (catalog?.modules || []).map((m) => ({
@@ -181,9 +202,11 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     <div className="usersToolbar">
       <SegmentedControl ariaLabel="Status" value={filter} onSelect={(id) => setFilter(id as typeof filter)}
         options={[{ id: "active", label: "Ativos" }, { id: "inactive", label: "Inativos" }, { id: "all", label: "Todos" }]} />
-      {canManage && isTeam ? <button type="button" className="ds-button" onClick={() => setLinking(true)}>Adicionar usuário existente</button> : null}
-      {canManage && (!independentPilot || myAccessTotal) ? <button type="button" className="ds-button is-primary" onClick={openNew} disabled={!catalog}>+ Novo usuário</button> : null}
+      {canManage && isTeam && legacyAvailable ? <button type="button" className="ds-button" onClick={() => setLinking(true)}>Adicionar usuário existente</button> : null}
+      {canManage && legacyAvailable && (!independentPilot || myAccessTotal) ? <button type="button" className="ds-button is-primary" onClick={openNew} disabled={!catalog}>+ Novo usuário</button> : null}
     </div>
+    {isTeam && supportError ? <p role="alert">Não foi possível verificar a configuração administrativa. As alterações de vínculos estão indisponíveis.</p>:null}
+    {isTeam && support?.guarded ? <p className="usersMuted">Administração independente: utilize os fluxos revisados de suporte. As operações antigas de vínculos estão bloqueadas.</p>:null}
     {error ? <div className="ds-notice is-negative" role="alert"><p className="ds-noticeTitle">{error}</p>{!members ? <button type="button" className="ds-button" onClick={() => void load()}>Tentar novamente</button> : null}</div> : null}
     {notice ? <div className="ds-notice is-positive" role="status"><p className="ds-noticeTitle">{notice}</p></div> : null}
     {secret ? <div className="ds-notice is-warning usersSecret" role="status">
@@ -211,14 +234,14 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
             {catalog && m.status==="active" ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating(m)}>Permissões</button>:null}
             {myAccessTotal ? <>{m.status==="active" ? <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"promote")}>Tornar administrador</button>:null}<button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void toggleStatus(m)}>{m.status==="active"?"Desativar":"Reativar"}</button>
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void remove(m)}>Remover</button></>:null}
-          </div>:canManage && myAccessTotal && m.status==="active" && m.access_total && ["client_admin","owner","admin"].includes(m.role) && !m.is_global_role ? <><div className="usersActions">{catalog && m.preset==="administrador" ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating(m)}>Permissões</button>:null}{m.user_id!==myUserId ? <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"demote")}>Retirar administração</button>:null}</div></>:null) : canManage && !m.is_global_role ? <div className="usersActions">
+          </div>:canManage && myAccessTotal && m.status==="active" && m.access_total && ["client_admin","owner","admin"].includes(m.role) && !m.is_global_role ? <><div className="usersActions">{catalog && m.preset==="administrador" ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating(m)}>Permissões</button>:null}{m.user_id!==myUserId ? <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"demote")}>Retirar administração</button>:null}</div></>:null) : canManage && !m.is_global_role && legacyAvailable ? <div className="usersActions">
             <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => openEdit(m)}>Permissões</button>
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void resetPassword(m)}>Nova senha</button>
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void toggleStatus(m)}>{m.status === "active" ? "Desativar" : "Reativar"}</button>
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={() => void remove(m)}>Remover</button>
-          </div> : canManage && isTeam && m.is_global_role && m.role === "account_manager" ? <div className="usersActions">
+          </div> : canManage && isTeam && legacyAvailable && m.is_global_role && m.role === "account_manager" ? <div className="usersActions">
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={() => void remove(m)}>Desvincular</button>
-          </div> : null}</td>
+          </div> : null}{isTeam && support?.independent && support.can_support && support.client_id===clientId && !m.is_global_role && m.status==="active" && m.user_id!==myUserId && ["viewer","client_admin","owner","admin"].includes(m.role) ? <div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"promote")}>{m.role==="viewer"?"Tornar administrador local":"Regularizar administração"}</button>{m.role!=="viewer"?<button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"demote")}>Retirar administração local</button>:null}</div>:null}</td>
         </tr>)}</tbody>
       </table></div>}
 
@@ -228,12 +251,12 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
         setAreas((cur) => cur && { ...cur, by_user: { ...cur.by_user, [areasFor.user_id]: saved } });
         setNotice(`Áreas de ${areasFor.name || areasFor.login} salvas.`); setAreasFor(null);
       }} /> : null}
-    <LinkExistingDrawer open={!independentPilot && linking} clientName={clientName} onClose={() => setLinking(false)} onLinked={(who) => {
+    <LinkExistingDrawer open={!independentPilot && legacyAvailable && linking} clientName={clientName} onClose={() => setLinking(false)} onLinked={(who) => {
       setLinking(false);
       setNotice(`${who.name || who.login} agora tem acesso a ${clientName}${who.team ? " e já aparece entre os responsáveis das tarefas" : ""}. Senha e outros acessos não mudaram.`);
       void load();
     }} />
-    <Drawer open={Boolean(editing) && (!independentPilot || !editing?.member)} width="lg" title={editing?.member ? `Permissões de ${editing.member.name || editing.member.login}` : "Novo usuário"}
+    <Drawer open={legacyAvailable && Boolean(editing) && (!independentPilot || !editing?.member)} width="lg" title={editing?.member ? `Permissões de ${editing.member.name || editing.member.login}` : "Novo usuário"}
       description={independentPilot ? "Crie um login interno exclusivo. Depois, conceda os acessos em Permissões." : "Escolha um perfil e ajuste as permissões. Para permitir alterações, habilite também a visualização."} onClose={() => { if (!busy) setEditing(null); }}>
       {editing && catalog ? <form className="usersForm" onSubmit={submit}>
         {!editing.member ? <>
