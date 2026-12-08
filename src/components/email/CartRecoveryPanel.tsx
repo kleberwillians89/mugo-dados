@@ -231,6 +231,7 @@ export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean; onOpe
                 <select value={settings.whatsapp_consent} disabled={!canEdit} onChange={(e) => change({ whatsapp_consent: e.target.value as CartSettings["whatsapp_consent"] })}>
                   <option value="consentimento">Só quem aceitou receber marketing no checkout</option>
                   <option value="consentimento_ou_conversa">Também quem já conversou com a marca no WhatsApp</option>
+                  <option value="todos">Todos com telefone (risco de bloqueio e queda de qualidade do número)</option>
                 </select></label>
             </section>
           ) : null}

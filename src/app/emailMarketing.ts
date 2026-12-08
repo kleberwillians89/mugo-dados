@@ -43,7 +43,7 @@ export type CartStep = { channel: "email" | "whatsapp"; delay_minutes: number };
 export type CartSettings = {
   enabled: boolean; steps: CartStep[]; email_subject: string; email_design: EmailDesign; email_custom_html: string | null; email_consent: "todos" | "consentimento";
   whatsapp_number_id: string | null; whatsapp_template: string | null; whatsapp_language: string;
-  whatsapp_variables: ("nome" | "produto" | "valor" | "link")[]; whatsapp_consent: "consentimento" | "consentimento_ou_conversa";
+  whatsapp_variables: ("nome" | "produto" | "valor" | "link")[]; whatsapp_consent: "consentimento" | "consentimento_ou_conversa" | "todos";
   attribution_days: number; webhooks_registered_at: string | null;
 };
 export type CartStatus = "aberto" | "recuperado" | "comprou_sem_contato" | "expirado" | "sem_contato" | "pausado";

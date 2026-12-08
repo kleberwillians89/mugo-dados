@@ -161,7 +161,7 @@ def clean_settings(patch: Dict[str, Any]) -> Dict[str, Any]:
     if "email_consent" in patch:
         out["email_consent"] = patch["email_consent"] if patch["email_consent"] in ("todos", "consentimento") else "todos"
     if "whatsapp_consent" in patch:
-        out["whatsapp_consent"] = patch["whatsapp_consent"] if patch["whatsapp_consent"] in ("consentimento", "consentimento_ou_conversa") else "consentimento"
+        out["whatsapp_consent"] = patch["whatsapp_consent"] if patch["whatsapp_consent"] in ("consentimento", "consentimento_ou_conversa", "todos") else "consentimento"
     if "whatsapp_number_id" in patch:
         out["whatsapp_number_id"] = _text(patch.get("whatsapp_number_id"), 40) or None
     if "whatsapp_template" in patch:
@@ -361,7 +361,8 @@ async def _send_whatsapp(client_id: str, cart: Dict[str, Any], contact: Dict[str
     to = whatsapp_to(contact.get("phone"))
     if not to:
         return "pulado", "sem telefone", None
-    allowed = bool(cart.get("accepts_marketing"))
+    # "todos": a marca escolheu falar com todo carrinho com telefone (responsabilidade dela pelo opt-in).
+    allowed = bool(cart.get("accepts_marketing")) or settings.get("whatsapp_consent") == "todos"
     if not allowed and settings["whatsapp_consent"] == "consentimento_ou_conversa":
         allowed = await _talked_on_whatsapp(client_id, cart.get("phone_key"))
     if not allowed:
