@@ -543,10 +543,10 @@ def summarize(carts: List[Dict[str, Any]], touches: List[Dict[str, Any]]) -> Dic
             "open": sum(1 for c in carts if c["status"] == "aberto"), "by_channel": by_channel}
 
 
-async def overview(client_id: str, days: int = 30) -> Dict[str, Any]:
+async def overview(client_id: str, days: int = 30, *, include_contact: bool = False) -> Dict[str, Any]:
     from .sales_by_origin import _paged
     since = (_now() - timedelta(days=max(1, min(days, 180)))).isoformat()
-    carts, _ = await _paged(CARTS, select="checkout_id,created_at_shop,value,items,status,steps_done,last_touch_at,recovered_value,recovered_at",
+    carts, _ = await _paged(CARTS, select="checkout_id,created_at_shop,value,items,status,steps_done,last_touch_at,recovered_value,recovered_at" + (",contact_enc,recovery_url,accepts_marketing" if include_contact else ""),
                             filters={"client_id": f"eq.{client_id}", "created_at_shop": f"gte.{since}"}, order="created_at_shop.desc")
     touches, _ = await _paged(TOUCHES, select="checkout_id,step,channel,status,reason,at",
                               filters={"client_id": f"eq.{client_id}", "at": f"gte.{since}"}, order="at.desc")
@@ -557,11 +557,16 @@ async def overview(client_id: str, days: int = 30) -> Dict[str, Any]:
     for c in carts[:50]:
         items = c.get("items") or []
         touch = last_touch.get(c["checkout_id"])
+        contact = _contact(c) if include_contact else {}
         recent.append({"checkout_id": c["checkout_id"], "created_at": c.get("created_at_shop"), "value": _num(c.get("value")),
                        "items": len(items), "first_item": _text((items[0] or {}).get("title"), 80) if items else None,
                        "status": c["status"], "steps_done": int(c.get("steps_done") or 0),
                        "last_touch": {"channel": touch["channel"], "status": touch["status"], "reason": touch.get("reason"), "at": touch["at"]} if touch else None,
-                       "recovered_value": _num(c.get("recovered_value")) or None})
+                       "recovered_value": _num(c.get("recovered_value")) or None,
+                       **({"customer_name": contact.get("first_name"), "phone": contact.get("phone"), "email": contact.get("email"),
+                           "recovery_url": c.get("recovery_url") if valid_recovery_url(c.get("recovery_url")) else None,
+                           "products": [{"title": _text(item.get("title"), 160), "quantity": int(_num(item.get("quantity")) or 1)} for item in items if isinstance(item, dict)],
+                           "accepts_marketing": bool(c.get("accepts_marketing"))} if include_contact else {})})
     settings = await get_settings(client_id)
     from .commerce_context import resolve_commerce_provider
     provider = _text((await resolve_commerce_provider(client_id)).get("provider"), 20).lower() or None

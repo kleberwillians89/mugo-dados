@@ -435,11 +435,16 @@ async def resend_webhook(request: Request):
 # ---------------------------------------------------------------- recuperação de carrinho
 
 @router.get("/api/cart-recovery")
-async def cart_overview(days: int = Query(default=30, ge=1, le=180), client_id: str | None = Query(default=None),
+async def cart_overview(response: Response, include_contact: bool = Query(default=False), days: int = Query(default=30, ge=1, le=180), client_id: str | None = Query(default=None),
                         x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
                         authorization: str | None = Header(default=None)):
     cid = await require_client_read(client_id or x_client_id, authorization)
+    if include_contact:
+        await require_client_role(cid, authorization, allowed_roles=WRITERS)
     try:
+        if include_contact:
+            response.headers["Cache-Control"] = "private, no-store"
+            return {"ok": True, **(await cart_recovery.overview(cid, days, include_contact=True))}
         return {"ok": True, **(await cart_recovery.overview(cid, days))}
     except Exception as exc:  # noqa: BLE001
         raise _fail(exc) from exc
