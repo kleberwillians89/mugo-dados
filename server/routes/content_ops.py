@@ -631,7 +631,7 @@ async def update_opportunity(client_id: str, matrix_id: UUID, opportunity_id: UU
                              authorization: Optional[str] = Header(default=None)):
     cid = await require_client_role(client_id, authorization, allowed_roles=SOCIAL_MEDIA)
     try:
-        return {"opportunity": await matrix.update_opportunity(cid, str(opportunity_id), body.model_dump(exclude_none=True))}
+        return {"opportunity": await matrix.update_opportunity(cid, str(opportunity_id), body.model_dump(exclude_none=True), matrix_id=str(matrix_id))}
     except StudioError as exc:
         raise _http(exc) from None
 
@@ -661,7 +661,7 @@ async def refine_opportunity(client_id: str, matrix_id: UUID, opportunity_id: UU
                              authorization: Optional[str] = Header(default=None)):
     cid = await require_client_role(client_id, authorization, allowed_roles=SOCIAL_MEDIA)
     try:
-        return {"opportunity": await matrix.refine_opportunity(cid, str(opportunity_id), instruction=body.instruction)}
+        return {"opportunity": await matrix.refine_opportunity(cid, str(opportunity_id), instruction=body.instruction, matrix_id=str(matrix_id))}
     except StudioError as exc:
         raise _http(exc) from None
 
@@ -672,7 +672,7 @@ async def create_opportunity_content(client_id: str, matrix_id: UUID, opportunit
     """Cria o conteúdo da pauta na Matriz: gancho, legenda, roteiro e ideia de imagem."""
     cid = await require_client_role(client_id, authorization, allowed_roles=SOCIAL_MEDIA)
     try:
-        return {"opportunity": await matrix.create_content(cid, str(opportunity_id), instruction=body.instruction)}
+        return {"opportunity": await matrix.create_content(cid, str(opportunity_id), instruction=body.instruction, matrix_id=str(matrix_id))}
     except StudioError as exc:
         raise _http(exc) from None
 

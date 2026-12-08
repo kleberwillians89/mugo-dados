@@ -335,9 +335,15 @@ async def get_matrix(client_id: str, matrix_id: str) -> Dict[str, Any]:
             "missing_count": max(0, target - len(active)), "approval_events": events, "opportunities": ops}
 
 
-async def _opportunity(client_id: str, opportunity_id: str) -> Dict[str, Any]:
-    rows = await sb_select(OPPORTUNITIES, select="*", filters={"client_id": f"eq.{client_id}", "id": f"eq.{opportunity_id}"}, limit=1)
-    if not rows:
+async def _opportunity(client_id: str, opportunity_id: str, *, matrix_id: Optional[str] = None) -> Dict[str, Any]:
+    filters = {"client_id": f"eq.{client_id}", "id": f"eq.{opportunity_id}"}
+    if matrix_id is not None:
+        filters["matrix_id"] = f"eq.{matrix_id}"
+    rows = await sb_select(OPPORTUNITIES, select="*", filters=filters, limit=1)
+    if not rows or (matrix_id is not None and (
+        rows[0].get("client_id") != client_id or str(rows[0].get("id")) != opportunity_id
+        or str(rows[0].get("matrix_id")) != matrix_id
+    )):
         raise StudioError("OPPORTUNITY_NOT_FOUND")
     return rows[0]
 
@@ -740,9 +746,9 @@ def _clean_patch(patch: Dict[str, Any]) -> Dict[str, Any]:
     return clean
 
 
-async def update_opportunity(client_id: str, opportunity_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
+async def update_opportunity(client_id: str, opportunity_id: str, patch: Dict[str, Any], *, matrix_id: Optional[str] = None) -> Dict[str, Any]:
     """Equipe edita a oportunidade (texto, plataforma, pilar, semana) ou muda o status (selecionar/descartar)."""
-    current = await _opportunity(client_id, opportunity_id)
+    current = await _opportunity(client_id, opportunity_id, **({"matrix_id": matrix_id} if matrix_id is not None else {}))
     if current.get("calendar_item_id") and set(patch) == {"status"} and patch["status"] in ("descartada", "sugerida"):
         # Discard only the matrix entry; never delete or modify the calendar post.
         status = "descartada" if patch["status"] == "descartada" else "exportada"
@@ -853,9 +859,9 @@ async def set_many_status(client_id: str, matrix_id: str, ids: List[str], status
     return {"updated": len(rows or []), "matrix": await get_matrix(client_id, matrix_id)}
 
 
-async def refine_opportunity(client_id: str, opportunity_id: str, *, instruction: Optional[str]) -> Dict[str, Any]:
+async def refine_opportunity(client_id: str, opportunity_id: str, *, instruction: Optional[str], matrix_id: Optional[str] = None) -> Dict[str, Any]:
     """Reescreve uma oportunidade com a IA (outro ângulo ou o pedido da equipe), mantendo plataforma, pilar e semana."""
-    current = await _opportunity(client_id, opportunity_id)
+    current = await _opportunity(client_id, opportunity_id, **({"matrix_id": matrix_id} if matrix_id is not None else {}))
     if current.get("status") == "exportada" or current.get("calendar_item_id"):
         raise StudioError("OPPORTUNITY_EXPORTED")
     throttle(client_id)
@@ -900,12 +906,12 @@ CONTENT_SCHEMA = obj({"gancho": STR, "legenda": STR, "roteiro": STR, "ideia_imag
 
 
 async def create_content(client_id: str, opportunity_id: str, *, instruction: Optional[str] = None,
-                         throttle_calls: bool = True, manual_fallback: bool = True) -> Dict[str, Any]:
+                         throttle_calls: bool = True, manual_fallback: bool = True, matrix_id: Optional[str] = None) -> Dict[str, Any]:
     """A IA cria o conteúdo da pauta: gancho, legenda, roteiro (cenas/slides/telas) e ideia de imagem.
     ``throttle_calls=False``: a esteira de agentes controla o ritmo dela (2 por vez).
     Sem IA, devolve a pauta como está com ``manual_reason`` (a tela abre para escrever à mão);
     ``manual_fallback=False`` (esteira de agentes) mantém o erro, porque ali não há ninguém para escrever."""
-    current = await _opportunity(client_id, opportunity_id)
+    current = await _opportunity(client_id, opportunity_id, **({"matrix_id": matrix_id} if matrix_id is not None else {}))
     if current.get("status") == "exportada" or current.get("calendar_item_id"):
         raise StudioError("OPPORTUNITY_EXPORTED")
     try:
