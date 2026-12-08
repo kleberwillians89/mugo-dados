@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
-from . import cache, engine
+from . import cache
+from .status import STATUS_BLOCKED, STATUS_OK, STATUS_UNAVAILABLE
 from .safety import strip_internal
 
 LIMIT_KEYS = {
@@ -54,7 +55,7 @@ async def record_run(event: Dict[str, Any]) -> None:
                                                 "p_limit": None, "p_renews_at": None})
     provider = result.get("provider")
     policy = (await provider_policies()).get(provider or "") or {}
-    if result["status"] == engine.STATUS_OK and policy.get("allow_persist") and policy.get("allow_cross_tenant"):
+    if result["status"] == STATUS_OK and policy.get("allow_persist") and policy.get("allow_cross_tenant"):
         ttl = cache.DEFAULT_TTL.get(query.need, 3600)
         await sb_upsert("intel_query_cache", [{
             "query_hash": event.get("query_hash"), "need": query.need, "provider": provider, "status": result["status"],
@@ -115,10 +116,12 @@ async def claim_feature(client_id: str, action: str, *, ref: Optional[str] = Non
     return result if isinstance(result, dict) else {"ok": False, "reason": "budget_unavailable"}
 
 
-async def sync_quotas() -> Dict[str, Any]:
-    """Job: consulta conta/saldo de cada fornecedor configurado e grava em ``intel_providers``."""
+async def sync_quotas(check_accounts: Callable[[], Awaitable[Dict[str, Any]]]) -> Dict[str, Any]:
+    """Job: consulta conta/saldo de cada fornecedor configurado e grava em ``intel_providers``.
+
+    ``check_accounts`` vem de quem chama (o engine), para o store não importar o engine (ciclo)."""
     from ..ig_supabase import sb_rpc
-    report = await engine.check_accounts()
+    report = await check_accounts()
     for name, info in report.items():
         if info.get("status") == "ok" and isinstance(info.get("remaining"), int):
             await sb_rpc("intel_report_quota", {"p_provider": name, "p_remaining": info["remaining"],
@@ -155,6 +158,6 @@ UNAVAILABLE_MESSAGE = ("Novas pesquisas externas estão temporariamente indispon
 
 def user_message(status: str) -> Optional[str]:
     """Texto para o usuário quando o motor não pôde buscar (nunca expõe fornecedor nem saldo)."""
-    if status in (engine.STATUS_BLOCKED, engine.STATUS_UNAVAILABLE):
+    if status in (STATUS_BLOCKED, STATUS_UNAVAILABLE):
         return UNAVAILABLE_MESSAGE
     return None
