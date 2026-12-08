@@ -548,11 +548,13 @@ async def overview(client_id: str, days: int = 30, *, include_contact: bool = Fa
     since = (_now() - timedelta(days=max(1, min(days, 180)))).isoformat()
     carts, _ = await _paged(CARTS, select="checkout_id,created_at_shop,value,items,status,steps_done,last_touch_at,recovered_value,recovered_at" + (",contact_enc,recovery_url,accepts_marketing" if include_contact else ""),
                             filters={"client_id": f"eq.{client_id}", "created_at_shop": f"gte.{since}"}, order="created_at_shop.desc")
-    touches, _ = await _paged(TOUCHES, select="checkout_id,step,channel,status,reason,at",
+    touches, _ = await _paged(TOUCHES, select="checkout_id,step,channel,status,reason,at,provider_id",
                               filters={"client_id": f"eq.{client_id}", "at": f"gte.{since}"}, order="at.desc")
     last_touch: Dict[str, Dict[str, Any]] = {}
+    history: Dict[str, List[Dict[str, Any]]] = {}
     for t in touches:
         last_touch.setdefault(t["checkout_id"], t)
+        history.setdefault(t["checkout_id"], []).append({k: t.get(k) for k in ("step", "channel", "status", "reason", "at", "provider_id")})
     recent = []
     for c in carts[:50]:
         items = c.get("items") or []
@@ -565,6 +567,7 @@ async def overview(client_id: str, days: int = 30, *, include_contact: bool = Fa
                        "recovered_value": _num(c.get("recovered_value")) or None,
                        **({"customer_name": contact.get("first_name"), "phone": contact.get("phone"), "email": contact.get("email"),
                            "recovery_url": c.get("recovery_url") if valid_recovery_url(c.get("recovery_url")) else None,
+                           "history": history.get(c["checkout_id"], []),
                            "products": [{"title": _text(item.get("title"), 160), "quantity": int(_num(item.get("quantity")) or 1)} for item in items if isinstance(item, dict)],
                            "accepts_marketing": bool(c.get("accepts_marketing"))} if include_contact else {})})
     settings = await get_settings(client_id)
