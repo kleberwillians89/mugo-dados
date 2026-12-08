@@ -158,6 +158,9 @@ REVIEWED_ROUTES = {
     # customers.view code granted by Email Marketing is not sufficient.
     ("GET", "/api/customers", "routes.customers", "customers_list"): (("crm",), ("customers.view",)),
     ("GET", "/api/customers/{customer_id}", "routes.customers", "customers_detail"): (("crm",), ("customers.view",)),
+    # Manual creation is independent of Briefing, other sources and paid AI.
+    ("POST", "/api/clients/{client_id}/studio/documents", "routes.content_ops", "create_document"): (("social_media",), ("social_media.view", "social_media.edit")),
+    ("POST", "/api/clients/{client_id}/studio/projects/{kind}", "routes.studio", "create_project_route"): (("planning",), ("tasks.view", "tasks.edit")),
 }
 
 # Shared editorial configuration belongs to the tenant, not a purchased
@@ -170,6 +173,14 @@ LOCAL_ADMIN_CONFIGURATION_ROUTES = frozenset({
     ("PUT", "/api/intelligence/business-context", "routes.intelligence", "intelligence_save_business_context"),
 })
 REVIEWED_ROUTES.update({key: ((), ("team.view", "team.edit")) for key in LOCAL_ADMIN_CONFIGURATION_ROUTES})
+
+
+PLANNING_CREATE_ROUTE = ("POST", "/api/clients/{client_id}/studio/projects/{kind}", "routes.studio", "create_project_route")
+
+
+def _planning_kind_is_reviewed() -> bool:
+    scope = REQUEST_SCOPE.get()
+    return bool(scope and (scope.get("path_params") or {}).get("kind") == "planejamento")
 
 
 def matched_route_key():
@@ -238,6 +249,8 @@ async def enforce(client_id: str, user_id: str) -> None:
     requirement = matched_requirement()
     if requirement is None or not set(requirement[0]).issubset(contract["module_keys"]):
         raise HTTPException(403, "Funcionalidade não disponível nos módulos contratados ou ainda não habilitada para esta operação.")
+    if matched_route_key() == PLANNING_CREATE_ROUTE and not _planning_kind_is_reviewed():
+        raise HTTPException(403, "Tipo de projeto ainda não habilitado para esta operação.")
     if matched_route_key() in LOCAL_ADMIN_CONFIGURATION_ROUTES and not (
         access["role"] == "client_admin" and access.get("preset") == "administrador"
         and access.get("access_total") is True and access.get("view_all") is True
@@ -246,6 +259,32 @@ async def enforce(client_id: str, user_id: str) -> None:
     from .commercial_delegation import project_codes
     if not set(requirement[1]).issubset(project_codes(contract["module_keys"],access["codes"])):
         raise HTTPException(403, "Seu usuário não tem permissão para esta funcionalidade.")
+
+async def local_planning_creation_authorized(client_id: str, user_id: str) -> bool:
+    """Narrow replacement for the agency/briefing gate on manual creation only.
+
+    The existing canonical tenant and role/module checks must already have
+    succeeded. This cannot confer agency identity or authorize sibling routes.
+    """
+    if matched_route_key() != PLANNING_CREATE_ROUTE or not _planning_kind_is_reviewed():
+        return False
+    if not pilot_selected(client_id):
+        return False
+    contract = await contract_for(client_id, fresh=True)
+    if contract is None:
+        return False
+    from .team_access import _member_access
+    from .commercial_delegation import project_codes
+    try:
+        access = await _member_access(client_id, user_id, fresh=True)
+    except Exception as exc:
+        raise HTTPException(503, "Não foi possível verificar o acesso à empresa.") from exc
+    if not access or access["status"] != "active" or "planning" not in contract["module_keys"]:
+        raise HTTPException(403, "Acesso ao Planejamento indisponível.")
+    if not {"tasks.view", "tasks.edit"} <= project_codes(contract["module_keys"], access["codes"]):
+        raise HTTPException(403, "Seu usuário não tem permissão para criar planejamentos.")
+    return True
+
 
 async def exclude_unreviewed_aggregate(client_id: str, role: str) -> bool:
     """Do not read an unreviewed mixed-source personal aggregate for a pilot."""
