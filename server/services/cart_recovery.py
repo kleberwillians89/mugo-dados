@@ -474,6 +474,9 @@ async def recover_now(client_id: str, checkout_id: str) -> Dict[str, Any]:
     await sb_upsert(TOUCHES, [{"client_id": client_id, "checkout_id": checkout_id, "step": 0, "channel": "whatsapp", "status": status, "reason": reason or None, "provider_id": provider_id, "at": _now().isoformat()}], on_conflict="client_id,checkout_id,step")
     if status == "enviado":
         await sb_update(CARTS, filters={"client_id": f"eq.{client_id}", "checkout_id": f"eq.{checkout_id}"}, patch={"last_touch_at": _now().isoformat()}, returning="minimal")
+    elif status == "pulado":
+        # No provider request was made: allow a corrected manual attempt.
+        await sb_update(CARTS, filters={"client_id": f"eq.{client_id}", "checkout_id": f"eq.{checkout_id}", "status": "eq.pausado", "steps_done": "eq.1"}, patch={"steps_done": 0, "updated_at": _now().isoformat()}, returning="minimal")
     return {"status": status, "reason": reason}
 
 
