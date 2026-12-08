@@ -1733,9 +1733,12 @@ ERRORS.update({
 @router.get("/social-report/strategic/period")
 async def strategic_report_period(client_id: str, start: date, end: date, authorization: str | None = Header(default=None)):
     from services import strategic_report as sr
+    from services.commercial_report_scope import scope_for_authorized_request
     cid = await require_client_read(client_id, authorization)
+    uid = await require_user_id(authorization)
+    scope=await scope_for_authorized_request(cid,uid)
     try:
-        return await sr.latest_for_period(cid,start.isoformat(),end.isoformat())
+        return await sr.latest_for_period(cid,start.isoformat(),end.isoformat(),**({"source_scope":scope} if scope is not None else {}))
     except StudioError as exc:
         raise _http(exc) from None
 
@@ -1752,18 +1755,26 @@ async def strategic_report_prepare(client_id: str, body: StrategicPeriodInput, a
     from routes.intelligence import _ai_throttle, _raise_service_error
     from services.intelligence import generate_analysis
     from api_support import get_request_id
+    from services.commercial_report_scope import scope_for_authorized_request
     cid = await require_report_generation(client_id, authorization)
     uid = await require_user_id(authorization)
+    scope=await scope_for_authorized_request(cid,uid,generation=True)
+    scoped={"source_scope":scope} if scope is not None else {}
     try:
         start, end = sr._period({"period_start": body.start.isoformat(), "period_end": body.end.isoformat()})
     except StudioError as exc:
         raise _http(exc) from None
     _ai_throttle(cid)
     try:
-        result = await generate_analysis(client_id=cid, user_id=uid, start=start.isoformat(), end=end.isoformat(), request_id=get_request_id(), strategic=True)
+        result = await generate_analysis(client_id=cid, user_id=uid, start=start.isoformat(), end=end.isoformat(), request_id=get_request_id(), strategic=True, **scoped)
         record=result.get("analysis")
+        if scope is not None:
+            if await scope_for_authorized_request(cid,uid,generation=True)!=scope:
+                raise HTTPException(409,"O acesso ao relatório mudou. Atualize a página.")
+            if not isinstance(record,dict) or record.get("client_id")!=cid or record.get("period_start")!=start.isoformat() or record.get("period_end")!=end.isoformat() or not scope.accepts(record):
+                raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
         if result.get("status")=="completed" and record and record.get("id"):
-            await sr.capture(cid,record["id"])
+            await sr.capture(cid,record["id"],**scoped)
         # No live snapshot (potentially more detailed than the report) is exposed.
         return {"analysis": record, "status": result.get("status")}
     except StudioError as exc:
@@ -1781,8 +1792,10 @@ async def strategic_report_read(client_id: str, analysis_id: UUID, authorization
     from services import strategic_report as sr
     cid=await require_client_read(client_id,authorization)
     uid=await require_user_id(authorization)
+    from services.commercial_report_scope import scope_for_authorized_request
+    scope=await scope_for_authorized_request(cid,uid)
     try:
-        return await sr.read(cid,str(analysis_id),uid)
+        return await sr.read(cid,str(analysis_id),uid,**({"source_scope":scope} if scope is not None else {}))
     except StudioError as exc:
         raise _http(exc) from None
 
@@ -1793,9 +1806,12 @@ async def strategic_report_capture(client_id: str, analysis_id: UUID, authorizat
     cid=await require_client_role(client_id,authorization,allowed_roles=WRITERS)
     await require_client_read(cid, authorization)
     uid=await require_user_id(authorization)
+    from services.commercial_report_scope import scope_for_authorized_request
+    scope=await scope_for_authorized_request(cid,uid)
+    scoped={"source_scope":scope} if scope is not None else {}
     try:
-        await sr.capture(cid,str(analysis_id))
-        return await sr.read(cid,str(analysis_id),uid)
+        await sr.capture(cid,str(analysis_id),**scoped)
+        return await sr.read(cid,str(analysis_id),uid,**scoped)
     except StudioError as exc:
         raise _http(exc) from None
 

@@ -122,6 +122,10 @@ REVIEWED_ROUTES = {
     ("PUT", "/api/team/members/{user_id}/admin-permissions", "routes.team", "team_admin_permissions_save"): ((), ("team.view", "team.edit")),
     ("POST", "/api/team/members/{user_id}/local-admin", "routes.team", "team_local_admin"): ((), ("team.view", "team.edit")),
     ("POST", "/api/team/members/{user_id}/lifecycle", "routes.team", "team_member_lifecycle"): ((), ("team.view", "team.edit")),
+    ("GET", "/api/clients/{client_id}/studio/social-report/strategic/period", "routes.studio", "strategic_report_period"): (("reports",), ("social_report.view",)),
+    ("POST", "/api/clients/{client_id}/studio/social-report/strategic/prepare", "routes.studio", "strategic_report_prepare"): (("reports",), ("social_report.view","social_report.generate")),
+    ("GET", "/api/clients/{client_id}/studio/social-report/strategic/{analysis_id}", "routes.studio", "strategic_report_read"): (("reports",), ("social_report.view",)),
+    ("POST", "/api/clients/{client_id}/studio/social-report/strategic/{analysis_id}/capture", "routes.studio", "strategic_report_capture"): (("reports",), ("social_report.view","social_report.edit")),
     ("GET", "/api/google/ga4/hourly", "routes.google", "ga4_hourly"): (("google",), ("google.view",)),
 }
 
@@ -140,12 +144,12 @@ def pilot_selected(client_id: str) -> bool:
     return client_id in {item.strip() for item in os.getenv("COMMERCIAL_ENFORCEMENT_TENANTS", "").split(",") if item.strip()}
 
 
-async def contract_for(client_id: str) -> dict[str, Any] | None:
+async def contract_for(client_id: str, *, fresh: bool=False) -> dict[str, Any] | None:
     """No DB read for legacy tenants. Fresh per HTTP request for a pilot."""
     if not pilot_selected(client_id):
         return None
     key = ("commercial_access", client_id)
-    cached = request_value(key)
+    cached = None if fresh else request_value(key)
     if cached is not None:
         return cached if cached["enforced"] else None
     from .tenant_commercial_config import get_configuration

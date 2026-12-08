@@ -57,6 +57,39 @@ def resolve_scope(modules: Iterable[str], codes: Iterable[str]) -> ReportScope:
     )))
 
 
+async def scope_for_authorized_request(client_id: str, user_id: str, *, generation: bool=False):
+    """Only after canonical HTTP tenant authorization; no scope from the browser."""
+    from fastapi import HTTPException
+    from .commercial_access import pilot_selected, contract_for
+    from .commercial_delegation import project_codes
+    from .member_departments import global_department_admin
+    from .team_access import _member_access, REPORT_GENERATE
+    if not pilot_selected(client_id):
+        return None
+    try:
+        if await global_department_admin(user_id):
+            return None
+        access=await _member_access(client_id,user_id,fresh=True)
+        if not access or access["status"]!="active":
+            raise HTTPException(403,"Seu usuário não tem acesso ativo nesta empresa.")
+        if access["role"]=="account_manager":
+            return None
+        contract=await contract_for(client_id,fresh=True)
+        if contract is None:
+            return None
+        codes=project_codes(contract["module_keys"],access["codes"])
+        scope=resolve_scope(contract["module_keys"],codes)
+        if generation and (REPORT_GENERATE not in codes or not set(scope.sources)&METRICS.keys()):
+            raise HTTPException(403,"A geração exige autorização explícita e uma fonte de indicadores disponível no escopo contratado.")
+        return scope
+    except HTTPException:
+        raise
+    except PermissionError:
+        raise HTTPException(403,"Relatório indisponível para os módulos e permissões desta empresa.") from None
+    except Exception:
+        raise HTTPException(503,"Não foi possível verificar o escopo autorizado do relatório.") from None
+
+
 def _period_value(rows, field, start, end):
     values = {}
     invalid = False
