@@ -82,6 +82,7 @@ jobs:
       - name: Rodar job
         env:
           MUGO_JOBS_ENV: ${{ secrets.MUGO_JOBS_ENV }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}  # opcional: alerta de erro dos jobs no Sentry
           CMD: ${{ matrix.cmd }}
         run: |
           # shellcheck disable=SC2086
