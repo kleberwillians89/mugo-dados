@@ -75,11 +75,21 @@ def compose_source(provider, connection, jobs, locks, daily, start, end, *, now,
                  and (j.get("payload_json") or {}).get("read_model_refreshed") is not False
                  and (j.get("payload_json") or {}).get("sync_outcome") not in {"partial", "no_data"}]
     success = latest([j.get("finished_at") for j in successes])
+    if provider in {"meta_ads", "google_ads"}:
+        # Mídia paga: a plataforma respondeu e não havia gasto no período (ex.: Roove sem campanha desde 01/12).
+        # A coleta funcionou; antes ela não contava como sucesso e a fonte aparecia "atrasada" sem estar.
+        quiet = [j for j in selected if j.get("status") in {"success", "skipped"}
+                 and (j.get("payload_json") or {}).get("sync_outcome") == "no_data"]
+        quiet_at = latest([j.get("finished_at") for j in quiet])
+        success = latest([success, quiet_at])
     if provider in {"fbits", "shopify"}:
         success = latest([success, metadata.get("last_success_at"), row.get("last_sync_at")])
     elif provider == "instagram" and row.get("last_sync_status") == "success":
         success = latest([success, row.get("last_synced_at")])
     attempt = latest([j.get("started_at") for j in selected] + [metadata.get("last_attempt_at")])
+    # Última coleta paga foi "sem gasto": os dias sem linha são zero, não buraco.
+    quiet_last = provider in {"meta_ads", "google_ads"} and (last.get("payload_json") or {}).get("sync_outcome") == "no_data" \
+        and last.get("status") in {"success", "skipped"}
     dates = sorted({str(d.get("metric_date")) for d in daily if d.get(FIELDS.get(provider, "")) is not None})
     data_at = dates[-1] if dates else None
     verified = set()
@@ -134,6 +144,7 @@ def compose_source(provider, connection, jobs, locks, daily, start, end, *, now,
             and not (stale_after and age is not None and age > stale_after): state = "synced"
     elif read_error or status in {"error", "partial"}: state = "attention"
     elif success and stale_after and age is not None and age > stale_after: state = "stale"
+    elif quiet_last and success: state = "synced"  # respondeu sem gasto e está em dia
     elif not success or (not data_at and not coverage_end): state = "no_data"
     elif not coverage_end or coverage_end < end: state = "attention"
     else: state = "synced"
