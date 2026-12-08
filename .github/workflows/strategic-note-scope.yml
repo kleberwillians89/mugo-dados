@@ -1,0 +1,33 @@
+name: Strategic note scope (isolated PostgreSQL)
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/*_000220_*'
+      - 'supabase/migrations/20270202000600_000200_strategic_report_foundation.sql'
+      - 'server/tests/sql/strategic_note_scope.sql'
+      - 'server/tests/sql/strategic_report_foundation.sql'
+      - '.github/workflows/strategic-note-scope.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  note-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: fixture
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/strategic_note_scope.sql

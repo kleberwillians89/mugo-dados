@@ -71,28 +71,42 @@ def _latest(rows):
     return list(latest.values())
 
 
-async def state(cid, aid):
-    from .strategic_report import _record, _existing
+async def state(cid, aid, *, source_scope=None):
+    from .strategic_report import _record, _existing, require_scoped_version
     record = await _record(cid, aid)
+    if source_scope is not None and not source_scope.accepts(record):
+        raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
     captured = await _existing(cid, aid)
     if not captured:
         raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
+    if source_scope is not None:
+        require_scoped_version(record,captured,source_scope)
     try:
         rows = await sb_select(TABLE, filters={"client_id": f"eq.{cid}", "analysis_id": f"eq.{aid}"},
                                order="recorded_at.desc,id.desc", limit=LIMIT+1)
     except Exception:
         return {"status": "unavailable", "candidates": [], "history": [], "truncated": False}
     rows = [r for r in rows if r.get("client_id") == cid and r.get("analysis_id") == aid]
-    return {"status": "available", "candidates": candidates(record, captured["evidence"]),
+    items=candidates(record,captured["evidence"])
+    if source_scope is not None:
+        canonical={x["action_key"]:x for x in items}
+        rows=[r for r in rows if r.get("decision") in DECISIONS and r.get("action_key") in canonical
+              and all(r.get(k)==v for k,v in canonical[r["action_key"]].items())
+              and r.get("period_start")==record["period_start"] and r.get("period_end")==record["period_end"]]
+    return {"status": "available", "candidates": items,
             "history": [_public(r) for r in rows[:LIMIT]], "truncated": len(rows)>LIMIT}
 
 
-async def register(cid, aid, uid, author, action_key, decision):
-    from .strategic_report import _record, _existing
+async def register(cid, aid, uid, author, action_key, decision, *, source_scope=None):
+    from .strategic_report import _record, _existing, require_scoped_version
     record = await _record(cid, aid)
+    if source_scope is not None and not source_scope.accepts(record):
+        raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
     captured = await _existing(cid, aid)
     if not captured:
         raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
+    if source_scope is not None:
+        require_scoped_version(record,captured,source_scope)
     item = next((x for x in candidates(record, captured["evidence"]) if x["action_key"] == action_key), None)
     if item is None or decision not in DECISIONS:
         raise StudioError("STRATEGIC_DECISION_INVALID")
@@ -105,7 +119,7 @@ async def register(cid, aid, uid, author, action_key, decision):
             "period_start": record["period_start"], "period_end": record["period_end"]})
         if not saved:
             raise StudioError("STRATEGIC_SAVE_FAILED")
-    return await state(cid, aid)
+    return await state(cid, aid, **({"source_scope":source_scope} if source_scope is not None else {}))
 
 
 def _comparison(row, snapshot, start, end):

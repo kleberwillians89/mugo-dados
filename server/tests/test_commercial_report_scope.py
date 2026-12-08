@@ -71,13 +71,15 @@ class ScopeTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(r.StudioError):await call()
             existing.assert_not_awaited()
 
-    async def test_scoped_read_no_notes_or_unmatched_frozen_evidence(self):
+    async def test_scoped_read_only_scoped_notes_or_unmatched_frozen_evidence(self):
+        from services.strategic_synthesis import VERSION
         frozen={"clipping":{"status":"no_data"}}
-        record={**BASE,"data_quality":{c.SCOPE_KEY:SCOPE.marker,"_strategic_snapshot":{"evidence":frozen}}}
-        with patch.object(r,"_record",AsyncMock(return_value=record)),patch.object(r,"_existing",AsyncMock(return_value={"captured_at":"fixture","evidence":frozen})),patch.object(r,"sb_select",AsyncMock()) as notes:
+        record={**BASE,"data_quality":{c.SCOPE_KEY:SCOPE.marker,"_strategic_snapshot":{"version":VERSION,"evidence":frozen}}}
+        with patch.object(r,"_record",AsyncMock(return_value=record)),patch.object(r,"_existing",AsyncMock(return_value={"captured_at":"fixture","evidence":frozen})),patch.object(r,"sb_select",AsyncMock(return_value=[])) as notes:
             result=await r.read("a",A,"u",source_scope=SCOPE)
             self.assertEqual(result["notes"],[])
-            notes.assert_not_awaited()
+            self.assertEqual(notes.await_args.args[0],r.SCOPED_NOTES)
+            self.assertEqual(notes.await_args.kwargs["filters"]["scope_marker"],"eq."+SCOPE.marker)
         with patch.object(r,"_record",AsyncMock(return_value=record)),patch.object(r,"_existing",AsyncMock(return_value={"captured_at":"fixture","evidence":{"unexpected":True}})):
             with self.assertRaises(r.StudioError):await r.read("a",A,"u",source_scope=SCOPE)
 
