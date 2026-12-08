@@ -2359,3 +2359,86 @@ export async function getCustomerValue(margin?: number | null, options?: Request
 export function analyzeMetaMuse(clientId: string, days: number, signal?: AbortSignal): Promise<{ analysis: string; date_range: { since: string; until: string }; campaigns: unknown[]; read_only: boolean; providers?: string[]; partial?: boolean; recommendations?: { campaign_id: string; campaign_name: string | null; action: string; reason: string; risk: string; operation?: 'review' | 'pause' | 'reduce_budget'; current_daily_budget?: number; proposed_daily_budget?: number; currency?: string }[] }> {
   return http("/api/campaigns/muse-analysis?" + new URLSearchParams({ client_id: clientId, days: String(days), unified: "true" }), { method: "POST", signal, timeoutMs: 125_000 });
 }
+
+export type MediaIntelligence = {
+  recommendations: MediaRecommendation[];
+  evaluations: MediaEvaluation[];
+  history: {id: number; recommendation_id: string; created_at: string; status: string}[];
+  reports: { result: Awaited<ReturnType<typeof analyzeMetaMuse>> & {
+    snapshot?: {
+      source?: { read_at?: string; available_windows?: number[] };
+      sources?: {
+        google_ads?: { status: string; through?: string; native_status?: string; native_recommendations?: {id: string; type: string; campaign?: string}[] };
+        meta?: { status: string; native_status?: string; native_recommendations?: Record<string, string>[] };
+      };
+      failures?: string[];
+    };
+  }; at: string; days: number }[];
+  status: "idle" | "queued" | "running" | "completed" | "failed";
+  next_update: string | null;
+  failure: string | null;
+};
+
+export function getMediaIntelligence(clientId: string, signal: AbortSignal): Promise<MediaIntelligence> {
+  return http("/api/campaigns/intelligence?" + new URLSearchParams({client_id: clientId}), {signal});
+}
+
+export function requestMediaIntelligence(clientId: string, days: number, refresh: boolean, signal: AbortSignal): Promise<MediaIntelligence> {
+  const params = new URLSearchParams({client_id: clientId, days: String(days), refresh: String(refresh)});
+  return http("/api/campaigns/intelligence?" + params, {method: "POST", signal});
+}
+
+export type MediaRecommendation = {
+  id: string;
+  platform: "meta" | "google_ads";
+  campaign_id: string;
+  status: string;
+  proposal: NonNullable<Awaited<ReturnType<typeof analyzeMetaMuse>>["recommendations"]>[number] & {
+    evidence?: Record<string, number | null>;
+    priority?: number;
+    problem?: string;
+    expected_impact?: string;
+  };
+};
+
+export type MediaEvaluation = {
+  recommendation_id: string;
+  days: number;
+  due_at: string;
+  evaluation: { classification: string; metric?: string } | null;
+};
+
+export function decideMediaRecommendation(
+  clientId: string, id: string, decision: "approve" | "dismiss" | "reconcile", proposedBudget?: number,
+): Promise<{ status: string }> {
+  return http(`/api/campaigns/intelligence/recommendations/${encodeURIComponent(id)}?` + new URLSearchParams({client_id: clientId}), {
+    method: "POST", body: JSON.stringify({decision, confirm: true, proposed_budget: proposedBudget}), timeoutMs: 185_000,
+  });
+}
+
+export function getMediaDecisionHistory(clientId: string, id: string): Promise<{ events: {
+  id: number; created_at: string; status: string;
+}[] }> {
+  return http(`/api/campaigns/intelligence/recommendations/${encodeURIComponent(id)}?` + new URLSearchParams({client_id: clientId}));
+}
+
+export type GoogleManagedCampaign = {
+  id: string; name: string; status: "ENABLED" | "PAUSED"; currency?: string;
+  type: string; budget_micros: string | null; budget_shared: boolean;
+};
+export type GoogleCampaignAction = "pause" | "activate" | "budget";
+export type GoogleManagedDecision = {id: string; campaign_id: string; status: string};
+
+export function getGoogleManagedCampaigns(clientId: string, signal?: AbortSignal): Promise<{
+  campaigns: GoogleManagedCampaign[]; decisions: GoogleManagedDecision[];
+}> {
+  return http("/api/campaigns/google-management?" + new URLSearchParams({client_id: clientId}), {signal});
+}
+
+export function prepareGoogleCampaignAction(
+  clientId: string, campaignId: string, action: GoogleCampaignAction, amountMicros?: number,
+): Promise<{id: string; before: Record<string, string>; after: Record<string, string>}> {
+  return http(`/api/campaigns/google-management/${encodeURIComponent(campaignId)}/proposal?` + new URLSearchParams({client_id: clientId}), {
+    method: "POST", body: JSON.stringify({action, amount_micros: amountMicros}), timeoutMs: 35_000,
+  });
+}

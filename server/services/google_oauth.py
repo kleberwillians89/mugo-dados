@@ -1001,9 +1001,10 @@ async def _google_ads_search_rows(
     url = f"https://googleads.googleapis.com/{api_version}/customers/{customer_id}/googleAds:search"
     headers = {
         "Authorization": f"Bearer {token}",
-        "developer-token": developer_token,
         "Content-Type": "application/json",
     }
+    if developer_token:
+        headers["developer-token"] = developer_token
     if login_customer_id:
         headers["login-customer-id"] = login_customer_id
     rows: List[Dict[str, Any]] = []

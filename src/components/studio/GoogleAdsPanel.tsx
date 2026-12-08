@@ -76,22 +76,24 @@ export default function GoogleAdsPanel({ request = null }: { request?: GooglePre
   const set = (patch: Partial<GoogleCampaignPayload>) => setForm((f) => ({ ...f, ...patch }));
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!form.name.trim() || busy) return;
+    if (!form.name.trim() || busy || getActiveClientId() !== clientId) return;
     setBusy(true); setError(null); setNotice(null);
     try {
       const result = editing && editing !== "new"
         ? await updateGoogleCampaignDraft(editing.id, form)
         : await createGoogleCampaignDraft(form);
+      if (getActiveClientId() !== clientId) return;
       setEditing(null); setDrafts((list) => [result.draft, ...list.filter((d) => d.id !== result.draft.id)]);
       setNotice("Rascunho salvo no Mugô Dados. Nenhum anúncio foi enviado ao Google.");
     } catch (cause) { setError(friendlyError(cause)); }
     finally { setBusy(false); }
   }
   async function remove(draft: GoogleCampaignDraft) {
-    if (!window.confirm(`Excluir o rascunho "${draft.payload.name}"?`)) return;
+    if (getActiveClientId() !== clientId || busy || !window.confirm(`Excluir o rascunho "${draft.payload.name}"?`)) return;
     setBusy(true); setError(null);
     try {
       await deleteGoogleCampaignDraft(draft.id);
+      if (getActiveClientId() !== clientId) return;
       setDrafts((list) => list.filter((d) => d.id !== draft.id));
     } catch (cause) { setError(friendlyError(cause)); }
     finally { setBusy(false); }
@@ -124,6 +126,7 @@ export default function GoogleAdsPanel({ request = null }: { request?: GooglePre
     setBusy(true); setError(null); setNotice(null);
     try {
       const context = await getGoogleCampaignPublicationContext();
+      if (getActiveClientId() !== clientId) return;
       const start = new Date(`${draft.payload.start_date}T12:00:00`);
       const end = new Date(`${draft.payload.end_date}T12:00:00`);
       const days = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1);
@@ -134,8 +137,9 @@ export default function GoogleAdsPanel({ request = null }: { request?: GooglePre
         `${draft.payload.start_date} a ${draft.payload.end_date}\n\n` +
         "A campanha, o grupo, as palavras-chave e o anúncio serão criados PAUSADOS. Nenhum gasto começa agora.",
       );
-      if (!confirmed) return;
+      if (!confirmed || getActiveClientId() !== clientId) return;
       const result = await publishGoogleCampaignDraft(draft.id);
+      if (getActiveClientId() !== clientId) return;
       setDrafts((list) => list.map((item) => item.id === result.draft.id ? result.draft : item));
       setNotice("Campanha criada pausada no Google Ads. Revise-a antes de qualquer ativação.");
     } catch (cause) { setError(friendlyError(cause)); }

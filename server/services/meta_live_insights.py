@@ -193,11 +193,11 @@ async def _safe(coro) -> Tuple[Any, Optional[str]]:
         return None, type(exc).__name__
 
 
-async def campaign_performance(client_id: str, since: str, until: str) -> Dict[str, Dict[str, Any]]:
+async def campaign_performance(client_id: str, since: str, until: str, *, account: Dict[str, str] | None = None) -> Dict[str, Dict[str, Any]]:
     """Campaign-level insights preserve reach and video totals without adding ad-level reach."""
     from .meta_ad_publisher import _ad_account
 
-    account = await _ad_account(client_id)
+    account = account or await _ad_account(client_id)
     fields = INSIGHT_FIELDS + ",campaign_id,inline_link_clicks,video_play_actions,video_thruplay_watched_actions"
     rows = await _paged(f"/{account['act']}/insights", account["token"], {
         "time_range": json.dumps({"since": since, "until": until}),

@@ -19,6 +19,8 @@ SCHEDULE: List[Tuple[str, str]] = [
     ("15 */6 * * *", "token-refresh"),
     ("10 6,12,18,23 * * *", "organic-sync --limit 60"),
     ("5 * * * *", "ads-sync-hourly --days 7"),
+    ("6-59/10 * * * *", "media-analysis-worker"),
+    ("30 9 * * *", "media-monitoring"),
     ("20 */3 * * *", "ga4-sync-all --days 3"),
     ("35 */3 * * *", "google-ads-sync --days 7"),
     ("0,30 * * * *", "fbits-sync-all"),

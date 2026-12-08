@@ -18,6 +18,7 @@ from services.cron_jobs import (
     run_daily_instagram_sync,
     run_fbits_sync_all,
     run_hourly_ads_sync,
+    run_media_analysis_jobs,
     run_ga4_sync_all,
     run_google_ads_sync_all,
     run_shopify_reconciliation,
@@ -65,6 +66,11 @@ async def _run(args: argparse.Namespace) -> Any:
     if args.command == "instagram-profile-backfill":
         from services.instagram_profile_history import backfill_all
         return await backfill_all(days=args.days)
+    if args.command == "media-monitoring":
+        from services.media_monitoring import run_daily
+        return await run_daily()
+    if args.command == "media-analysis-worker":
+        return await run_media_analysis_jobs()
     if args.command == "ads-sync-hourly":
         return await run_hourly_ads_sync(window_days=args.days)
     if args.command == "ads-backfill":
@@ -314,6 +320,9 @@ def _build_parser() -> argparse.ArgumentParser:
     backfill.add_argument("--since", required=True, help="Data inicial no formato YYYY-MM-DD.")
     backfill.add_argument("--until", required=True, help="Data final no formato YYYY-MM-DD.")
     backfill.add_argument("--connection-id", default=None, help="Connection ID opcional para travar a execução.")
+
+    sub.add_parser("media-monitoring", help="Avalia otimizações confirmadas.")
+    sub.add_parser("media-analysis-worker", help="Processa análises persistentes de mídia.")
 
     sub.add_parser("ads-backfill-worker", help="Consome atomicamente um slice da fila durável de backfill Meta Ads.")
 

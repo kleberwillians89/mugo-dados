@@ -1,22 +1,13 @@
 """Paid-media report history; storage failures must not hide live analysis."""
-import logging
-from services.ig_supabase import sb_insert, sb_select
+from datetime import datetime, timedelta, timezone
+from services.ig_supabase import sb_select
 
 TABLE = "media_ai_analyses"
 
-async def save_report(client_id, days, report):
-    if not report.get("providers"):
-        return {**report, "history_saved": False}
-    try:
-        row = await sb_insert(TABLE, {"client_id": client_id, "days": days, "report": report})
-        return {**report, "history_saved": bool(row)}
-    except Exception:
-        logging.getLogger(__name__).warning("Media history storage unavailable")
-        return {**report, "history_saved": False}
-
 async def list_reports(client_id):
-    rows = await sb_select(TABLE, select="id,created_at,days,report", filters={"client_id": f"eq.{client_id}"}, order="created_at.desc,id.desc", limit=5)
-    return [{"result": row["report"], "at": row["created_at"], "days": row["days"]} for row in rows]
+    rows = await sb_select(TABLE, select="id,created_at,days,report", filters={"client_id": f"eq.{client_id}", "or": "(report->>providers.is.null,report->>providers.neq.[])"},
+                           order="created_at.desc,id.desc", limit=5)
+    return [{"id": str(row["id"]), "result": row["report"], "at": row["created_at"], "days": row["days"]} for row in rows]
 
 
 async def learning_context(client_id):
@@ -39,3 +30,30 @@ async def learning_context(client_id):
             ],
         })
     return history
+
+
+async def recent_decisions(client_id: str, account_id: str | None) -> list[dict]:
+    if not account_id:
+        return []
+    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    try:
+        return await sb_select(
+            "media_recommendations", select="campaign_id,status,updated_at,proposal",
+            filters={"client_id": f"eq.{client_id}", "account_id": f"eq.{account_id}",
+                     "status": "in.(dispensada,executada,incerta,executando)", "updated_at": f"gte.{cutoff.isoformat()}"},
+            order="updated_at.desc", limit=50,
+        )
+    except Exception:
+        return []
+
+
+async def optimization_context(client_id: str) -> list[dict]:
+    try:
+        rows = await sb_select(
+            "media_optimization_evaluations", select="recommendation_id,days,evaluation",
+            filters={"client_id": f"eq.{client_id}", "evaluated_at": "not.is.null"},
+            order="evaluated_at.desc", limit=12,
+        )
+    except Exception:
+        return []
+    return rows

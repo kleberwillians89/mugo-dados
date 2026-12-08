@@ -620,3 +620,9 @@ run_shopify_reconciliation = run_shopify_incremental
 # Compat com endpoint legado /api/cron/ig_refresh_all
 async def run_daily_instagram_refresh(limit: int = 40) -> Dict[str, Any]:
     return await run_daily_instagram_sync(limit=limit)
+
+
+async def run_media_analysis_jobs() -> Dict[str, Any]:
+    from .media_analysis_queue import run_batch
+
+    return await run_batch()
