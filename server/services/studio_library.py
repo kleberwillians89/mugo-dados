@@ -16,6 +16,7 @@ import httpx
 
 from .ig_supabase import sb_delete, sb_insert, sb_select
 from .studio_calendar import ITEMS_TABLE, StudioError
+from .storage_identity import own_object_url, tenant_segment
 
 TABLE = "studio_library"
 CATEGORIES = {"logo": "Logo e identidade", "produto": "Produto", "foto": "Fotos da marca", "video": "Vídeos da marca",
@@ -56,7 +57,9 @@ async def upload_target(client_id: str, content_type: str) -> Dict[str, str]:
     if not ext:
         raise StudioError("LIBRARY_TYPE_INVALID", "Tipo de arquivo não aceito. Envie imagem, vídeo, PDF ou documento do Office.")
     base, key = _storage()
-    safe = re.sub(r"[^a-zA-Z0-9_-]", "", client_id)[:80]
+    safe = tenant_segment(client_id)
+    if not safe:
+        raise StudioError("LIBRARY_URL_INVALID", "Identificador da empresa inválido.")
     path = f"studio-library/{safe}/{uuid.uuid4().hex}.{ext}"
     async with httpx.AsyncClient(timeout=20) as client:
         response = await client.post(f"{base}/storage/v1/object/upload/sign/{_bucket()}/{path}",
@@ -72,8 +75,7 @@ async def upload_target(client_id: str, content_type: str) -> Dict[str, str]:
 
 def _own_file(url: str, client_id: str) -> bool:
     """Arquivo enviado pela Biblioteca desta empresa (só esses podem ser registrados como 'arquivo')."""
-    safe = re.sub(r"[^a-zA-Z0-9_-]", "", client_id)[:80]
-    return f"/object/public/{_bucket()}/studio-library/{safe}/" in url
+    return own_object_url(url, client_id, prefix="studio-library") is not None
 
 
 async def add_item(client_id: str, data: Dict[str, Any], *, user_id: str, author: str, side: str) -> Dict[str, Any]:
