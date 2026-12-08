@@ -286,7 +286,7 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
                 "O Google criou recursos, mas não confirmou a campanha. Verifique a conta antes de tentar novamente.",
             )
         stage = "complete"
-    except (StudioError, IntegrationError, httpx.RequestError) as exc:
+    except Exception as exc:
         uncertain = stage == "mutate"
         code = str(getattr(exc, "code", "GOOGLE_ADS_PUBLICATION_FAILED"))
         if uncertain:
@@ -306,6 +306,8 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
                 "O Google não confirmou o resultado. Verifique a conta antes de tentar novamente."
                 if uncertain else "Não foi possível comunicar com o Google Ads.",
             ) from None
+        if not isinstance(exc, (StudioError, IntegrationError)):
+            raise StudioError(code, "Não foi possível confirmar a publicação no Google Ads.") from exc
         raise
     final_patch = {
         "status": "publicada", "meta_ids": ids, "error": None,
@@ -326,4 +328,5 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
         return drafts.view(confirmed)
     rows = await sb_update(drafts.TABLE, filters=filters, patch=final_patch)
     print(f"[google_ads_publish] client_id={client_id} draft={draft_id} status=published")
-    return drafts.view(rows[0] if rows else {**row, "status": "publicada", "meta_ids": ids})
+    from .media_proposals import confirm_publication
+    return drafts.view(confirm_publication(rows, row, ids))

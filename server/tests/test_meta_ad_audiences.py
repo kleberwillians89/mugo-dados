@@ -90,7 +90,7 @@ class PublishTests(unittest.IsolatedAsyncioTestCase):
             return {"id": f"id{len(calls)}"}
         with patch.object(pub, "_draft", AsyncMock(return_value=row)), patch.object(pub, "_context", AsyncMock(return_value=CTX)), \
              patch.object(pub, "_graph", graph), patch.object(pub, "_image_hash", AsyncMock(return_value="h")), \
-             patch.object(pub, "sb_update", AsyncMock(return_value=[row])), redirect_stdout(io.StringIO()):
+             patch.object(pub, "sb_update", AsyncMock(side_effect=lambda table, *, filters, patch: [{**row, **patch}])), redirect_stdout(io.StringIO()):
             await pub.publish("roove", "d1")
         adset = next(d for m, p, d, _ in calls if p.endswith("/adsets"))
         return json.loads(adset["targeting"]), calls

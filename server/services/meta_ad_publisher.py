@@ -2009,7 +2009,7 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
         references = await proposal_reference_snapshot(payload, ctx, client_id=client_id, retain=verified_assets)
     verify(row, payload, proposal_account, "meta", proposal_version, references)
     ids: Dict[str, Any] = dict(row.get("meta_ids") or {})
-    if (proposal_version or ids.get("joined")) and ids.get("ad_account_id") and ids["ad_account_id"] != ctx["act"]:
+    if ids.get("ad_account_id") and ids["ad_account_id"] != ctx["act"]:
         raise StudioError("AD_ACCOUNT_CHANGED", "A conta de anúncios mudou desde a campanha original. Use Duplicar campanha.")
     if proposal_version and ids.get("campaign_id"):
         raise StudioError("PROPOSAL_NOT_READY")
@@ -2033,7 +2033,7 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
         # Persist provider IDs after EACH successful create to resume safely on failure.
         # This avoids creating a second campaign when a later adset/creative request is rejected.
         rows = await sb_update(TABLE, filters=filters, patch={"meta_ids": ids, "updated_at": _now()})
-        if proposal_version and not rows:
+        if not rows:
             raise StudioError("AD_PUBLICATION_UNCERTAIN")
 
     level = "campaign"
@@ -2259,7 +2259,7 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
             message = f"{ms.ERROR_LEVEL_HINTS[level]}: {message}"
             ids["error_level"] = level
         await sb_update(TABLE, filters=filters, patch={
-            "status": "publicando" if proposal_version else "erro",
+            "status": "publicando" if proposal_version or exc.code == "AD_PUBLICATION_UNCERTAIN" else "erro",
             "meta_ids": ids, "error": str(message)[:600], "updated_at": _now(),
         })
         if exc.code == "AD_META_REJECTED":
@@ -2291,7 +2291,8 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
         return _view(confirmed)
     rows = await sb_update(TABLE, filters=filters, patch=final_patch)
     print(f"[meta_ads_publish] client_id={client_id} draft={draft_id} status=published campaign={ids.get('campaign_id')}")
-    return _view(rows[0] if rows else {**row, "status": "publicada", "meta_ids": ids})
+    from .media_proposals import confirm_publication
+    return _view(confirm_publication(rows, row, ids))
 
 
 async def approve_campaign_pause(client_id: str, campaign_id: str) -> Dict[str, Any]:
