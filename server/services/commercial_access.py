@@ -161,6 +161,25 @@ REVIEWED_ROUTES = {
     # Manual creation is independent of Briefing, other sources and paid AI.
     ("POST", "/api/clients/{client_id}/studio/documents", "routes.content_ops", "create_document"): (("social_media",), ("social_media.view", "social_media.edit")),
     ("POST", "/api/clients/{client_id}/studio/projects/{kind}", "routes.studio", "create_project_route"): (("planning",), ("tasks.view", "tasks.edit")),
+    # Persisted editorial artifacts belong to their module, regardless of creative origin.
+    ("GET", "/api/clients/{client_id}/studio/documents", "routes.content_ops", "read_documents"): (("social_media",), ("social_media.view",)),
+    ("GET", "/api/clients/{client_id}/studio/documents/{document_id}", "routes.content_ops", "read_document"): (("social_media",), ("social_media.view",)),
+    ("PATCH", "/api/clients/{client_id}/studio/documents/{document_id}", "routes.content_ops", "update_document"): (("social_media",), ("social_media.view", "social_media.edit")),
+    ("GET", "/api/clients/{client_id}/studio/matrix", "routes.content_ops", "read_matrices"): (("social_media",), ("social_media.view",)),
+    ("GET", "/api/clients/{client_id}/studio/matrix/{matrix_id}", "routes.content_ops", "read_matrix"): (("social_media",), ("social_media.view",)),
+    ("POST", "/api/clients/{client_id}/studio/matrix", "routes.content_ops", "create_matrix"): (("social_media",), ("social_media.view", "social_media.edit")),
+    ("PATCH", "/api/clients/{client_id}/studio/matrix/{matrix_id}/period", "routes.content_ops", "update_matrix_period"): (("social_media",), ("social_media.view", "social_media.edit")),
+    ("DELETE", "/api/clients/{client_id}/studio/matrix/{matrix_id}", "routes.content_ops", "archive_matrix"): (("social_media",), ("social_media.view", "social_media.edit")),
+    ("PATCH", "/api/clients/{client_id}/studio/matrix/{matrix_id}/opportunities/{opportunity_id}", "routes.content_ops", "update_opportunity"): (("social_media",), ("social_media.view", "social_media.edit")),
+    ("POST", "/api/clients/{client_id}/studio/matrix/{matrix_id}/opportunities", "routes.content_ops", "add_opportunity"): (("social_media",), ("social_media.view", "social_media.edit")),
+    ("DELETE", "/api/clients/{client_id}/studio/matrix/{matrix_id}/opportunities/{opportunity_id}", "routes.content_ops", "remove_opportunity"): (("social_media",), ("social_media.view", "social_media.edit")),
+    ("POST", "/api/clients/{client_id}/studio/matrix/{matrix_id}/status", "routes.content_ops", "bulk_status"): (("social_media",), ("social_media.view", "social_media.edit")),
+    ("GET", "/api/clients/{client_id}/studio/projects/{kind}", "routes.studio", "read_projects"): (("planning",), ("tasks.view",)),
+    ("PATCH", "/api/clients/{client_id}/studio/projects/{kind}/{project_id}", "routes.studio", "edit_project"): (("planning",), ("tasks.view", "tasks.edit")),
+    ("DELETE", "/api/clients/{client_id}/studio/projects/{kind}/{project_id}", "routes.studio", "remove_project"): (("planning",), ("tasks.view", "tasks.edit")),
+    ("GET", "/api/clients/{client_id}/studio/projects/{kind}/{project_id}/versions", "routes.studio", "project_versions"): (("planning",), ("tasks.view",)),
+    ("GET", "/api/clients/{client_id}/studio/projects/{kind}/{project_id}/versions/{version}", "routes.studio", "project_version"): (("planning",), ("tasks.view",)),
+    ("POST", "/api/clients/{client_id}/studio/projects/{kind}/{project_id}/versions/{version}/restore", "routes.studio", "project_version_restore"): (("planning",), ("tasks.view", "tasks.edit")),
 }
 
 # Shared editorial configuration belongs to the tenant, not a purchased
@@ -175,7 +194,10 @@ LOCAL_ADMIN_CONFIGURATION_ROUTES = frozenset({
 REVIEWED_ROUTES.update({key: ((), ("team.view", "team.edit")) for key in LOCAL_ADMIN_CONFIGURATION_ROUTES})
 
 
-PLANNING_CREATE_ROUTE = ("POST", "/api/clients/{client_id}/studio/projects/{kind}", "routes.studio", "create_project_route")
+# All exact reviewed planning endpoints share a kind constraint. No prefix
+# authorizes sibling routes or the separate Evento resource.
+PLANNING_ROUTES = frozenset(key for key, requirement in REVIEWED_ROUTES.items()
+                            if requirement[0] == ("planning",) and key[2] == "routes.studio")
 
 
 def _planning_kind_is_reviewed() -> bool:
@@ -249,7 +271,7 @@ async def enforce(client_id: str, user_id: str) -> None:
     requirement = matched_requirement()
     if requirement is None or not set(requirement[0]).issubset(contract["module_keys"]):
         raise HTTPException(403, "Funcionalidade não disponível nos módulos contratados ou ainda não habilitada para esta operação.")
-    if matched_route_key() == PLANNING_CREATE_ROUTE and not _planning_kind_is_reviewed():
+    if matched_route_key() in PLANNING_ROUTES and not _planning_kind_is_reviewed():
         raise HTTPException(403, "Tipo de projeto ainda não habilitado para esta operação.")
     if matched_route_key() in LOCAL_ADMIN_CONFIGURATION_ROUTES and not (
         access["role"] == "client_admin" and access.get("preset") == "administrador"
@@ -260,13 +282,14 @@ async def enforce(client_id: str, user_id: str) -> None:
     if not set(requirement[1]).issubset(project_codes(contract["module_keys"],access["codes"])):
         raise HTTPException(403, "Seu usuário não tem permissão para esta funcionalidade.")
 
-async def local_planning_creation_authorized(client_id: str, user_id: str) -> bool:
-    """Narrow replacement for the agency/briefing gate on manual creation only.
+async def local_planning_operation_authorized(client_id: str, user_id: str) -> bool:
+    """Replace the Briefing approval prerequisite only on reviewed planning operations.
 
-    The existing canonical tenant and role/module checks must already have
-    succeeded. This cannot confer agency identity or authorize sibling routes.
+    Canonical tenant and individual authorization must already have succeeded.
+    Do not confer agency identity, tasks.approve, or sibling route permissions.
     """
-    if matched_route_key() != PLANNING_CREATE_ROUTE or not _planning_kind_is_reviewed():
+    key = matched_route_key()
+    if key not in PLANNING_ROUTES or not _planning_kind_is_reviewed():
         return False
     if not pilot_selected(client_id):
         return False
@@ -281,9 +304,41 @@ async def local_planning_creation_authorized(client_id: str, user_id: str) -> bo
         raise HTTPException(503, "Não foi possível verificar o acesso à empresa.") from exc
     if not access or access["status"] != "active" or "planning" not in contract["module_keys"]:
         raise HTTPException(403, "Acesso ao Planejamento indisponível.")
-    if not {"tasks.view", "tasks.edit"} <= project_codes(contract["module_keys"], access["codes"]):
-        raise HTTPException(403, "Seu usuário não tem permissão para criar planejamentos.")
+    if not set(REVIEWED_ROUTES[key][1]) <= project_codes(contract["module_keys"], access["codes"]):
+        raise HTTPException(403, "Seu usuário não tem permissão para esta operação no Planejamento.")
     return True
+
+
+async def local_editorial_artifact_access(client_id: str, user_id: str) -> bool:
+    """Identify the independent local path after canonical route authorization.
+
+    Used to constrain manual-only operations, never to grant access.
+    """
+    if not pilot_selected(client_id):
+        return False
+    from .member_departments import global_department_admin
+    from .team_access import _member_access
+    try:
+        if await global_department_admin(user_id):
+            return False
+        access = await _member_access(client_id, user_id, fresh=True)
+        if not access or access["status"] != "active":
+            raise HTTPException(403, "Acesso à empresa indisponível.")
+        if access["role"] == "account_manager":
+            return False
+        contract = await contract_for(client_id, fresh=True)
+        if contract is None:
+            return False
+        from .commercial_delegation import project_codes
+        requirement = matched_requirement()
+        if (requirement is None or not set(requirement[0]) <= set(contract["module_keys"])
+                or not set(requirement[1]) <= project_codes(contract["module_keys"], access["codes"])):
+            raise HTTPException(403, "Acesso à operação indisponível.")
+        return True
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Não foi possível verificar o acesso à empresa.") from exc
 
 
 async def exclude_unreviewed_aggregate(client_id: str, role: str) -> bool:

@@ -570,6 +570,12 @@ async def read_matrices(client_id: str, authorization: Optional[str] = Header(de
 async def create_matrix(client_id: str, body: Optional[MatrixInput] = None, authorization: Optional[str] = Header(default=None)):
     cid = await require_client_role(client_id, authorization, allowed_roles=SOCIAL_MEDIA)
     uid = await require_user_id(authorization)
+    from services.commercial_access import local_editorial_artifact_access
+    if await local_editorial_artifact_access(cid, uid):
+        # The existing manual branch does not invoke the paid engine. Briefing
+        # attachment is a separate source authorization, still under review.
+        if body is None or not body.manual or body.brief_id is not None:
+            raise HTTPException(403, "A geração por IA ou vínculo de Briefing ainda não está habilitado nesta operação.")
     try:
         return {"matrix": await matrix.generate(cid, body.model_dump() if body else {}, user_id=uid)}
     except StudioError as exc:

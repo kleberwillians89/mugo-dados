@@ -2764,25 +2764,28 @@ class ProjectChat(BaseModel):
     message: str = Field(min_length=1, max_length=1500)
 
 
+async def _planning_access(authorization: str | None, cid: str) -> None:
+    """Retain the legacy/team gate except on the exact reviewed local operations."""
+    from services.commercial_access import local_planning_operation_authorized, pilot_selected
+    if (not pilot_selected(cid) or await is_agency_user(authorization, cid)
+            or not await local_planning_operation_authorized(cid, await require_user_id(authorization))):
+        await _brief_team_only(authorization, cid)
+
+
 @router.get("/projects/{kind}")
 async def read_projects(client_id: str, kind: ProjectKind, authorization: str | None = Header(default=None)):
     from services.studio_projects import EVENT_FORMATS, list_projects
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
-    await _brief_team_only(authorization, cid)
+    await _planning_access(authorization, cid)
     return {"projects": await list_projects(cid, kind), "formats": list(EVENT_FORMATS)}
 
 
 @router.post("/projects/{kind}", status_code=201)
 async def create_project_route(client_id: str, kind: ProjectKind, body: ProjectCreate, authorization: str | None = Header(default=None)):
     from services.studio_projects import create_project
-    from services.commercial_access import local_planning_creation_authorized, pilot_selected
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
     uid = await require_user_id(authorization)
-    # Independent local editors can create their own planning without the
-    # unrelated Briefing approval grant. Preserve the legacy/internal guard.
-    if (not pilot_selected(cid) or await is_agency_user(authorization, cid)
-            or not await local_planning_creation_authorized(cid, uid)):
-        await _brief_team_only(authorization, cid)
+    await _planning_access(authorization, cid)
     try:
         return {"project": await create_project(cid, kind, body.model_dump(mode="json", exclude_none=True), user_id=uid)}
     except StudioError as exc:
@@ -2793,7 +2796,7 @@ async def create_project_route(client_id: str, kind: ProjectKind, body: ProjectC
 async def edit_project(client_id: str, kind: ProjectKind, project_id: UUID, body: ProjectPatch, authorization: str | None = Header(default=None)):
     from services.studio_projects import update_project
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
-    await _brief_team_only(authorization, cid)
+    await _planning_access(authorization, cid)
     uid = await require_user_id(authorization)
     try:
         from services.studio_projects import require_project_kind
@@ -2808,7 +2811,7 @@ async def edit_project(client_id: str, kind: ProjectKind, project_id: UUID, body
 async def remove_project(client_id: str, kind: ProjectKind, project_id: UUID, authorization: str | None = Header(default=None)):
     from services.studio_projects import delete_project
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
-    await _brief_team_only(authorization, cid)
+    await _planning_access(authorization, cid)
     try:
         from services.studio_projects import require_project_kind
         await require_project_kind(cid, str(project_id), kind)
@@ -2841,7 +2844,7 @@ async def project_versions(client_id: str, kind: ProjectKind, project_id: UUID, 
     """Histórico de versões do plano (número, data, autor e origem)."""
     from services.studio_project_versions import VersionsUnavailable, list_versions
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
-    await _brief_team_only(authorization, cid)
+    await _planning_access(authorization, cid)
     try:
         from services.studio_projects import require_project_kind
         await require_project_kind(cid, str(project_id), kind)
@@ -2856,7 +2859,7 @@ async def project_versions(client_id: str, kind: ProjectKind, project_id: UUID, 
 async def project_version(client_id: str, kind: ProjectKind, project_id: UUID, version: int, authorization: str | None = Header(default=None)):
     from services.studio_project_versions import VersionsUnavailable, get_version
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
-    await _brief_team_only(authorization, cid)
+    await _planning_access(authorization, cid)
     try:
         from services.studio_projects import require_project_kind
         await require_project_kind(cid, str(project_id), kind)
@@ -2875,7 +2878,7 @@ async def project_version_restore(client_id: str, kind: ProjectKind, project_id:
     """Volta o conteúdo de uma versão como versão nova; a atual fica guardada."""
     from services.studio_projects import restore_version
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
-    await _brief_team_only(authorization, cid)
+    await _planning_access(authorization, cid)
     uid = await require_user_id(authorization)
     try:
         from services.studio_projects import require_project_kind
