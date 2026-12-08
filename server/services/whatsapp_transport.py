@@ -12,15 +12,18 @@ from .studio_calendar import StudioError
 async def select(client_id: str, number_id: Optional[str] = None) -> Optional[str]:
     """Preserve native sending; brand bridges require explicit rollout opt-in."""
     if (os.getenv("WHATSAPP_MARKETING_SEND_ENABLED") or "").strip().lower() != "true":
+        print(f"[whatsapp_transport] tenant={client_id} reason=global_disabled")
         return None
     numbers = await whatsapp_native.active_number_ids(client_id)
     if numbers:
         return "native"
     if number_id:
+        print(f"[whatsapp_transport] tenant={client_id} reason=configured_native_number_unavailable")
         return None
     enabled = {v.strip().lower() for v in os.getenv("WHATSAPP_BRAND_SEND_TENANTS", "").split(",") if v.strip()}
     if client_id.lower() in enabled and bridge_for(client_id):
         return "brand"
+    print(f"[whatsapp_transport] tenant={client_id} reason=brand_not_enabled_or_not_connected")
     return None
 
 
