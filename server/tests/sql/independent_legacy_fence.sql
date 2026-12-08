@@ -2,6 +2,11 @@
 create role anon;
 create role authenticated;
 create role service_role bypassrls;
+create role fixture_migrator nosuperuser bypassrls;
+grant create on database postgres to fixture_migrator;
+grant usage,create on schema public to fixture_migrator;
+grant fixture_migrator to postgres;
+set role fixture_migrator;
 create table public.client_memberships(client_id text,user_id uuid,role text,status text,permission_preset text,view_all boolean,access_total boolean,updated_at timestamptz default now(),username text,primary key(client_id,user_id));
 create table public.client_member_permissions(client_id text,user_id uuid,permission_code text,granted boolean,primary key(client_id,user_id,permission_code));
 create table public.platform_admins(user_id uuid primary key,role text);
@@ -30,9 +35,14 @@ grant insert,delete on public.client_memberships to service_role;
 \ir ../../../supabase/migrations/20270202001700_000211_independent_legacy_fence.sql
 do $$ begin
 assert not has_function_privilege('authenticated','public.guard_independent_membership_write()','execute');
+assert not has_schema_privilege('authenticated','mugo_admin_private','USAGE');
+assert not has_table_privilege('authenticated','mugo_admin_private.membership_writer_scope','INSERT');
+assert not has_table_privilege('anon','mugo_admin_private.membership_writer_scope','SELECT');
+assert not has_function_privilege('authenticated','mugo_admin_private.begin_membership_write(text,uuid)','execute');
 assert not has_function_privilege('anon','public.guard_independent_membership_config()','execute');
 assert not (select membership_guard_enabled from public.tenant_commercial_modules where client_id='a');
 end $$;
+reset role;
 set role service_role;
 do $$ declare a uuid:='11111111-1111-1111-1111-111111111111'; t uuid:='22222222-2222-2222-2222-222222222222'; n uuid:='77777777-7777-7777-7777-777777777777'; prior jsonb; begin
 -- Declaring independent does not activate the fence.
@@ -64,6 +74,13 @@ raise exception 'tenant move allowed'; exception when insufficient_privilege the
 begin
 delete from public.tenant_commercial_modules where client_id='a';
 raise exception 'config deletion allowed'; exception when insufficient_privilege then null; end;
+-- A private marker for one target cannot authorize another target or tenant.
+perform mugo_admin_private.begin_membership_write('a',t);
+begin
+update public.client_memberships set status='inactive' where client_id='a' and user_id=a;
+raise exception 'wrong user marker accepted'; exception when insufficient_privilege then null; end;
+perform mugo_admin_private.end_membership_write('a',t);
+assert not exists(select 1 from mugo_admin_private.membership_writer_scope);
 -- All five approved writers remain usable, and marker is not leaked.
 perform public.save_independent_delegation('a',a,t,public.read_independent_delegation_state('a',a,t),array['social_report.view']);
 perform public.change_independent_member_lifecycle('a',a,t,public.read_independent_delegation_state('a',a,t),'deactivate');
@@ -72,7 +89,7 @@ perform public.change_independent_local_admin('a',a,t,public.read_independent_de
 perform public.save_independent_admin_permissions('a',a,t,public.read_independent_delegation_state('a',a,t),array['social_report.generate']);
 prior:=public.create_independent_member_link('a',a,null,null,null);
 perform public.create_independent_member_link('a',a,n,'mgi-ana-123456789abc',prior);
-assert coalesce(current_setting('mugo.independent_membership_writer',true),'')<>'reviewed';
+assert not exists(select 1 from mugo_admin_private.membership_writer_scope);
 begin
 delete from public.client_memberships where client_id='a' and user_id=n;
 raise exception 'marker leaked'; exception when insufficient_privilege then null; end;
@@ -81,6 +98,20 @@ assert not exists(select 1 from public.client_memberships where client_id='a' an
 -- Unfenced tenant keeps its original writer behavior.
 update public.client_memberships set status='inactive' where client_id='b' and user_id=t;
 assert (select status='inactive' from public.client_memberships where client_id='b' and user_id=t);
+end $$;
+reset role;
+-- Force a late failure after the scope opens: the entire operation, including
+-- the private marker and earlier membership update, must roll back.
+alter table public.client_member_permissions add constraint fixture_reject_report_view check(permission_code<>'social_report.view');
+set role service_role;
+do $$ declare a uuid:='11111111-1111-1111-1111-111111111111'; t uuid:='22222222-2222-2222-2222-222222222222'; snap jsonb; begin
+perform public.change_independent_local_admin('a',a,t,public.read_independent_delegation_state('a',a,t),'demote');
+snap:=public.read_independent_delegation_state('a',a,t);
+begin
+perform public.save_independent_delegation('a',a,t,snap,array['social_report.view']);
+raise exception 'fixture did not fail'; exception when check_violation then null; end;
+assert public.read_independent_delegation_state('a',a,t)=snap;
+assert not exists(select 1 from mugo_admin_private.membership_writer_scope);
 end $$;
 reset role;
 select 'independent_legacy_fence_ok';

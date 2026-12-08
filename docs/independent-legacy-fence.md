@@ -10,9 +10,11 @@ Quando a trava estiver ativa, triggers impedem INSERT/UPDATE/DELETE legados em
 client_memberships, client_member_permissions e user_invitations, inclusive
 mudança de tenant, aceitação de convite legado e alterações indiretas pelo
 trigger de confirmação do Auth. As cinco RPCs independentes previamente
-revisadas executam com uma configuração PostgreSQL local à função e são as
-únicas vias de escrita de vínculos/permissões admitidas nesse contexto, como
-service_role. A configuração é restaurada na saída da função. Essas RPCs
+revisadas registram um marcador interno de escopo (PID, transação, empresa e usuário)
+numa tabela privada RLS e são as únicas vias de escrita de vínculos/permissões
+admitidas nesse contexto, como service_role. O marcador é excluído antes do
+retorno e revertido em qualquer falha. Não usa parâmetro GUC personalizado,
+security definer nem privilégios elevados. Essas RPCs
 também recusam gravações se a trava ainda não estiver habilitada. O marcador
 não é uma credencial; o service_role é uma fronteira de confiança e nunca pode
 ser exposto ao cliente. Não concede privilégios a anon/authenticated.
@@ -52,7 +54,7 @@ comercial.
 
 Testes: fixture PostgreSQL 17 com cinco RPCs permitidas, escritas legadas
 recusadas, tenant não protegido preservado, proteção de convites e do último
-admin na ativação, marcador restaurado. Teste adicional local com dois
+admin na ativação, marcador excluído. Teste adicional local com dois
 processos PostgreSQL: enquanto uma transação mantém o advisory lock da empresa,
 escritas antiga e nova recebem conflito, sem alterar status/override; após
 liberação, a RPC revisada funciona. Bateria backend completa e testes focados.
