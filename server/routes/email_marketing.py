@@ -527,8 +527,9 @@ async def cart_templates(client_id: str | None = Query(default=None), x_client_i
     try:
         numbers = await whatsapp_native.list_numbers(cid)
         has_native = any(n.get("status") == "active" for n in numbers)
-        # A shared model catalog, but never claim the native-only automation
-        # sender can deliver via Ruah/CRM Mugô. It cannot.
+        from services import whatsapp_transport
+        transport = await whatsapp_transport.select(cid)
+        # Keep the catalog available even when sending is disabled.
         if has_native:
             templates = await whatsapp_native.list_templates(cid)
             provider = "native"
@@ -548,7 +549,7 @@ async def cart_templates(client_id: str | None = Query(default=None), x_client_i
                 else:
                     raise
         return {"ok": True, "numbers": numbers, "templates": templates,
-                "provider": provider, "send_supported": has_native}
+                "provider": provider, "send_supported": transport is not None}
     except Exception as exc:  # noqa: BLE001
         raise _fail(exc) from exc
 
