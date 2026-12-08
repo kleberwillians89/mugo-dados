@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const team = vi.hoisted(() => ({
+  getIndependentSupportConfig: vi.fn(async () => ({client_id:"m2",independent:false,guarded:false,can_support:true})),
   getTeamCatalog: vi.fn(async () => ({ modules: [], permissions: [], presets: [{ code: "visualizacao", label: "Visualização", view_all: true, access_total: false, codes: [] }] })),
   listTeamMembers: vi.fn(async () => ({ items: [] as unknown[] })),
   getTeamDepartments: vi.fn(async () => ({ catalog: [], by_user: {} })),

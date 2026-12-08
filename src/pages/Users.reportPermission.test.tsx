@@ -3,7 +3,7 @@ import {act} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import type {TeamCatalog,TeamMember} from "../app/team";
-const api=vi.hoisted(()=>({getTeamCatalog:vi.fn(),listTeamMembers:vi.fn(),getTeamDepartments:vi.fn(),updateTeamMember:vi.fn(),changeIndependentMemberLifecycle:vi.fn(),createIndependentMember:vi.fn(),changeIndependentLocalAdmin:vi.fn()}));
+const api=vi.hoisted(()=>({getIndependentSupportConfig:vi.fn(),readIndependentSupportAdmin:vi.fn(),changeIndependentSupportAdmin:vi.fn(),getTeamCatalog:vi.fn(),listTeamMembers:vi.fn(),getTeamDepartments:vi.fn(),updateTeamMember:vi.fn(),changeIndependentMemberLifecycle:vi.fn(),createIndependentMember:vi.fn(),changeIndependentLocalAdmin:vi.fn()}));
 vi.mock("../app/team",async original=>({...await original<typeof import("../app/team")>(),...api}));
 vi.mock("../app/activeClient",()=>({getActiveClientId:()=>"a",getActiveClientName:()=>"Empresa"}));
 vi.mock("../components/Shell",()=>({default:({children}:{children:React.ReactNode})=><div>{children}</div>}));
@@ -87,4 +87,28 @@ it("só administrador local pleno pode promover ou retirar administração de ou
  await act(async()=>root.render(<Users canManage independentPilot myUserId="admin"/>));
  expect(button("Tornar administrador")).toBeUndefined();
  expect(button("Retirar administração")).toBeUndefined();
+});
+
+it("suporte global usa fluxo revisado e não oferece mutações antigas no tenant protegido",async()=>{
+ api.getIndependentSupportConfig.mockResolvedValue({client_id:"a",independent:true,guarded:true,can_support:true});
+ api.readIndependentSupportAdmin.mockResolvedValue({client_id:"a",user_id:"ordinary",revision:"rev",role:"viewer",canonical_admin:false});
+ api.changeIndependentSupportAdmin.mockResolvedValue({});
+ api.listTeamMembers.mockResolvedValue({items:[{...member,user_id:"ordinary",role:"viewer",access_total:false},{...member,user_id:"internal",is_global_role:true}]});
+ vi.spyOn(window,"confirm").mockReturnValue(true);
+ await act(async()=>root.render(<Users canManage isTeam myUserId="global"/>));
+ expect(button("+ Novo usuário")).toBeUndefined();
+ expect(button("Adicionar usuário existente")).toBeUndefined();
+ expect(button("Nova senha")).toBeUndefined();
+ expect(button("Permissões")).toBeUndefined();
+ expect(button("Tornar administrador local")).toBeDefined();
+ await act(async()=>button("Tornar administrador local").click());
+ expect(api.changeIndependentSupportAdmin).toHaveBeenCalledWith("a","ordinary","rev","promote");
+ expect(api.changeIndependentLocalAdmin).not.toHaveBeenCalled();
+});
+it("gestora vinculada não recebe ações globais de suporte",async()=>{
+ api.getIndependentSupportConfig.mockResolvedValue({client_id:"a",independent:true,guarded:true,can_support:false});
+ await act(async()=>root.render(<Users canManage isTeam myUserId="manager"/>));
+ expect(button("Regularizar administração")).toBeUndefined();
+ expect(button("Retirar administração local")).toBeUndefined();
+ expect(button("+ Novo usuário")).toBeUndefined();
 });
