@@ -2,7 +2,7 @@ import { uiMessage as message } from "../app/uiMessage";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
-  OPT_IN_CODES, USERNAME_RE, getIndependentSupportConfig, readIndependentSupportAdmin, changeIndependentSupportAdmin, type IndependentSupportConfig, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
+  OPT_IN_CODES, USERNAME_RE, getIndependentSupportConfig, readIndependentSupportAdmin, changeIndependentSupportAdmin, type IndependentSupportConfig, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createIndependentSupportMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
   resetTeamMemberPassword, setTeamMemberStatus, updateTeamMember,
   type PermissionInput, type TeamCatalog, type TeamMember, type TeamPreset,
 } from "../app/team";
@@ -18,7 +18,7 @@ import LinkExistingDrawer from "../components/team/LinkExistingDrawer";
 import "../styles/users.css";
 
 
-type Editing = { member: TeamMember | null; name: string; login: string; password: string } & PermissionInput;
+type Editing = { creationClient?: string; supportCreate?: boolean; member: TeamMember | null; name: string; login: string; password: string } & PermissionInput;
 
 /**
  * Usuários da empresa ativa (modelo "Equipe e acessos" do CRM Ruah): quem entra e o que cada pessoa pode
@@ -42,6 +42,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   const [delegating,setDelegating]=useState<TeamMember|null>(null);
   const [support,setSupport]=useState<IndependentSupportConfig|null>(null);
   const [supportError,setSupportError]=useState(false);
+  const supportCreate=isTeam && support?.client_id===clientId && support.independent && support.can_support;
   const legacyAvailable=!isTeam || (support?.client_id===clientId && !support.guarded);
 
   const load = useCallback(async () => {
@@ -69,10 +70,11 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   const canGrant = (code: string) => isTeam || myAccessTotal || mine.has(code);
 
   function openNew() {
+    const restricted=independentPilot || supportCreate;
     const preset = presetOf("visualizacao");
     setSecret(null);
-    setEditing({ member: null, name: "", login: "", password: generatePassword(), preset: "visualizacao",
-      view_all: independentPilot ? false : preset?.view_all ?? true, access_total: false, codes: independentPilot ? [] : preset?.codes ?? [] });
+    setEditing({ member: null, creationClient:clientId, supportCreate:Boolean(supportCreate), name: "", login: "", password: generatePassword(), preset: "visualizacao",
+      view_all: restricted ? false : preset?.view_all ?? true, access_total: false, codes: restricted ? [] : preset?.codes ?? [] });
   }
 
   function openEdit(member: TeamMember) {
@@ -114,25 +116,32 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       if (ok) { setEditing(null); setNotice("Permissões atualizadas. Valem a partir do próximo carregamento da pessoa."); await load(); }
       return;
     }
+    if (editing.creationClient!==clientId || getActiveClientId()!==clientId || (editing.supportCreate && !supportCreate) || (!editing.supportCreate && supportCreate)) {
+      setEditing(null); setError("A empresa ou a configuração administrativa mudou. Abra o cadastro novamente."); return;
+    }
+    const restricted=independentPilot || editing.supportCreate;
     const login = editing.login.trim().toLowerCase();
     if (!login.includes("@") && !USERNAME_RE.test(login)) {
       setError("Usuário: 3 a 32 caracteres, só letras minúsculas, números, ponto, hífen ou _."); return;
     }
-    if (independentPilot && !/^[a-z0-9._-]{3,14}$/.test(login)) { setError("Use um nome de usuário interno de 3 a 14 caracteres, sem e-mail."); return; }
+    if (restricted && !/^[a-z0-9._-]{3,14}$/.test(login)) { setError("Use um nome de usuário interno de 3 a 14 caracteres, sem e-mail."); return; }
+    if (editing.supportCreate && !window.confirm(`Criar um login novo e sem permissões em ${clientName}? A operação será auditada.`)) return;
     const password = editing.password;
     const results: Awaited<ReturnType<typeof createTeamMember>>[] = [];
     const ok = await run("save", async () => {
-      results.push(independentPilot ? await createIndependentMember(clientId,{name:editing.name.trim(),alias:login,password}) : await createTeamMember({ ...input, name: editing.name.trim(), login, password }));
+      results.push(editing.supportCreate ? await createIndependentSupportMember(clientId,{name:editing.name.trim(),alias:login,password}) : independentPilot ? await createIndependentMember(clientId,{name:editing.name.trim(),alias:login,password}) : await createTeamMember({ ...input, name: editing.name.trim(), login, password }));
     }, "Não foi possível criar o usuário.");
     const created = results[0];
+    if (getActiveClientId()!==clientId) { setEditing(null); return; }
     if (!ok || !created) {
+      if (editing.supportCreate) { setEditing(null); return; }
       await load();
       return;
     }
     setEditing(null);
     if (created.password_applied) {
       setSecret({ login: created.login, password });
-      if (independentPilot) setNotice("Usuário criado sem acessos a módulos. Use Permissões para liberar os acessos contratados.");
+      if (restricted) setNotice(editing.supportCreate ? "Usuário criado sem acessos a módulos. Defina a administração local ou solicite a concessão de acessos ao administrador da empresa." : "Usuário criado sem acessos a módulos. Use Permissões para liberar os acessos contratados.");
     } else if (created.email_confirmed === false) {
       setNotice(`${created.login} foi vinculado a ${clientName}. A pessoa precisa confirmar o e-mail pelo link de ativação antes do primeiro acesso.`);
     } else {
@@ -203,7 +212,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       <SegmentedControl ariaLabel="Status" value={filter} onSelect={(id) => setFilter(id as typeof filter)}
         options={[{ id: "active", label: "Ativos" }, { id: "inactive", label: "Inativos" }, { id: "all", label: "Todos" }]} />
       {canManage && isTeam && legacyAvailable ? <button type="button" className="ds-button" onClick={() => setLinking(true)}>Adicionar usuário existente</button> : null}
-      {canManage && legacyAvailable && (!independentPilot || myAccessTotal) ? <button type="button" className="ds-button is-primary" onClick={openNew} disabled={!catalog}>+ Novo usuário</button> : null}
+      {canManage && (supportCreate || (legacyAvailable && (!independentPilot || myAccessTotal))) ? <button type="button" className="ds-button is-primary" onClick={openNew} disabled={!catalog}>+ Novo usuário</button> : null}
     </div>
     {isTeam && supportError ? <p role="alert">Não foi possível verificar a configuração administrativa. As alterações de vínculos estão indisponíveis.</p>:null}
     {isTeam && support?.guarded ? <p className="usersMuted">Administração independente: utilize os fluxos revisados de suporte. As operações antigas de vínculos estão bloqueadas.</p>:null}
@@ -256,21 +265,21 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       setNotice(`${who.name || who.login} agora tem acesso a ${clientName}${who.team ? " e já aparece entre os responsáveis das tarefas" : ""}. Senha e outros acessos não mudaram.`);
       void load();
     }} />
-    <Drawer open={legacyAvailable && Boolean(editing) && (!independentPilot || !editing?.member)} width="lg" title={editing?.member ? `Permissões de ${editing.member.name || editing.member.login}` : "Novo usuário"}
-      description={independentPilot ? "Crie um login interno exclusivo. Depois, conceda os acessos em Permissões." : "Escolha um perfil e ajuste as permissões. Para permitir alterações, habilite também a visualização."} onClose={() => { if (!busy) setEditing(null); }}>
+    <Drawer open={(legacyAvailable || (supportCreate && Boolean(editing?.supportCreate))) && Boolean(editing) && (!independentPilot || !editing?.member)} width="lg" title={editing?.member ? `Permissões de ${editing.member.name || editing.member.login}` : "Novo usuário"}
+      description={editing?.supportCreate ? "Crie um login interno exclusivo, sem permissões. O administrador local poderá conceder acessos depois." : independentPilot ? "Crie um login interno exclusivo. Depois, conceda os acessos em Permissões." : "Escolha um perfil e ajuste as permissões. Para permitir alterações, habilite também a visualização."} onClose={() => { if (!busy) setEditing(null); }}>
       {editing && catalog ? <form className="usersForm" onSubmit={submit}>
         {!editing.member ? <>
           <label className="ds-field">Nome<input maxLength={120} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Ana Souza" /></label>
-          <label className="ds-field">{independentPilot ? "Nome de usuário (o login exclusivo será gerado ao salvar)" : "Usuário (é com ele que a pessoa entra)"}<input required maxLength={independentPilot ? 14 : 200} value={editing.login} autoCapitalize="none" spellCheck={false}
+          <label className="ds-field">{independentPilot || editing.supportCreate ? "Nome de usuário (o login exclusivo será gerado ao salvar)" : "Usuário (é com ele que a pessoa entra)"}<input required maxLength={independentPilot || editing.supportCreate ? 14 : 200} value={editing.login} autoCapitalize="none" spellCheck={false}
             onChange={(e) => setEditing({ ...editing, login: e.target.value.toLowerCase().replace(/\s+/g, ".") })} placeholder="ana.roove" /></label>
-          <label className="ds-field">{independentPilot ? "Senha inicial" : "Senha (só para conta nova; se a pessoa já tiver conta, a senha dela não muda)"}
+          <label className="ds-field">{independentPilot || editing.supportCreate ? "Senha inicial" : "Senha (só para conta nova; se a pessoa já tiver conta, a senha dela não muda)"}
             <span className="usersPasswordRow">
               <input required minLength={8} value={editing.password} onChange={(e) => setEditing({ ...editing, password: e.target.value })} />
               <button type="button" className="ds-button" onClick={() => setEditing({ ...editing, password: generatePassword() })}>Gerar senha</button>
             </span>
           </label>
         </> : null}
-        {!independentPilot ? <>
+        {!independentPilot && !editing.supportCreate ? <>
         <label className="ds-field">Perfil
           <select value={editing.preset} onChange={(e) => choosePreset(e.target.value as TeamPreset)}>
             {catalog.presets.map((p) => <option key={p.code} value={p.code}>{p.label}</option>)}

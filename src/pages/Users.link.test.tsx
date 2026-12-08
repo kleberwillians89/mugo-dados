@@ -8,7 +8,7 @@ const team = vi.hoisted(() => ({
   getTeamCatalog: vi.fn(async () => ({ modules: [], permissions: [], presets: [{ code: "visualizacao", label: "Visualização", view_all: true, access_total: false, codes: [] }] })),
   listTeamMembers: vi.fn(async () => ({ items: [] as unknown[] })),
   getTeamDepartments: vi.fn(async () => ({ catalog: [], by_user: {} })),
-  searchLinkableAccounts: vi.fn(), linkExistingMember: vi.fn(), createTeamMember: vi.fn(), removeTeamMember: vi.fn(),
+  searchLinkableAccounts: vi.fn(), linkExistingMember: vi.fn(), createTeamMember: vi.fn(), createIndependentSupportMember: vi.fn(), removeTeamMember: vi.fn(),
 }));
 vi.mock("../app/team", async (original) => ({ ...(await original<typeof import("../app/team")>()), ...team }));
 vi.mock("../app/activeClient", () => ({ getActiveClientId: () => "m2", getActiveClientName: () => "M2" }));
@@ -79,5 +79,34 @@ describe("Usuários: vincular conta existente (briefing integrado, PR 1)", () =>
     await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await act(async () => {});
     expect(host.textContent).toContain(notice);
     expect(host.textContent).not.toContain("esta senha não aparece de novo");
+  });
+});
+
+describe("Suporte global: criação independente", () => {
+  it("reutiliza Novo usuário em empresa protegida sem perfil e sem permissões", async () => {
+    team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:true,guarded:true,can_support:true});
+    team.createIndependentSupportMember.mockResolvedValue({user_id:"u1",login:"mgi-ana-123456789abc",account_created:true,password_applied:true,email_confirmed:true});
+    const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+    try {
+      await show(<Users canManage isTeam />);
+      expect(button("Adicionar usuário existente")).toBeUndefined();
+      await act(async () => button("+ Novo usuário")!.click());
+      const form=host.querySelector("form")!;
+      expect(form.querySelector("select")).toBeNull();
+      expect(form.textContent).toContain("Senha inicial");
+      const [,login,password]=form.querySelectorAll("input");
+      await type(login,"ana");
+      await act(async () => { form.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true})); });
+      expect(confirm).toHaveBeenCalled();
+      expect(team.createIndependentSupportMember).toHaveBeenCalledWith("m2",{name:"",alias:"ana",password:password.value});
+      expect(team.createTeamMember).not.toHaveBeenCalled();
+      expect(host.textContent).toContain("mgi-ana-123456789abc");
+    } finally {confirm.mockRestore();team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:false,guarded:false,can_support:true});}
+  });
+  it("gestora vinculada não recebe criação em empresa protegida", async () => {
+    team.getIndependentSupportConfig.mockResolvedValueOnce({client_id:"m2",independent:true,guarded:true,can_support:false});
+    await show(<Users canManage isTeam />);
+    expect(button("+ Novo usuário")).toBeUndefined();
+    expect(team.createIndependentSupportMember).not.toHaveBeenCalled();
   });
 });

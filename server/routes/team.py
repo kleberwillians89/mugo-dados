@@ -334,6 +334,17 @@ async def team_support_config(client_id: Optional[str] = Query(default=None),
         raise HTTPException(503,"Não foi possível verificar a administração da empresa.") from None
 
 
+@router.post("/members/support-independent",status_code=201)
+async def team_support_create(body: IndependentNewMember, client_id: Optional[str] = Query(default=None),
+                              authorization: Optional[str] = Header(default=None)):
+    from services.independent_member_create import create
+    cid,uid=await _support_actor(client_id,authorization)
+    try:
+        return await create(cid,uid,body.name,body.alias,body.password,support=True)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
 class SupportAdminInput(Strict):
     revision: str = Field(pattern=r"^[0-9a-f]{64}$")
     action: Literal["promote","demote"]
