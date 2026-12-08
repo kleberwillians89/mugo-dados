@@ -357,7 +357,7 @@ async def _send_email(client_id: str, cart: Dict[str, Any], contact: Dict[str, s
 async def _send_whatsapp(client_id: str, cart: Dict[str, Any], contact: Dict[str, str], settings: Dict[str, Any]) -> Tuple[str, str, Optional[str]]:
     if not valid_recovery_url(cart.get("recovery_url")) or "link" not in settings.get("whatsapp_variables", []):
         return "pulado", "link de recuperação inválido ou não configurado", None
-    from . import whatsapp_native
+    from . import whatsapp_transport
     to = whatsapp_to(contact.get("phone"))
     if not to:
         return "pulado", "sem telefone", None
@@ -374,11 +374,9 @@ async def _send_whatsapp(client_id: str, cart: Dict[str, Any], contact: Dict[str
     params = wa_params(list(settings.get("whatsapp_variables") or []), first_name=contact.get("first_name") or "", cart=cart)
     if (os.getenv("WHATSAPP_MARKETING_SEND_ENABLED") or "").strip().lower() != "true":
         return "simulado", "", None
-    if not await whatsapp_native.active_number_ids(client_id):
-        # CRM-owned numbers (Ruah / MugôZap) have separate send transports.
-        # Never attempt a native Meta send against an unrelated tenant WABA.
-        return "simulado", "transmissor CRM ainda não homologado", None
-    message_id = await whatsapp_native.send_template(client_id, number_id=settings.get("whatsapp_number_id"), to=to,
+    if not await whatsapp_transport.select(client_id, settings.get("whatsapp_number_id")):
+        return "pulado", "transmissor indisponível", None
+    message_id = await whatsapp_transport.send_template(client_id, number_id=settings.get("whatsapp_number_id"), to=to,
                                                      template=settings["whatsapp_template"], language=settings["whatsapp_language"], params=params)
     return "enviado", "", message_id or None
 
@@ -411,6 +409,11 @@ async def _advance(client_id: str, cart: Dict[str, Any], settings: Dict[str, Any
             status, reason, provider_id = await _send_whatsapp(client_id, cart, contact, settings)
     except Exception as exc:  # noqa: BLE001 — o passo fica registrado como falha e a sequência segue
         status, reason, provider_id = "falhou", getattr(exc, "code", type(exc).__name__), None
+    if status == "pulado" and reason == "transmissor indisponível":
+        await sb_update(CARTS, filters={**filters, "steps_done": f"eq.{done}"},
+                        patch={"next_step_at": (_now() + timedelta(minutes=15)).isoformat(),
+                               "updated_at": _now().isoformat()}, returning="minimal")
+        return status
     await sb_upsert(TOUCHES, [{"client_id": client_id, "checkout_id": cart["checkout_id"], "step": done, "channel": step["channel"],
                                "status": status, "reason": reason or None, "provider_id": provider_id, "at": _now().isoformat()}],
                     on_conflict="client_id,checkout_id,step")
@@ -453,10 +456,10 @@ async def recover_now(client_id: str, checkout_id: str) -> Dict[str, Any]:
         raise CartError("INVALID_CHECKOUT", "Contato incompleto para verificar compra e enviar WhatsApp.")
     if await _bought_since(client_id, contact.get("email"), created.isoformat()):
         raise CartError("INVALID_CHECKOUT", "Cliente já comprou.")
-    from . import whatsapp_native
-    if (os.getenv("WHATSAPP_MARKETING_SEND_ENABLED") or "").strip().lower() != "true" or not await whatsapp_native.active_number_ids(client_id):
+    from . import whatsapp_transport
+    if not await whatsapp_transport.select(client_id, settings.get("whatsapp_number_id")):
         raise CartError("RECOVERY_DISABLED", "Envio real de WhatsApp indisponível.")
-    templates = await whatsapp_native.list_templates(client_id)
+    templates = await whatsapp_transport.list_templates(client_id, settings.get("whatsapp_number_id"))
     if not any(t.get("name") == settings.get("whatsapp_template") and t.get("status") == "APPROVED" and t.get("language") == settings.get("whatsapp_language") for t in templates):
         raise CartError("RECOVERY_DISABLED", "Configure um template aprovado para recuperação.")
     # Atomic conditional claim prevents concurrent manual/automatic activation.
