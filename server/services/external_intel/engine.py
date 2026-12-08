@@ -22,12 +22,7 @@ from .models import NEED_NEWS, NEED_PAGE, NEEDS, IntelQuery
 from .providers.base import AUTH, QUOTA, RATE, ProviderError
 from .safety import UnsafeQuery, public_query, safe_https_url
 
-STATUS_OK = "ok"
-STATUS_NO_RESULTS = "no_results"
-STATUS_DISABLED = "disabled"
-STATUS_INVALID = "invalid_query"
-STATUS_BLOCKED = "blocked"          # sem crédito disponível/limite desconhecido em todos os fornecedores
-STATUS_UNAVAILABLE = "unavailable"  # todos falharam ou nenhum fornecedor ativo para a necessidade
+from .status import STATUS_OK, STATUS_NO_RESULTS, STATUS_DISABLED, STATUS_INVALID, STATUS_BLOCKED, STATUS_UNAVAILABLE  # noqa: F401 — reexportados (engine.STATUS_*)
 
 ROUTES: Dict[str, List[str]] = {
     # Notícias: Google Notícias via SerpAPI traz veículo, autor e data; Tavily/Brave como reserva.

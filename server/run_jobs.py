@@ -157,8 +157,9 @@ async def _run(args: argparse.Namespace) -> Any:
         from services.external_intel.config import engine_enabled
         if not engine_enabled():
             return {"skipped": "EXTERNAL_INTEL_ENGINE desligado"}
+        from services.external_intel.engine import check_accounts
         from services.external_intel.store import sync_quotas
-        return await sync_quotas()
+        return await sync_quotas(check_accounts)
     if args.command == "whatsapp-bulk-due":
         from services.whatsapp_campaign_send import process_due
         return await process_due()
