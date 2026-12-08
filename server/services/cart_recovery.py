@@ -375,7 +375,7 @@ async def _send_whatsapp(client_id: str, cart: Dict[str, Any], contact: Dict[str
     if (os.getenv("WHATSAPP_MARKETING_SEND_ENABLED") or "").strip().lower() != "true":
         return "simulado", "", None
     if not await whatsapp_transport.select(client_id, settings.get("whatsapp_number_id")):
-        return "falhou", "transmissor indisponível", None
+        return "pulado", "transmissor indisponível", None
     message_id = await whatsapp_transport.send_template(client_id, number_id=settings.get("whatsapp_number_id"), to=to,
                                                      template=settings["whatsapp_template"], language=settings["whatsapp_language"], params=params)
     return "enviado", "", message_id or None
@@ -402,14 +402,6 @@ async def _advance(client_id: str, cart: Dict[str, Any], settings: Dict[str, Any
                               at=_dt(bought.get("created_at_shopify")) or _now(), attribution_days=int(settings["attribution_days"]))
         return result["status"]
     step = steps[done]
-    if step["channel"] == "whatsapp":
-        from . import whatsapp_transport
-        if not await whatsapp_transport.select(client_id, settings.get("whatsapp_number_id")):
-            # Do not consume the step while the transport is unavailable.
-            await sb_update(CARTS, filters={**filters, "steps_done": f"eq.{done}"},
-                            patch={"next_step_at": (_now() + timedelta(minutes=15)).isoformat(),
-                                   "updated_at": _now().isoformat()}, returning="minimal")
-            return "pulado"
     try:
         if step["channel"] == "email":
             status, reason, provider_id = await _send_email(client_id, cart, contact, settings, done)
@@ -417,6 +409,11 @@ async def _advance(client_id: str, cart: Dict[str, Any], settings: Dict[str, Any
             status, reason, provider_id = await _send_whatsapp(client_id, cart, contact, settings)
     except Exception as exc:  # noqa: BLE001 — o passo fica registrado como falha e a sequência segue
         status, reason, provider_id = "falhou", getattr(exc, "code", type(exc).__name__), None
+    if status == "pulado" and reason == "transmissor indisponível":
+        await sb_update(CARTS, filters={**filters, "steps_done": f"eq.{done}"},
+                        patch={"next_step_at": (_now() + timedelta(minutes=15)).isoformat(),
+                               "updated_at": _now().isoformat()}, returning="minimal")
+        return status
     await sb_upsert(TOUCHES, [{"client_id": client_id, "checkout_id": cart["checkout_id"], "step": done, "channel": step["channel"],
                                "status": status, "reason": reason or None, "provider_id": provider_id, "at": _now().isoformat()}],
                     on_conflict="client_id,checkout_id,step")
