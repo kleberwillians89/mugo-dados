@@ -36,7 +36,8 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const change = (patch: Partial<CommercialFlow>) => setDraft((d) => ({ ...d, ...patch }));
-  const approved = templates.filter((t) => t.status === "APPROVED" && (!["compra_paga", "rastreio"].includes(flow.kind) || t.category === "UTILITY"));
+  const incompatibility = (t: WaTemplate) => t.status !== "APPROVED" ? `Status Meta: ${t.status}` : ["compra_paga", "rastreio"].includes(flow.kind) && t.category !== "UTILITY" ? "Requer modelo Utility" : t.variables > 3 ? "Mais de 3 variáveis" : "";
+  const approved = templates.filter((t) => !incompatibility(t));
   const chosen = approved.find((t) => t.name === draft.whatsapp_template && t.language === draft.whatsapp_language);
 
   const channelReady = draft.channel === "email" ? emailReady : waSendSupported && Boolean(chosen && chosen.variables === draft.whatsapp_variables.length);
@@ -107,7 +108,7 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
                 }}>Criar modelo com este texto</button> : null}
                 <p className="emHint">Use uma versão aprovada pela Meta no modelo abaixo. Nas sugestões com link, {"{{2}}"} representa o link da loja.</p>
               </details> : null}
-              <label className="emField"><span>Template aprovado pela Meta</span>
+              <label className="emField"><span>Modelos da Meta ({templates.length} encontrados · {approved.length} compatíveis)</span>
                 <select value={chosen ? JSON.stringify([chosen.name, chosen.language]) : ""} disabled={!canEdit}
                   onChange={(e) => {
                     const model = approved.find((t) => JSON.stringify([t.name, t.language]) === e.target.value);
@@ -115,11 +116,11 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
                       whatsapp_variables: Array.from({ length: Math.min(model?.variables ?? 0, 3) }, (_, i) => draft.whatsapp_variables[i] ?? (i === 0 ? "nome" : "link")) });
                   }}>
                   <option value="">Escolha…</option>
-                  {approved.map((t) => <option key={`${t.name}:${t.language}`} value={JSON.stringify([t.name, t.language])}>{t.name} ({t.language})</option>)}
+                  {templates.map((t) => <option key={`${t.name}:${t.language}`} value={JSON.stringify([t.name, t.language])} disabled={Boolean(incompatibility(t))}>{t.name} ({t.language}){incompatibility(t) ? ` — ${incompatibility(t)}` : ""}</option>)}
                 </select></label>
               {chosen ? <blockquote className="emTemplateBody">{chosen.body}</blockquote> : null}
               {chosen && chosen.variables !== draft.whatsapp_variables.length ? <p className="emNotice">Este modelo precisa de {chosen.variables} variável(is). Ajuste abaixo antes de ativar.</p> : null}
-              {!approved.length ? <p className="emNotice">Nenhum template aprovado nesta marca. Crie no WhatsApp Manager da conta Meta dela.</p> : null}
+              {!approved.length ? <p className="emNotice">Nenhum modelo compatível com este fluxo. Confira os status e categorias na lista acima.</p> : null}
               <div className="emVarRow">
                 {draft.whatsapp_variables.map((v, i) => (
                   <select key={i} aria-label={`Variável ${i + 1}`} value={v} disabled={!canEdit}
