@@ -161,7 +161,7 @@ async def google_setup_pending(cid):
 
 
 async def paid_last_sync(cid, window):
-    """Última sincronização paga em dia pela Saúde dos dados (inclui "sem gasto"). Falha de leitura: nada muda."""
+    """Última sincronização em dia pela Saúde dos dados (mídia paga inclui "sem gasto"). Falha de leitura: nada muda."""
     from services.data_health import client_data_health
     try:
         health = await client_data_health(cid, window["start"], window["end"])
@@ -169,7 +169,8 @@ async def paid_last_sync(cid, window):
         return {}
     out = {}
     for source in health.get("sources") or []:
-        key = {"meta_ads": "meta", "google_ads": "google_ads"}.get(str(source.get("provider") or ""))
+        # FBITS e Shopify sincronizam a cada 30 min, mas o resumo diário só guarda o horário da meia-noite.
+        key = {"meta_ads": "meta", "google_ads": "google_ads", "fbits": "fbits", "shopify": "shopify"}.get(str(source.get("provider") or ""))
         if key and source.get("connected") and source.get("last_successful_sync_at"):
             out[key] = source["last_successful_sync_at"]
     return out
@@ -531,7 +532,7 @@ async def _read(uid, name, cid, window, provider, pilots):
                 # Autorizou o Google mas nunca escolheu propriedade/conta: não é fonte conectada.
                 row = {**row, "connected": False, "status": "not_configured"}
             if paid_sync.get(key) and str(paid_sync[key]) > str(row.get("last_sync_at") or ""):
-                # Mesmo relógio da Saúde dos dados: coleta paga que respondeu "sem gasto" também é sincronização em dia.
+                # Mesmo relógio da Saúde dos dados (coleta paga "sem gasto" conta; FBITS/Shopify a cada 30 min).
                 row = {**row, "last_sync_at": paid_sync[key]}
             result.append(freshness_row(key, row))
         return {"sources": result, "observacoes": ["Consulte a cobertura antes de comparar fontes; tentativa ou coleta parcial não atesta sucesso integral."]}

@@ -218,3 +218,17 @@ class PaidWithoutSpendTests(unittest.TestCase):
                  "payload_json": {"sync_outcome": "no_data"}}
         result = health.compose_source("ga4", row, [quiet], [], [], "2026-11-09", "2026-12-08", now=now)
         self.assertIsNone(result["last_successful_sync_at"])
+
+
+class McpUsesHealthClockTests(unittest.IsolatedAsyncioTestCase):
+    async def test_newer_health_sync_wins_for_paid_and_commerce(self):
+        from mcp_readonly import tools
+        health = {"sources": [
+            {"provider": "meta_ads", "connected": True, "last_successful_sync_at": "2026-12-08T09:05:30+00:00"},
+            {"provider": "fbits", "connected": True, "last_successful_sync_at": "2026-12-08T10:00:00+00:00"},
+            {"provider": "ga4", "connected": True, "last_successful_sync_at": "2026-12-08T09:00:00+00:00"},
+            {"provider": "shopify", "connected": False, "last_successful_sync_at": "2026-12-08T10:00:00+00:00"},
+        ]}
+        with patch("services.data_health.client_data_health", AsyncMock(return_value=health)):
+            out = await tools.paid_last_sync("curavino", {"start": "2026-11-09", "end": "2026-12-08"})
+        self.assertEqual(out, {"meta": "2026-12-08T09:05:30+00:00", "fbits": "2026-12-08T10:00:00+00:00"})
