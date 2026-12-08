@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from .ig_supabase import _request, sb_insert, sb_select
 from .studio_calendar import StudioError
+from .storage_identity import own_object_url, tenant_segment
 
 TABLE = "studio_references"
 MAX_NOTE = 500
@@ -44,7 +45,7 @@ async def add_reference(client_id: str, *, url: str, note: Optional[str], kind: 
     if kind not in ("link", "arte"):
         raise StudioError("REFERENCE_URL_INVALID")
     url = clean_url(url)
-    if kind == "arte" and f"/studio-refs/{re.sub(r'[^a-zA-Z0-9_-]', '', client_id)[:80]}/" not in url:
+    if kind == "arte" and not own_object_url(url, client_id, prefix="studio-refs"):
         raise StudioError("REFERENCE_URL_INVALID")  # arte só do Storage desta empresa
     text = re.sub(r"\s+", " ", str(note or "")).strip()[:MAX_NOTE] or None
     side = "mugo" if agency else "cliente"
@@ -78,7 +79,10 @@ async def upload_target(client_id: str, content_type: str) -> Dict[str, str]:
     if not ext:
         raise StudioError("REFERENCE_TYPE_INVALID")
     bucket = (os.getenv("IG_MEDIA_BUCKET") or "ig-media").strip()
-    path = f"studio-refs/{re.sub(r'[^a-zA-Z0-9_-]', '', client_id)[:80]}/{uuid.uuid4().hex}.{ext}"
+    safe = tenant_segment(client_id)
+    if not safe:
+        raise StudioError("REFERENCE_URL_INVALID")
+    path = f"studio-refs/{safe}/{uuid.uuid4().hex}.{ext}"
     base = (os.getenv("SUPABASE_URL") or "").rstrip("/")
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
     if not base or not key:

@@ -23,6 +23,7 @@ PROJECT = {"id": "p1", "client_id": "ruah", "kind": "evento", "title": "Lançame
 
 
 class LibraryTests(unittest.IsolatedAsyncioTestCase):
+    @patch.dict("os.environ", {"SUPABASE_URL": "https://x.supabase.co", "IG_MEDIA_BUCKET": "ig-media"})
     async def test_file_must_live_in_this_company_folder(self):
         with self.assertRaises(StudioError):
             await lib.add_item("ruah", {"kind": "arquivo", "url": "https://x.supabase.co/storage/v1/object/public/ig-media/studio-library/outra/a.png"},

@@ -26,6 +26,7 @@ def test_client_reference_notifies_team_and_agency_does_not():
     assert notify.await_args.args[1]["id"] is None  # referência não é de um post
 
 
+@patch.dict("os.environ", {"SUPABASE_URL": "https://x.supabase.co", "IG_MEDIA_BUCKET": "ig-media"})
 def test_art_reference_must_live_in_this_company_storage():
     with patch.object(sr, "sb_insert", AsyncMock(return_value={})):
         with pytest.raises(StudioError):
