@@ -3,11 +3,11 @@ export type Topic="executive"|"performance"|"consumer"|"market"|"next_steps";
 export type ReportNote={topic:Topic;author_name:string;body:string;updated_at:string;mine:boolean};
 type Sample={status:"observed"|"no_data"|"unavailable";sample_count?:number;truncated?:boolean};
 export type QualitativeEvidence={
- comments:Sample&{sentiment?:Record<string,number>;themes?:{theme:string;sentiment:string;count:number}[]};
- clipping:Sample&{articles?:{id:string;title:string;source:string;url:string|null;published_at:string|null;kind:string}[]};
+ comments?:Sample&{sentiment?:Record<string,number>;themes?:{theme:string;sentiment:string;count:number}[]};
+ clipping?:Sample&{articles?:{id:string;title:string;source:string;url:string|null;published_at:string|null;kind:string}[]};
  benchmark?:Sample&{observations?:{id:string;title:string;category:string;observed_at:string;url:string|null}[]};
- radar:{status:"historical_not_verified"};
- memory?:{status:"available"|"unavailable";items:PriorDecision[];truncated:boolean};
+ radar?:{status:"historical_not_verified"};
+ memory?:{status:"available"|"unavailable"|"not_requested";items:PriorDecision[];truncated:boolean};
  synthesis?:{version:string;status:"available"|"insufficient_evidence";references:Record<string,StrategicReference>;findings:TransversalSignal[]};
 };
 export type StrategicReference={source:"comments"|"clipping"|"benchmark"|"brand_context";title?:string;observed_at?:string;updated_at?:string;fields?:Record<string,string>;sample_count?:number;truncated?:boolean;sentiment?:Record<string,number>;themes?:{theme:string;sentiment:string;count:number}[]};

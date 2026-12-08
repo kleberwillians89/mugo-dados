@@ -1177,7 +1177,7 @@ function PrivateApp() {
       ) : route === "mugo_ia" ? (
         <MugoIA key={`mugo_ia:${activeClientId}`} canManage={canEdit("brand_ai")} isAgency={teamHere} />
       ) : route === "social_report" ? (
-        <SocialReport key={`social_report:${activeClientId}`} isAgency={teamHere} canEditReport={canEdit("social_report")} canGenerateReport={can("social_report.generate")} />
+        <SocialReport key={JSON.stringify(["social_report",activeClientId,session?.user?.id,teamHere,accessForClient?.commercial,accessForClient?.codes])} isAgency={teamHere} canEditReport={canEdit("social_report")} canGenerateReport={can("social_report.generate")} restricted={!teamHere&&!localMode&&Boolean(accessForClient?.commercial?.enforced)} allowedRoutes={(["meta","media","google","ecommerce","channels","origins","email_marketing","brand_ai","engagement","brand_health","whatsapp","clipping","radar","benchmark","planning","goals"] as AppRoute[]).filter(canView)} />
       ) : route === "engagement" ? (
         <Engagement key={`engagement:${activeClientId}`} isAgency={teamHere} canManage={canEdit("engagement")} />
       ) : route === "creators" ? (

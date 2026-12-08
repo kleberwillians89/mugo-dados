@@ -26,3 +26,15 @@ it("abre diretamente o estratégico sem buscar o legado; permite alternar sem mu
   expect(host.textContent).toContain("Estratégico leitor");
  }finally{await act(async()=>root.unmount());host.remove();}
 });
+
+it("modo independente não disponibiliza nem carrega relatórios legados",async()=>{
+ api.getSocialReport.mockClear();api.getMonthlyReport.mockClear();
+ const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
+ try{
+  await act(async()=>root.render(<SocialReport restricted canEditReport={true}/>));
+  expect(host.textContent).toContain("Estratégico editor");
+  expect(host.textContent).not.toContain("Relatório social anterior");
+  expect(api.getSocialReport).not.toHaveBeenCalled();
+  expect(api.getMonthlyReport).not.toHaveBeenCalled();
+ }finally{await act(async()=>root.unmount());host.remove();}
+});

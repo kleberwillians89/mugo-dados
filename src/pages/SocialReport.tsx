@@ -15,6 +15,7 @@ import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
 import "../styles/studio.css";
 import "../styles/social-report.css";
+import type {AppRoute} from "../app/routes";
 import StrategicReport from "../components/intelligence/StrategicReport";
 import PageSkeleton from "../components/data/PageSkeleton";
 
@@ -334,13 +335,13 @@ function LegacySocialReport({ isAgency = false, onPreview }: { isAgency?: boolea
 }
 
 /** Strategic report follows existing module permissions; legacy release is unchanged. */
-export default function SocialReport({isAgency=false,canEditReport=false,canGenerateReport=false}:{isAgency?:boolean;canEditReport?:boolean;canGenerateReport?:boolean}){
+export default function SocialReport({isAgency=false,canEditReport=false,canGenerateReport=false,restricted=false,allowedRoutes=[]}:{isAgency?:boolean;canEditReport?:boolean;canGenerateReport?:boolean;restricted?:boolean;allowedRoutes?:readonly AppRoute[]}){
   const [legacy,setLegacy]=useState(false);
   const clientId=getActiveClientId();
   const brand=getActiveClientName()||"Marca";
-  if(legacy)return <LegacySocialReport isAgency={isAgency} onPreview={()=>setLegacy(false)}/>;
+  if(legacy&&!restricted)return <LegacySocialReport isAgency={isAgency} onPreview={()=>setLegacy(false)}/>;
   return <Shell title="Relatório" variant="editorial"><div className="ds-page studioPage">
-    <PageHeader company={brand} title="Relatório estratégico" controls={<button type="button" className="ds-button" onClick={()=>setLegacy(true)}>Relatório social anterior</button>}/>
-    <StrategicReport key={clientId} clientId={clientId} canEdit={canEditReport} canGenerate={canGenerateReport}/>
+    <PageHeader company={brand} title="Relatório estratégico" controls={restricted?undefined:<button type="button" className="ds-button" onClick={()=>setLegacy(true)}>Relatório social anterior</button>}/>
+    <StrategicReport key={clientId} clientId={clientId} canEdit={canEditReport} canGenerate={canGenerateReport} restricted={restricted} allowedRoutes={allowedRoutes}/>
   </div></Shell>;
 }

@@ -43,7 +43,7 @@ export default function StrategicMemory({id,clientId,canEdit,memory}:{id:string;
        {item.comparison?<><p>{item.comparison.label}: {value(item.comparison.before,item.comparison.format)} → {value(item.comparison.after,item.comparison.format)}</p><small>{item.comparison.limitation}</small></>:<p>Sem comparação posterior validada nesta versão.</p>}
      </div>):<p>Nenhuma decisão anterior registrada até o encerramento do período.</p>}
      {memory.truncated?<small>Histórico limitado às decisões recentes recuperadas.</small>:null}
-   </>:<p>{memory?"Histórico indisponível na preparação.":"Histórico não registrado nesta versão."}</p>}
+   </>:<p>{memory?.status==="not_requested"?"Histórico de outras versões não incluído nesta análise.":memory?"Histórico indisponível na preparação.":"Histórico não registrado nesta versão."}</p>}
    <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
      <summary>Acompanhar recomendações desta versão</summary>
      {error?<p role="alert">{error}</p>:null}
