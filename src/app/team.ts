@@ -52,6 +52,8 @@ export const createIndependentMember = (clientId:string,input:{name:string;alias
   http<{user_id:string;login:string;account_created:boolean;password_applied:boolean;email_confirmed:boolean}>(`/api/team/members/independent?client_id=${encodeURIComponent(clientId)}`,json("POST",input));
 export const createIndependentSupportMember = (clientId:string,input:{name:string;alias:string;password:string}) =>
   http<{user_id:string;login:string;account_created:boolean;password_applied:boolean;email_confirmed:boolean}>(`/api/team/members/support-independent?client_id=${encodeURIComponent(clientId)}`,json("POST",input));
+export const recoverIndependentSupportMember = (clientId:string,login:string,action:"inspect"|"recover") =>
+  http<{client_id:string;login:string;status:"pending"|"identified"|"completed"|"recovered"}>(`/api/team/members/support-recover?client_id=${encodeURIComponent(clientId)}`,json("POST",{login,action}));
 export const changeIndependentLocalAdmin = (clientId:string,userId:string,action:"promote"|"demote") =>
   http(`/api/team/members/${encodeURIComponent(userId)}/local-admin?client_id=${encodeURIComponent(clientId)}`,json("POST",{action}));
 export const changeIndependentMemberLifecycle = (clientId:string,userId:string,action:"deactivate"|"reactivate"|"remove",expectedStatus:"active"|"inactive") =>

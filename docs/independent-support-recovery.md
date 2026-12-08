@@ -1,0 +1,9 @@
+# C3d1 — recuperação de vínculos de provisionamentos globais interrompidos
+
+O Cadastro existente, dentro de Novo usuário, oferece Recuperar vínculo de uma criação anterior para administradores globais Mugô. A referência é o login interno completo gerado na tentativa; não há listagem geral de identidades. A empresa é explícita e precisa estar declarada independente. Gestores vinculados e administradores locais não usam esse fluxo global.
+
+A migration 000214 registra uma intenção antes de chamar Auth e, após resposta confirmada, registra o UUID da identidade. O vínculo e a conclusão da tentativa são uma única transação via escritor da 000213. Registro privado com RLS, sem senha, token ou dados de sessão. A RPC é SECURITY INVOKER e exclusiva de service_role. Revalida autoridade e contrato, usa locks NOWAIT e rejeita identidade já vinculada ou tentativa concluída, inclusive após remoção intencional. A recuperação de uma identidade confirmada exige consulta da conta original no Auth, correspondência exata de UUID e login e ausência de acesso anterior; a operação é auditada. Nenhuma senha é alterada e não há concessão automática de permissões.
+
+Se Auth não confirmou sua resposta ou a identidade não foi registrada, a tentativa fica pendente e exige revisão técnica; nunca procurar e vincular por aproximação ou recriar automaticamente. Tentativas anteriores à 000214 não têm histórico e não são elegíveis. Contas com e-mail real continuam com o fluxo existente Esqueci minha senha. Redefinição administrativa de login sintético ainda depende de proteção específica de identidade compartilhada e revisão dos escritores legados. Criação local C2d permanece inalterada. A rota de criação global também passa a sanitizar erros de validação de credenciais.
+
+Não aplicar a 000214 sem autorização e validação. Nenhuma ativação de empresa. Homologação autenticada e recuperação efetiva de credenciais sintéticas permanecem pendentes.
