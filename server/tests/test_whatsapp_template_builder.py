@@ -72,3 +72,18 @@ def test_submit_preserves_static_button_for_tenant_waba(monkeypatch):
         "type": "BUTTONS",
         "buttons": [{"type": "URL", "text": "Ver perfumes", "url": "https://example.com/perfumes"}],
     }
+
+
+def test_template_parameter_error_does_not_blame_waba(monkeypatch):
+    import httpx
+    response = httpx.Response(400, json={"error": {
+        "code": 100, "error_subcode": 2388299, "message": "Invalid parameter",
+    }})
+    client = AsyncMock()
+    client.__aenter__.return_value.request.return_value = response
+    monkeypatch.setattr(wa.httpx, "AsyncClient", lambda **kwargs: client)
+    with pytest.raises(wa.WhatsAppNativeError) as exc:
+        asyncio.run(wa._graph("POST", "123/message_templates", "fixture"))
+    assert exc.value.code == "META_REQUEST_INVALID"
+    assert "2388299" in exc.value.message
+    assert "não encontrou" not in exc.value.message
