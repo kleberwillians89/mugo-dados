@@ -32,10 +32,10 @@ export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean; onOpe
 
   const load = useCallback(async () => {
     try {
-      const out = await getCartRecovery(30);
+      const out = await getCartRecovery(30, canEdit);
       setData(out); setSettings(out.settings);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível ler a recuperação de carrinho."); }
-  }, []);
+  }, [canEdit]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { getWaTemplates().then(setWa).catch(() => setWaError(true)); }, []);
 
@@ -108,12 +108,13 @@ export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean; onOpe
           visibleCarts.length === 0 ? <p className="emEmpty">Nenhum carrinho recente nesta situação.</p> :
           <div className="emTableWrap">
             <table className="emTable">
-              <thead><tr><th>Quando</th><th>Itens</th><th>Valor</th><th>Último contato</th><th>Situação</th><th>Ação</th></tr></thead>
+              <thead><tr><th>Cliente / data</th><th>Produtos</th><th>Link</th><th>Valor</th><th>Último contato</th><th>Situação</th><th>Ação</th></tr></thead>
               <tbody>
                 {visibleCarts.map((c) => (
                   <tr key={c.checkout_id}>
-                    <td>{c.created_at ? formatDateTimeSaoPaulo(c.created_at) : "—"}</td>
-                    <td>{c.first_item || "—"}{c.items > 1 ? <small> + {c.items - 1}</small> : null}</td>
+                    <td>{canEdit && <div><strong>{c.customer_name || "Nome não informado"}</strong><div>{c.phone || "Sem telefone"}</div><div>{c.email || "Sem e-mail"}</div><small>{c.accepts_marketing ? "Marketing autorizado no checkout" : "Consentimento não informado no checkout"}</small></div>}<small>{c.created_at ? formatDateTimeSaoPaulo(c.created_at) : "—"}</small></td>
+                    <td>{c.products?.length ? c.products.map((p, i) => <div key={i}>{p.quantity} × {p.title || "Produto sem nome"}</div>) : c.first_item || "Produtos não informados"}</td>
+                    <td>{c.recovery_url ? <div><a href={c.recovery_url} target="_blank" rel="noopener noreferrer">Abrir carrinho</a><div><button type="button" className="ds-button" onClick={() => void run("copy", async () => { await navigator.clipboard.writeText(c.recovery_url || ""); setMessage("Link copiado."); })}>Copiar link</button></div></div> : "Link indisponível"}</td>
                     <td>{money(c.value)}</td>
                     <td>{c.last_touch ? `${c.last_touch.channel === "email" ? "E-mail" : "WhatsApp"} · ${TOUCH_LABEL[c.last_touch.status]}${c.last_touch.reason ? ` (${c.last_touch.reason})` : ""}` : "—"}</td>
                     <td><span className={`emPill is-${c.status}`}>{CART_STATUS_LABEL[c.status]}</span>{c.recovered_value ? <small> {money(c.recovered_value)}</small> : null}</td>
@@ -121,7 +122,7 @@ export default function CartRecoveryPanel({ canEdit }: { canEdit: boolean; onOpe
                       if (!settings.whatsapp_template || !settings.whatsapp_variables.includes("link")) { setConfigOpen(true); setError("Selecione o template de WhatsApp e a variável do link do carrinho."); return; }
                       if (!window.confirm("Enviar agora o template "+settings.whatsapp_template+" com o link individual deste carrinho?")) return;
                       void run("recover-now", async () => { const out = await recoverCartNow(String(c.checkout_id)); await load(); setMessage(out.status === "enviado" ? "Mensagem enviada." : "Não enviada: "+(out.reason || out.status)); });
-                    }}>Recuperar agora</button> : null}</td>
+                    }}>Enviar WhatsApp</button> : null}</td>
                   </tr>
                 ))}
               </tbody>
