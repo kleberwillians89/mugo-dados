@@ -112,7 +112,7 @@ class PublishTests(unittest.IsolatedAsyncioTestCase):
             if path == "/act_123/adspixels":
                 return {"data": [{"id": "555", "name": "Pixel", "last_fired_time": "2026-11-09"}]}
             return {"id": f"id{len(calls)}"}
-        update = AsyncMock(return_value=[{**row, "status": "publicada"}])
+        update = AsyncMock(side_effect=lambda _table, *, filters, patch: [{**row, **patch}])
         with patch.object(pub, "_draft", AsyncMock(return_value=row)), patch.object(pub, "_context", AsyncMock(return_value=CTX)), \
              patch.object(pub, "_graph", graph), patch.object(pub, "_image_hash", AsyncMock(return_value="h1")), \
              patch.object(pub, "sb_update", update), redirect_stdout(io.StringIO()):
@@ -294,7 +294,7 @@ class VideoPreviewTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(pub, "_draft", AsyncMock(return_value=row)), patch.object(pub, "_context", AsyncMock(return_value=CTX)), \
              patch.object(pub, "_graph", graph), patch.object(pub, "_upload_video", upload), \
              patch.object(pub, "_video_thumbnail", AsyncMock(return_value="https://cdn/t.jpg")), \
-             patch.object(pub, "sb_update", AsyncMock(return_value=[row])), redirect_stdout(io.StringIO()):
+             patch.object(pub, "sb_update", AsyncMock(side_effect=lambda _table, *, filters, patch: [{**row, **patch}])), redirect_stdout(io.StringIO()):
             await pub.publish("ruah", "d1")
         upload.assert_not_awaited()
         creative = next(d for p, d in posts if p.endswith("/adcreatives"))
