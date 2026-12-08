@@ -19,6 +19,7 @@ from .studio_calendar import StudioError
 
 EVIDENCE="strategic_report_evidence"
 NOTES="strategic_report_notes"
+SCOPED_NOTES="strategic_report_scoped_notes"
 TOPICS={"executive","performance","consumer","market","next_steps"}
 SP=ZoneInfo("America/Sao_Paulo")
 
@@ -229,22 +230,32 @@ async def latest_for_period(cid,start,end,*,source_scope=None):
     return {"analysis":public_row(humanize_analysis_row({k:v for k,v in row.items() if k!="strategic_report_evidence"}))}
 
 
+def require_scoped_version(record, row, source_scope):
+    """Validate immutable report and frozen evidence before any editorial query."""
+    from .strategic_synthesis import PRIVATE_SNAPSHOT, VERSION
+    frozen=(record.get("data_quality") or {}).get(PRIVATE_SNAPSHOT)
+    if not source_scope.accepts(record) or not isinstance(frozen,dict) or frozen.get("version")!=VERSION or not isinstance(frozen.get("evidence"),dict) or not row or row.get("evidence")!=frozen["evidence"]:
+        raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
+
+
 async def read(cid,aid,uid,*,source_scope=None):
     record=await _record(cid,aid)
     if source_scope is not None and not source_scope.accepts(record):
         raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
     row=await _existing(cid,aid)
     if not row:return {"captured":False,"notes":[]}
+    table=NOTES
+    filters={"client_id":f"eq.{cid}","analysis_id":f"eq.{aid}"}
+    projection="topic,author_id,author_name,body,updated_at"
     if source_scope is not None:
-        # Do not expose free-text notes from an unrestricted administrative session.
-        frozen=(record.get("data_quality") or {}).get("_strategic_snapshot") or {}
-        if frozen.get("evidence") != row.get("evidence"):
-            raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
-        return {"captured":True,"captured_at":row["captured_at"],"evidence":row["evidence"],
-                "transversal":transversal_signals(record,row["evidence"]),"notes":[]}
-    notes=await sb_select(NOTES,select="topic,author_id,author_name,body,updated_at",
-                          filters={"client_id":f"eq.{cid}","analysis_id":f"eq.{aid}"},
+        require_scoped_version(record,row,source_scope)
+        table=SCOPED_NOTES
+        filters["scope_marker"]=f"eq.{source_scope.marker}"
+        projection+=",client_id,analysis_id,scope_marker"
+    notes=await sb_select(table,select=projection,filters=filters,
                           order="updated_at.asc,author_id.asc",limit=500)
+    if source_scope is not None:
+        notes=[n for n in notes if n.get("client_id")==cid and n.get("analysis_id")==aid and n.get("scope_marker")==source_scope.marker]
     return {"captured":True,"captured_at":row["captured_at"],"evidence":row["evidence"],
             "transversal":transversal_signals(record,row["evidence"]),
             "notes":[{"topic":n["topic"],"author_name":n["author_name"],"body":n["body"],
@@ -252,12 +263,22 @@ async def read(cid,aid,uid,*,source_scope=None):
                      for n in notes if n.get("body")]}
 
 
-async def save_note(cid,aid,uid,author,topic,body):
-    await _record(cid,aid)
+async def save_note(cid,aid,uid,author,topic,body,*,source_scope=None):
+    record=await _record(cid,aid)
+    if source_scope is not None and not source_scope.accepts(record):
+        raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
     if topic not in TOPICS or len(body)>3000:raise StudioError("STRATEGIC_NOTE_INVALID")
-    if not await _existing(cid,aid):raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
-    await sb_upsert(NOTES,[{"client_id":cid,"analysis_id":aid,"author_id":uid,
-                           "author_name":str(author or "Equipe Mugô")[:120],"topic":topic,
-                           "body":body.strip(),"updated_at":datetime.now(timezone.utc).isoformat()}],
-                    on_conflict="analysis_id,topic,author_id")
-    return await read(cid,aid,uid)
+    captured=await _existing(cid,aid)
+    if not captured:raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
+    table=NOTES
+    conflict="analysis_id,topic,author_id"
+    payload={"client_id":cid,"analysis_id":aid,"author_id":uid,
+             "author_name":str(author or "Equipe Mugô")[:120],"topic":topic,
+             "body":body.strip(),"updated_at":datetime.now(timezone.utc).isoformat()}
+    if source_scope is not None:
+        require_scoped_version(record,captured,source_scope)
+        table=SCOPED_NOTES
+        payload["scope_marker"]=source_scope.marker
+        conflict="analysis_id,scope_marker,topic,author_id"
+    await sb_upsert(table,[payload],on_conflict=conflict)
+    return await read(cid,aid,uid,**({"source_scope":source_scope} if source_scope is not None else {}))

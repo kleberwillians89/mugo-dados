@@ -1807,7 +1807,7 @@ async def strategic_report_capture(client_id: str, analysis_id: UUID, authorizat
     await require_client_read(cid, authorization)
     uid=await require_user_id(authorization)
     from services.commercial_report_scope import scope_for_authorized_request
-    scope=await scope_for_authorized_request(cid,uid)
+    scope=await scope_for_authorized_request(cid,uid,edit=True)
     scoped={"source_scope":scope} if scope is not None else {}
     try:
         await sr.capture(cid,str(analysis_id),**scoped)
@@ -1822,8 +1822,10 @@ async def strategic_report_note(client_id: str, analysis_id: UUID, body: Strateg
     cid=await require_client_role(client_id,authorization,allowed_roles=WRITERS)
     await require_client_read(cid, authorization)
     uid=await require_user_id(authorization)
+    from services.commercial_report_scope import scope_for_authorized_request
+    scope=await scope_for_authorized_request(cid,uid,edit=True)
     try:
-        return await sr.save_note(cid,str(analysis_id),uid,_chat_author(authorization,uid),body.topic,body.body)
+        return await sr.save_note(cid,str(analysis_id),uid,_chat_author(authorization,uid),body.topic,body.body,**({"source_scope":scope} if scope is not None else {}))
     except StudioError as exc:
         raise _http(exc) from None
 
@@ -1838,8 +1840,11 @@ class StrategicDecisionInput(BaseModel):
 async def strategic_memory_read(client_id: str, analysis_id: UUID, authorization: str | None = Header(default=None)):
     from services import strategic_memory as memory
     cid=await require_client_read(client_id,authorization)
+    from services.commercial_report_scope import scope_for_authorized_request
+    uid=await require_user_id(authorization)
+    scope=await scope_for_authorized_request(cid,uid)
     try:
-        return await memory.state(cid,str(analysis_id))
+        return await memory.state(cid,str(analysis_id),**({"source_scope":scope} if scope is not None else {}))
     except StudioError as exc:
         raise _http(exc) from None
 
@@ -1850,8 +1855,10 @@ async def strategic_memory_register(client_id: str, analysis_id: UUID, body: Str
     cid=await require_client_role(client_id,authorization,allowed_roles=WRITERS)
     await require_client_read(cid,authorization)
     uid=await require_user_id(authorization)
+    from services.commercial_report_scope import scope_for_authorized_request
+    scope=await scope_for_authorized_request(cid,uid,edit=True)
     try:
-        return await memory.register(cid,str(analysis_id),uid,_chat_author(authorization,uid),body.action_key,body.decision)
+        return await memory.register(cid,str(analysis_id),uid,_chat_author(authorization,uid),body.action_key,body.decision,**({"source_scope":scope} if scope is not None else {}))
     except StudioError as exc:
         raise _http(exc) from None
 
@@ -1869,15 +1876,24 @@ async def strategic_report_pdf(client_id: str, analysis_id: UUID, authorization:
     cid=await require_client_read(client_id,authorization)
     uid=await require_user_id(authorization)
     aid=str(analysis_id)
+    from services.commercial_report_scope import scope_for_authorized_request
+    scope=await scope_for_authorized_request(cid,uid)
+    scoped={"source_scope":scope} if scope is not None else {}
     try:
         async with operation_memory("strategic_report_pdf",limit=True):
-            state=await sr.read(cid,aid,uid)
+            state=await sr.read(cid,aid,uid,**scoped)
             if not state.get("captured"):
                 raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
             record,company=await load_report(cid,aid)
-            decisions=await memory.state(cid,aid)
-            logo=await load_logo(cid)
+            if scope is not None:
+                if record.get("client_id")!=cid or record.get("id")!=aid:
+                    raise StudioError("STRATEGIC_REPORT_NOT_FOUND")
+                sr.require_scoped_version(record,{"evidence":state.get("evidence")},scope)
+            decisions=await memory.state(cid,aid,**scoped)
+            logo=await load_logo(cid) if scope is None else None
             data=await run_in_threadpool(render_editorial,public_row(record),company,state,decisions,logo)
+            if scope is not None and await scope_for_authorized_request(cid,uid)!=scope:
+                raise HTTPException(409,"O acesso ao relatório mudou. Atualize a página.")
     except StudioError as exc:
         raise _http(exc) from None
     except RuntimeError as exc:

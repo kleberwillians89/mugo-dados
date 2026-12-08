@@ -105,10 +105,10 @@ class ScopedReportRoutes(unittest.IsolatedAsyncioTestCase):
             ("POST","prepare",studio.strategic_report_prepare,(("reports",),("social_report.view","social_report.generate"))),
             ("GET","{analysis_id}",studio.strategic_report_read,(("reports",),("social_report.view",))),
             ("POST","{analysis_id}/capture",studio.strategic_report_capture,(("reports",),("social_report.view","social_report.edit"))),
-            ("GET","{analysis_id}/pdf",studio.strategic_report_pdf,None),
-            ("PUT","{analysis_id}/note",studio.strategic_report_note,None),
-            ("GET","{analysis_id}/memory",studio.strategic_memory_read,None),
-            ("POST","{analysis_id}/memory",studio.strategic_memory_register,None),
+            ("GET","{analysis_id}/pdf",studio.strategic_report_pdf,(("reports",),("social_report.view",))),
+            ("PUT","{analysis_id}/note",studio.strategic_report_note,(("reports",),("social_report.view","social_report.edit"))),
+            ("GET","{analysis_id}/memory",studio.strategic_memory_read,(("reports",),("social_report.view",))),
+            ("POST","{analysis_id}/memory",studio.strategic_memory_register,(("reports",),("social_report.view","social_report.edit"))),
         ]:
             token=ca.REQUEST_SCOPE.set({"method":method,"route":SimpleNamespace(path=prefix+tail,endpoint=handler)})
             try:self.assertEqual(ca.matched_requirement(),expected)

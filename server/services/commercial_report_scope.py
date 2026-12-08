@@ -57,7 +57,7 @@ def resolve_scope(modules: Iterable[str], codes: Iterable[str]) -> ReportScope:
     )))
 
 
-async def scope_for_authorized_request(client_id: str, user_id: str, *, generation: bool=False):
+async def scope_for_authorized_request(client_id: str, user_id: str, *, generation: bool=False, edit: bool=False):
     """Only after canonical HTTP tenant authorization; no scope from the browser."""
     from fastapi import HTTPException
     from .commercial_access import pilot_selected, contract_for
@@ -79,6 +79,8 @@ async def scope_for_authorized_request(client_id: str, user_id: str, *, generati
             return None
         codes=project_codes(contract["module_keys"],access["codes"])
         scope=resolve_scope(contract["module_keys"],codes)
+        if edit and "social_report.edit" not in codes:
+            raise HTTPException(403,"Seu usuário não tem autorização para editar o relatório.")
         if generation and (REPORT_GENERATE not in codes or not set(scope.sources)&METRICS.keys()):
             raise HTTPException(403,"A geração exige autorização explícita e uma fonte de indicadores disponível no escopo contratado.")
         return scope
