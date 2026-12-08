@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getActiveClientId, getActiveClientName } from "../../app/activeClient";
-import { analyzeMetaCampaignPerformance, readMetaCampaignOverview, type MetaPerformanceAnalysis, type MetaPerformancePeriod, type MetaOverviewCampaign } from "../../app/metaAds";
+import { approveMetaPause, analyzeMetaCampaignPerformance, readMetaCampaignOverview, type MetaPerformanceAnalysis, type MetaPerformancePeriod, type MetaOverviewCampaign } from "../../app/metaAds";
 import "./MediaClientCampaigns.css";
 
 type CampaignRow = MetaOverviewCampaign;
@@ -52,7 +52,7 @@ function displayMetric(value: number | null | undefined, format: typeof METRICS[
 }
 const day = (iso: string) => iso.split("-").reverse().join("/");
 
-export default function MediaClientCampaigns({ onIntelligence }: { onIntelligence?: () => void } = {}) {
+export default function MediaClientCampaigns({ onIntelligence, onManage }: { onIntelligence?: () => void; onManage?: (campaignId: string) => void } = {}) {
   const clientId = getActiveClientId();
   const clientName = getActiveClientName();
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
@@ -91,6 +91,25 @@ export default function MediaClientCampaigns({ onIntelligence }: { onIntelligenc
       });
     return () => { active = false; };
   }, [clientId, refreshKey]);
+
+  const actionLock = useRef(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionMessage, setActionMessage] = useState("");
+  async function pause(c: CampaignRow) {
+    if (!onManage || !clientId || actionLock.current || getActiveClientId() !== clientId || campaignCategory(c) !== "active") return;
+    if (!window.confirm(`Pausar a campanha inteira "${c.name}" na Meta?`)) return;
+    actionLock.current = true; setActionBusy(true); setActionMessage("");
+    try {
+      const result = await approveMetaPause(clientId, c.id);
+      if (getActiveClientId() !== clientId) return;
+      setActionMessage(result.meta_confirmed ? "Pausa confirmada pela Meta." : "Pausa não confirmada. Confira o status antes de repetir.");
+    } catch {
+      if (getActiveClientId() === clientId) setActionMessage("Não foi possível confirmar a pausa. Confira o status antes de repetir.");
+    } finally {
+      actionLock.current = false; setActionBusy(false);
+      if (getActiveClientId() === clientId) setRefreshKey(k => k + 1);
+    }
+  }
 
   const filtered = useMemo(() => campaigns.filter((campaign) => {
     if (status !== "all" && campaignCategory(campaign) !== status) return false;
@@ -136,19 +155,21 @@ export default function MediaClientCampaigns({ onIntelligence }: { onIntelligenc
         <input aria-label="Buscar campanha" placeholder="Nome da campanha" value={search} onChange={(e) => setSearch(e.target.value)} />
       </label>
     </div>
+    {actionMessage ? <p role="status">{actionMessage}</p> : null}
     {loading ? <p role="status">Consultando as campanhas Meta desta empresa…</p> : null}
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     {!loading && !error ? <>
       <p className="mediaAllClientsTotal" role="status">{filtered.length.toLocaleString("pt-BR")} campanha(s) encontrada(s) nesta empresa.</p>
       {filtered.length ? <div className="mediaAllClientsTableWrap">
         <table className="mediaAllClientsTable">
-          <thead><tr><th>Campanha</th><th>Status</th><th>Objetivo Meta</th><th>Verba diária</th></tr></thead>
+          <thead><tr><th>Campanha</th><th>Status</th><th>Objetivo Meta</th><th>Verba diária</th>{onManage ? <th>Ajustes rápidos</th> : null}</tr></thead>
           <tbody>{filtered.map((c) => {
             const category = campaignCategory(c);
             return <tr key={c.id}>
               <td><strong>{c.name}</strong>{c.stop_time ? <small>Fim: {new Date(c.stop_time).toLocaleDateString("pt-BR")}</small> : null}</td>
               <td><span className={`mediaAllClientsState is-${category}`}>{labelFor(category)}</span></td>
               <td>{c.objective || "—"}</td><td>{money(c.daily_budget)}</td>
+              {onManage ? <td><button type="button" className="ds-button" disabled={actionBusy} onClick={() => onManage(c.id)}>Gerenciar</button>{category === "active" ? <button type="button" className="ds-button" disabled={actionBusy} onClick={() => void pause(c)}>Pausar</button> : null}</td> : null}
             </tr>;
           })}</tbody>
         </table>
