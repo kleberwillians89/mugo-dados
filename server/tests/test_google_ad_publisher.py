@@ -71,7 +71,7 @@ class PublishTests(IsolatedAsyncioTestCase):
         FakeHttp.calls = []
 
     async def test_validates_then_creates_one_atomic_paused_search_campaign(self):
-        updates = AsyncMock(side_effect=[[ROW], [{**ROW, "status": "publicada", "meta_ids": {"campaign_id": "20", "customer_id": "1234567890"}}]])
+        updates = AsyncMock(side_effect=lambda _table, *, filters, patch: [{**ROW, **patch}])
         with patch.object(publisher.drafts, "owned", AsyncMock(return_value=ROW)), \
              patch.object(publisher, "resolve_google_ads_context", AsyncMock(return_value=CONTEXT)), \
              patch.object(publisher, "get_google_access_token", AsyncMock(return_value="access-token")), \
