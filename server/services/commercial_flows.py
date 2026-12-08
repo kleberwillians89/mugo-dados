@@ -149,11 +149,10 @@ async def save_flow(client_id: str, kind: str, patch: Dict[str, Any], *, user_id
     merged = {**current, **clean}
     if kind in order_flows.EMAIL_CONSENT_KINDS:
         merged["consent"] = "consentimento"
-        if merged["enabled"] and merged["channel"] == "whatsapp":
-            raise FlowError("CHANNEL_UNAVAILABLE", "Este fluxo usa e-mail com aceite de marketing.")
+
     if kind == "avaliacao_entrega":
         merged["custom_html"] = None
-        if merged["enabled"] and not any(
+        if merged["enabled"] and merged["channel"] == "email" and not any(
             block.get("type") == "botao" and order_flows.tracking_link(block.get("href"))
             for block in merged["design"]["blocks"]
         ):
@@ -161,12 +160,12 @@ async def save_flow(client_id: str, kind: str, patch: Dict[str, Any], *, user_id
     if merged["enabled"]:
         if merged["channel"] == "whatsapp" and not merged.get("whatsapp_template"):
             raise FlowError("NO_TEMPLATE", "Escolha o template aprovado do WhatsApp.")
-        if kind in ("compra_paga", "rastreio") and merged["channel"] == "whatsapp":
+        if merged["channel"] == "whatsapp":
             from .whatsapp_transport import list_templates
             if not any(t["name"] == merged["whatsapp_template"] and t["language"] == merged["whatsapp_language"]
-                       and t["status"] == "APPROVED" and t["category"] == "UTILITY" and t["variables"] == len(merged["whatsapp_variables"])
+                       and t["status"] == "APPROVED" and (kind not in ("compra_paga", "rastreio") or t["category"] == "UTILITY") and t["variables"] == len(merged["whatsapp_variables"])
                        for t in await list_templates(client_id)):
-                raise FlowError("NO_TEMPLATE", "Escolha um template de utilidade aprovado e confira as variáveis.")
+                raise FlowError("NO_TEMPLATE", "Escolha um template aprovado e compatível com o gatilho e confira as variáveis.")
         if merged["channel"] == "email":
             email_marketing.sender(await email_marketing.get_settings(client_id))
             if not _text(merged.get("subject")):
@@ -293,8 +292,8 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
             if flow["channel"] == "whatsapp" and contact.get("phone"):
                 if phone_key(contact["phone"], international=True) in wa_blocked:
                     ok, reason = False, "descadastrado"
-            if kind in order_flows.EMAIL_CONSENT_KINDS:
-                ok = flow["channel"] == "email" and (contact.get("consent") is True or contact.get("imported_email") is True) and contact["hash"] not in blocked
+            if kind in order_flows.EMAIL_CONSENT_KINDS and flow["channel"] == "email":
+                ok = (contact.get("consent") is True or contact.get("imported_email") is True) and contact["hash"] not in blocked
                 reason = "" if ok else "sem aceite para marketing neste canal"
             if ok and quota[flow["channel"]] is not None:
                 if quota[flow["channel"]] <= 0:
