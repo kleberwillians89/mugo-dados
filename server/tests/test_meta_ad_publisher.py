@@ -54,7 +54,7 @@ class PublishTests(unittest.IsolatedAsyncioTestCase):
             if path == "/search":
                 return {"data": [{"id": "6003", "name": "Perfume"}]}
             return {"id": f"id{len(calls)}"}
-        update = AsyncMock(side_effect=lambda table, *, filters, patch: [{**self.ROW, **patch}])
+        update = AsyncMock(side_effect=lambda _table, *, filters, patch: [{**self.ROW, **patch}])
         with patch.object(pub, "_draft", AsyncMock(return_value=self.ROW)), patch.object(pub, "_context", AsyncMock(return_value=self.CTX)), \
              patch.object(pub, "_graph", graph), patch.object(pub, "_image_hash", AsyncMock(return_value="h1")), \
              patch.object(pub, "sb_update", update), redirect_stdout(io.StringIO()):
@@ -117,7 +117,7 @@ class AudienceTests(unittest.IsolatedAsyncioTestCase):
             return {"id": f"id{len(posts)}"}
         with patch.object(pub, "_draft", AsyncMock(return_value=row)), patch.object(pub, "_context", AsyncMock(return_value=PublishTests.CTX)), \
              patch.object(pub, "_graph", graph), patch.object(pub, "_image_hash", AsyncMock(return_value="h")), \
-             patch.object(pub, "sb_update", AsyncMock(side_effect=lambda table, *, filters, patch: [{**row, **patch}])), redirect_stdout(io.StringIO()):
+             patch.object(pub, "sb_update", AsyncMock(side_effect=lambda _table, *, filters, patch: [{**row, **patch}])), redirect_stdout(io.StringIO()):
             await pub.publish("roove", "d1")
         audience_posts = [d for p, d in posts if p.endswith("/customaudiences")]
         self.assertEqual(len(audience_posts), 1)  # visitantes criado; compradores reaproveitado pelo nome
@@ -163,7 +163,7 @@ class MultiCreativeTests(unittest.IsolatedAsyncioTestCase):
                 return {"data": [{"id": "6003", "name": "Perfume"}]}
             return {"id": f"id{len(calls)}"}
         hashes = AsyncMock(side_effect=lambda act, url, token: "h-" + url.rsplit("/", 1)[-1])
-        update = AsyncMock(side_effect=lambda table, *, filters, patch: [{**row, **patch}])
+        update = AsyncMock(side_effect=lambda _table, *, filters, patch: [{**row, **patch}])
         with patch.object(pub, "_draft", AsyncMock(return_value=row)), patch.object(pub, "_context", AsyncMock(return_value=PublishTests.CTX)), \
              patch.object(pub, "_graph", graph), patch.object(pub, "_image_hash", hashes), \
              patch.object(pub, "sb_update", update), redirect_stdout(io.StringIO()):
@@ -237,7 +237,7 @@ class SameCampaignTests(unittest.IsolatedAsyncioTestCase):
             return {"id": f"id{len(calls)}"}
         with patch.object(pub, "_draft", AsyncMock(return_value=row)), patch.object(pub, "_context", AsyncMock(return_value=PublishTests.CTX)), \
              patch.object(pub, "_graph", graph), patch.object(pub, "_image_hash", AsyncMock(return_value="h")), \
-             patch.object(pub, "sb_update", AsyncMock(side_effect=lambda table, *, filters, patch: [{**row, **patch}])), redirect_stdout(io.StringIO()):
+             patch.object(pub, "sb_update", AsyncMock(side_effect=lambda _table, *, filters, patch: [{**row, **patch}])), redirect_stdout(io.StringIO()):
             await pub.publish("roove", "d3")
         posts = [(p, d) for m, p, d in calls if m == "POST"]
         self.assertEqual([p for p, _ in posts], ["/act_123/adcreatives", "/act_123/ads"])
@@ -392,7 +392,7 @@ class PixelChoiceTests(unittest.IsolatedAsyncioTestCase):
             return {"id": f"id{len(calls)}"}
         with patch.object(pub, "_draft", AsyncMock(return_value=row)), patch.object(pub, "_context", AsyncMock(return_value=PublishTests.CTX)), \
              patch.object(pub, "_graph", graph), patch.object(pub, "_image_hash", AsyncMock(return_value="h")), \
-             patch.object(pub, "sb_update", AsyncMock(side_effect=lambda table, *, filters, patch: [{**row, **patch}])), redirect_stdout(io.StringIO()):
+             patch.object(pub, "sb_update", AsyncMock(side_effect=lambda _table, *, filters, patch: [{**row, **patch}])), redirect_stdout(io.StringIO()):
             await pub.publish("roove", row["id"])
         return [(p, d) for m, p, d in calls if m == "POST"]
 
