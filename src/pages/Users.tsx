@@ -2,7 +2,7 @@ import { uiMessage as message } from "../app/uiMessage";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
-  OPT_IN_CODES, USERNAME_RE, getIndependentSupportConfig, readIndependentSupportAdmin, changeIndependentSupportAdmin, type IndependentSupportConfig, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createIndependentSupportMember, recoverIndependentSupportMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
+  OPT_IN_CODES, USERNAME_RE, getIndependentSupportConfig, readIndependentSupportAdmin, changeIndependentSupportAdmin, readIndependentSupportLifecycle, changeIndependentSupportLifecycle, type IndependentSupportConfig, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createIndependentSupportMember, recoverIndependentSupportMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
   resetTeamMemberPassword, setTeamMemberStatus, updateTeamMember,
   type PermissionInput, type TeamCatalog, type TeamMember, type TeamPreset,
 } from "../app/team";
@@ -158,6 +158,30 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     if (ok) setSecret({ login: member.login, password });
   }
 
+  function supportLifecycleAllowed(member: TeamMember) {
+    return Boolean(canManage && supportCreate && member.role==="viewer" && !member.access_total && !member.is_global_role && member.user_id!==myUserId);
+  }
+
+  async function supportLifecycle(member:TeamMember,action:"deactivate"|"reactivate"|"remove") {
+    if(!supportLifecycleAllowed(member)||getActiveClientId()!==clientId)return;
+    const who=member.name||member.login;
+    const ok=await run(`support-lifecycle:${member.user_id}`,async()=>{
+      const current=await readIndependentSupportLifecycle(clientId,member.user_id);
+      if(getActiveClientId()!==clientId||current.client_id!==clientId||current.user_id!==member.user_id||current.status!==member.status)throw new Error("Empresa ou vínculo mudou. Atualize a lista.");
+      const question=action==="reactivate"
+        ? `Reativar ${who} em ${clientName}? As permissões antigas serão removidas, inclusive as de IA. O administrador local deverá conceder os novos acessos.`
+        : action==="deactivate"
+          ? `Desativar ${who} em ${clientName}? O acesso a esta empresa será suspenso.`
+          : `Remover o vínculo de ${who} com ${clientName}? As permissões e áreas desta empresa serão removidas; a conta e outros vínculos permanecem.`;
+      if(!window.confirm(question+" A operação será auditada."))return;
+      if(getActiveClientId()!==clientId)throw new Error("A empresa ativa mudou.");
+      const result=await changeIndependentSupportLifecycle(clientId,member.user_id,current.revision,action);
+      if(result.client_id!==clientId||result.user_id!==member.user_id||result.action!==action||result.account_preserved!==true||result.explicit_grants_reset!==(action==="reactivate")||result.status!==(action==="remove"?null:action==="reactivate"?"active":"inactive"))throw new Error("Alteração não confirmada. Atualize a lista.");
+      if(getActiveClientId()===clientId)setNotice(action==="reactivate"?"Vínculo reativado sem permissões. Solicite a revisão de acessos ao administrador local.":"Vínculo atualizado.");
+    },"Não foi possível alterar o vínculo.");
+    if(ok&&getActiveClientId()===clientId)await load();
+  }
+
   async function toggleStatus(member: TeamMember) {
     const next = member.status === "active" ? "inactive" : "active";
     if (next === "inactive" && !window.confirm(`Desativar ${member.name || member.login}? A pessoa deixa de entrar em ${clientName}.`)) return;
@@ -261,16 +285,16 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
           <td><small>{m.last_sign_in_at ? new Date(m.last_sign_in_at).toLocaleString("pt-BR") : "Nunca"}</small></td>
           <td>{independentPilot ? (canManage && m.role==="viewer" && !m.access_total && !m.is_global_role && m.user_id!==myUserId ? <div className="usersActions">
             {catalog && m.status==="active" ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating(m)}>Permissões</button>:null}
-            {myAccessTotal ? <>{m.status==="active" ? <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"promote")}>Tornar administrador</button>:null}<button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void toggleStatus(m)}>{m.status==="active"?"Desativar":"Reativar"}</button>
+            {myAccessTotal && !supportLifecycleAllowed(m) ? <>{m.status==="active" ? <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"promote")}>Tornar administrador</button>:null}<button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void toggleStatus(m)}>{m.status==="active"?"Desativar":"Reativar"}</button>
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void remove(m)}>Remover</button></>:null}
           </div>:canManage && myAccessTotal && m.status==="active" && m.access_total && ["client_admin","owner","admin"].includes(m.role) && !m.is_global_role ? <><div className="usersActions">{catalog && m.preset==="administrador" ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating(m)}>Permissões</button>:null}{m.user_id!==myUserId ? <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"demote")}>Retirar administração</button>:null}</div></>:null) : canManage && !m.is_global_role && legacyAvailable ? <div className="usersActions">
             <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => openEdit(m)}>Permissões</button>
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void resetPassword(m)}>Nova senha</button>
-            <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void toggleStatus(m)}>{m.status === "active" ? "Desativar" : "Reativar"}</button>
-            <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={() => void remove(m)}>Remover</button>
+            {!supportLifecycleAllowed(m)?<><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void toggleStatus(m)}>{m.status === "active" ? "Desativar" : "Reativar"}</button>
+            <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={() => void remove(m)}>Remover</button></>:null}
           </div> : canManage && isTeam && legacyAvailable && m.is_global_role && m.role === "account_manager" ? <div className="usersActions">
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={() => void remove(m)}>Desvincular</button>
-          </div> : null}{isTeam && support?.independent && support.can_support && support.client_id===clientId && !m.is_global_role && m.status==="active" && m.user_id!==myUserId && ["viewer","client_admin","owner","admin"].includes(m.role) ? <div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"promote")}>{m.role==="viewer"?"Tornar administrador local":"Regularizar administração"}</button>{m.role!=="viewer"?<button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"demote")}>Retirar administração local</button>:null}</div>:null}</td>
+          </div> : null}{isTeam && support?.independent && support.can_support && support.client_id===clientId && !m.is_global_role && m.status==="active" && m.user_id!==myUserId && ["viewer","client_admin","owner","admin"].includes(m.role) ? <div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"promote")}>{m.role==="viewer"?"Tornar administrador local":"Regularizar administração"}</button>{m.role!=="viewer"?<button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"demote")}>Retirar administração local</button>:null}</div>:null}{supportLifecycleAllowed(m)?<div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportLifecycle(m,m.status==="active"?"deactivate":"reactivate")}>{m.status==="active"?"Desativar":"Reativar"}</button><button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportLifecycle(m,"remove")}>Remover</button></div>:null}</td>
         </tr>)}</tbody>
       </table></div>}
 

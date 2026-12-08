@@ -8,7 +8,7 @@ const team = vi.hoisted(() => ({
   getTeamCatalog: vi.fn(async () => ({ modules: [], permissions: [], presets: [{ code: "visualizacao", label: "Visualização", view_all: true, access_total: false, codes: [] }] })),
   listTeamMembers: vi.fn(async () => ({ items: [] as unknown[] })),
   getTeamDepartments: vi.fn(async () => ({ catalog: [], by_user: {} })),
-  searchLinkableAccounts: vi.fn(), linkExistingMember: vi.fn(), createTeamMember: vi.fn(), createIndependentSupportMember: vi.fn(), recoverIndependentSupportMember: vi.fn(), removeTeamMember: vi.fn(),
+  searchLinkableAccounts: vi.fn(), linkExistingMember: vi.fn(), createTeamMember: vi.fn(), createIndependentSupportMember: vi.fn(), recoverIndependentSupportMember: vi.fn(), removeTeamMember: vi.fn(), readIndependentSupportLifecycle:vi.fn(),changeIndependentSupportLifecycle:vi.fn(),
 }));
 vi.mock("../app/team", async (original) => ({ ...(await original<typeof import("../app/team")>()), ...team }));
 vi.mock("../app/activeClient", () => ({ getActiveClientId: () => "m2", getActiveClientName: () => "M2" }));
@@ -131,4 +131,35 @@ it("consulta e recupera somente a referência explícita", async () => {
     expect(host.textContent).toContain("Vínculo recuperado");
     expect(team.createIndependentSupportMember).not.toHaveBeenCalled();
   } finally {confirm.mockRestore();team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:false,guarded:false,can_support:true});}
+});
+
+
+describe("Suporte global: ciclo de vida",()=>{
+  const member={user_id:"u1",name:"Pessoa Teste",login:"user.test",role:"viewer",is_global_role:false,preset:"personalizado",preset_label:"Personalizado",view_all:false,access_total:false,status:"active",codes:[],permission_overrides:0,last_sign_in_at:null,created_at:null};
+  it.each([false,true])("reutiliza controles de vínculo e não usa o fluxo legado (guarded=%s)",async guarded=>{
+    team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:true,guarded,can_support:true});
+    team.listTeamMembers.mockResolvedValue({items:[member]});
+    team.readIndependentSupportLifecycle.mockResolvedValue({client_id:"m2",user_id:"u1",status:"active",revision:"rev"});
+    team.changeIndependentSupportLifecycle.mockResolvedValue({client_id:"m2",user_id:"u1",action:"remove",status:null,account_preserved:true,explicit_grants_reset:false});
+    const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+    try{
+      await show(<Users canManage isTeam/>);
+      expect([...host.querySelectorAll("button")].filter(b=>b.textContent==="Remover")).toHaveLength(1);
+      await act(async()=>button("Remover")!.click());
+      expect(team.changeIndependentSupportLifecycle).toHaveBeenCalledWith("m2","u1","rev","remove");
+      expect(team.removeTeamMember).not.toHaveBeenCalled();
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("outros vínculos permanecem"));
+    }finally{confirm.mockRestore();team.listTeamMembers.mockResolvedValue({items:[]});team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:false,guarded:false,can_support:true});}
+  });
+  it("não mostra controle para gestora vinculada nem administrador local em empresa protegida",async()=>{
+    team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:true,guarded:true,can_support:false});
+    team.listTeamMembers.mockResolvedValue({items:[member]});
+    try{await show(<Users canManage isTeam/>);expect(button("Remover")).toBeUndefined();
+      expect(team.changeIndependentSupportLifecycle).not.toHaveBeenCalled();
+      team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:true,guarded:true,can_support:true});
+      team.listTeamMembers.mockResolvedValue({items:[{...member,role:"client_admin",access_total:true}]});
+      await act(async()=>root.render(<Users key="admin" canManage isTeam/>));
+      expect(button("Remover")).toBeUndefined();
+    }finally{team.listTeamMembers.mockResolvedValue({items:[]});team.getIndependentSupportConfig.mockResolvedValue({client_id:"m2",independent:false,guarded:false,can_support:true});}
+  });
 });
