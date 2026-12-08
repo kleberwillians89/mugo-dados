@@ -632,11 +632,15 @@ class WebhookSubscriptionIsolationTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_post(self, url, headers=None, json=None, **kwargs):
             if "query" in json:
-                if "webhookSubscriptions" in json["query"]:
+                if "currentAppInstallation" in json["query"]:
+                    data = {"currentAppInstallation": {"accessScopes": [{"handle": "read_fulfillments"}]}}
+                elif "webhookSubscriptions" in json["query"]:
+                    assert "nodes { uri }" in json["query"]
                     call_log.append("fulfillment_events/create")
                     data = {"webhookSubscriptions": {"nodes": [], "pageInfo": {"hasNextPage": False}},
                             "currentAppInstallation": {"accessScopes": [{"handle": "read_fulfillments"}]}}
                 else:
+                    assert json["variables"]["subscription"]["uri"].startswith("https://")
                     data = {"webhookSubscriptionCreate": {"webhookSubscription": {"id": "gid://shopify/WebhookSubscription/1"}, "userErrors": []}}
                 return httpx.Response(200, json={"data": data}, request=httpx.Request("POST", url))
             topic = json["webhook"]["topic"]
