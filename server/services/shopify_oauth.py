@@ -512,6 +512,60 @@ async def _fetch_shop_graphql(client: httpx.AsyncClient, shop: str, access_token
             "iana_timezone": data.get("ianaTimezone")}
 
 
+async def _register_delivery_webhook(client, shop, access_token, callback):
+    """Register delivery events via Admin GraphQL, without exposing credentials."""
+    url = shopify_admin_url(shop, "graphql.json")
+    headers = {"X-Shopify-Access-Token": access_token}
+    async def graphql(query, variables=None):
+        response = await client.post(url, headers=headers, json={"query": query, "variables": variables or {}})
+        response.raise_for_status()
+        return response.json()
+    cursor = None
+    while True:
+        body = await graphql(
+            """query($after: String) {
+              webhookSubscriptions(first: 100, after: $after, topics: [FULFILLMENT_EVENTS_CREATE]) {
+                nodes { endpoint { ... on WebhookHttpEndpoint { callbackUrl } } }
+                pageInfo { hasNextPage endCursor }
+              }
+              currentAppInstallation { accessScopes { handle } }
+            }""", {"after": cursor})
+        data = body.get("data") or {}
+        subscriptions = data.get("webhookSubscriptions")
+        if body.get("errors") or not isinstance(subscriptions, dict):
+            return "graphql_query_failed"
+        if any((node.get("endpoint") or {}).get("callbackUrl") == callback for node in subscriptions.get("nodes", [])):
+            return "skipped"
+        scopes = (data.get("currentAppInstallation") or {}).get("accessScopes") or []
+        if not any(scope.get("handle") == "read_fulfillments" for scope in scopes):
+            return "missing_read_fulfillments"
+        page = subscriptions.get("pageInfo") or {}
+        if not page.get("hasNextPage"):
+            break
+        next_cursor = page.get("endCursor")
+        if not next_cursor or next_cursor == cursor:
+            return "graphql_pagination_failed"
+        cursor = next_cursor
+    body = await graphql(
+        """mutation($subscription: WebhookSubscriptionInput!) {
+          webhookSubscriptionCreate(topic: FULFILLMENT_EVENTS_CREATE, webhookSubscription: $subscription) {
+            webhookSubscription { id }
+            userErrors { field message }
+          }
+        }""", {"subscription": {"callbackUrl": callback, "format": "JSON"}})
+    result = (body.get("data") or {}).get("webhookSubscriptionCreate") or {}
+    if not body.get("errors") and not result.get("userErrors") and (result.get("webhookSubscription") or {}).get("id"):
+        return "registered"
+    # Classify without logging arbitrary upstream messages or callback URLs.
+    messages = " ".join(str(error.get("message", "")) for error in (result.get("userErrors") or []) + (body.get("errors") or []))
+    lowered = messages.lower()
+    if "scope" in lowered or "access denied" in lowered:
+        return "graphql_permission_denied"
+    if "callback" in lowered or "url" in lowered:
+        return "graphql_callback_rejected"
+    return "graphql_subscription_rejected"
+
+
 async def register_webhooks(shop_domain: str, access_token: str, *, topics: Optional[list[str]] = None) -> Dict[str, Any]:
     """Registra cada tópico de forma independente — um tópico que falhe (ex.:
     um tópico de compliance que a Shopify exige configurar via Partner
@@ -530,6 +584,15 @@ async def register_webhooks(shop_domain: str, access_token: str, *, topics: Opti
     async with httpx.AsyncClient(timeout=30) as client:
         for topic in topics if topics is not None else SHOPIFY_WEBHOOK_TOPICS:
             try:
+                if topic == "fulfillment_events/create":
+                    outcome = await _register_delivery_webhook(client, shop, access_token, callback)
+                    if outcome == "registered":
+                        registered.append(topic)
+                    elif outcome == "skipped":
+                        skipped.append(topic)
+                    else:
+                        failed.append({"topic": topic, "status": outcome})
+                    continue
                 response = await client.post(
                     shopify_admin_url(shop, "webhooks.json"),
                     headers={"X-Shopify-Access-Token": access_token},
