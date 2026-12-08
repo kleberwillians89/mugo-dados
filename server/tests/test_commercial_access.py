@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from services import commercial_access as ca, tenant, team_access as ta
 from routes import team
 
-STATE={"client_id":"a","configured":True,"operation_mode":"independent","module_keys":["reports","crm"]}
+STATE={"client_id":"a","configured":True,"membership_guard_enabled":True,"operation_mode":"independent","module_keys":["reports","crm"]}
 MEMBER={"role":"client_admin","status":"active","access_total":True,"codes":{"social_report.view","social_report.generate","team.view","google.view"}}
 
 class CommercialRouteTests(unittest.TestCase):
@@ -75,6 +75,7 @@ class CommercialGuardTests(unittest.IsolatedAsyncioTestCase):
     async def test_inactive_missing_or_unavailable_denies(self):
         await self.check("/api/team/me",member=None,allowed=False)
         await self.check("/api/team/me",member={**MEMBER,"status":"inactive"},allowed=False)
+        await self.check("/api/team/me",state={**STATE,"membership_guard_enabled":False},allowed=False,status=503)
         await self.check("/api/team/me",state={**STATE,"configured":False},allowed=False,status=503)
         await self.check("/api/team/me",state={**STATE,"client_id":"b"},allowed=False,status=503)
         await self.check("/api/team/me",state={**STATE,"module_keys":["unknown"]},allowed=False,status=503)

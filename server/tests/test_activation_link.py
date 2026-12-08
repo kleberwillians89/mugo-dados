@@ -68,6 +68,9 @@ class _FakeClient:
 # Autorização — só Mugô gera o link
 # ---------------------------------------------------------------------------
 class ActivationLinkAuthorization(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        guard=patch("services.legacy_admin_guard.get_configuration",AsyncMock(side_effect=lambda cid:{"client_id":cid,"membership_guard_enabled":False}))
+        guard.start();self.addCleanup(guard.stop)
     async def test_platform_admin_generates_link_for_explicit_tenant(self):
         payload = {"ok": True, "invitation": {"id": "inv-1"}, "activation_url": "https://link"}
         with (
@@ -113,6 +116,9 @@ class ActivationLinkAuthorization(unittest.IsolatedAsyncioTestCase):
 # Orquestração — create_company_activation_link
 # ---------------------------------------------------------------------------
 class ActivationLinkService(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        guard=patch("services.legacy_admin_guard.get_configuration",AsyncMock(side_effect=lambda cid:{"client_id":cid,"membership_guard_enabled":False}))
+        guard.start();self.addCleanup(guard.stop)
     def _company_row(self):
         return [{"id": "company-1", "name": "Acme", "responsible_email": "Owner@Acme.test", "status": "invitation_pending"}]
 

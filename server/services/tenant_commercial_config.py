@@ -36,13 +36,18 @@ def as_state(client_id: str, row: dict[str, Any] | None) -> dict[str, Any]:
             "basic_capabilities": sorted(BASIC_CAPABILITIES),
             "operation_mode": "agency_managed",
             "enforcement_enabled": False,
+            "membership_guard_enabled": False,
         }
     modules = validate_selection(row["module_keys"])
     mode = row.get("operation_mode", "agency_managed")
     if mode not in OPERATION_MODES:
         raise CommercialConfigError("invalid_operation_mode")
+    guard=row.get("membership_guard_enabled",False)
+    if type(guard) is not bool or (guard and mode!="independent"):
+        raise CommercialConfigError("invalid_membership_guard")
     return {
         "client_id": client_id,
+        "membership_guard_enabled": guard,
         "state": "selected" if modules else "explicitly_empty",
         "configured": True,
         "module_keys": modules, "version": row["version"],
@@ -54,7 +59,7 @@ def as_state(client_id: str, row: dict[str, Any] | None) -> dict[str, Any]:
 
 async def get_configuration(client_id: str) -> dict[str, Any]:
     rows = await sb_select(
-        TABLE, select="client_id,module_keys,version,updated_at,operation_mode",
+        TABLE, select="client_id,module_keys,version,updated_at,operation_mode,membership_guard_enabled",
         filters={"client_id": f"eq.{client_id}"}, limit=1,
     )
     return as_state(client_id, rows[0] if rows else None)

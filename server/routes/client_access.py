@@ -41,6 +41,8 @@ async def _manage_context(
     # team.edit alone create full administrators through this old endpoint.
     if not (scope["team"] or scope["access_total"]):
         raise HTTPException(403, "Acesso exclusivo de administrador da empresa.")
+    from services.legacy_admin_guard import require_legacy_admin_write
+    await require_legacy_admin_write(cid)
     return cid, actor
 
 

@@ -159,6 +159,8 @@ async def contract_for(client_id: str) -> dict[str, Any] | None:
         modules = state.get("module_keys")
         if state.get("operation_mode") != "independent" or not isinstance(modules, list) or any(m not in COMMERCIAL_MODULES for m in modules):
             raise ValueError("commercial_configuration_invalid")
+        if state.get("membership_guard_enabled") is not True:
+            raise ValueError("commercial_membership_guard_not_enabled")
         result = {"enforced": True, "module_keys": sorted(set(modules))}
         request_value(key, result, store=True)
         return result

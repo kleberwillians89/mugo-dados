@@ -75,6 +75,8 @@ async def platform_delete_company(
             status_code=409,
             detail="Troque para outra empresa antes de excluir a empresa atualmente aberta.",
         )
+    from services.legacy_admin_guard import require_legacy_admin_write
+    await require_legacy_admin_write(client_id)
     try:
         return await delete_platform_company(
             actor_user_id,
@@ -95,6 +97,8 @@ async def platform_company_activation_link(
     authorization: str | None = Header(default=None),
 ):
     actor_user_id = await require_platform_admin(authorization)
+    from services.legacy_admin_guard import require_legacy_admin_write
+    await require_legacy_admin_write(client_id)
     try:
         return await create_company_activation_link(actor_user_id, client_id)
     except RuntimeError as exc:
