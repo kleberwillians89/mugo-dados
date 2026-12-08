@@ -179,7 +179,14 @@ async def save_flow(client_id: str, kind: str, patch: Dict[str, Any], *, user_id
             context = await resolve_shopify_connection_context(client_id)
             hooks = await register_webhooks(context.shop_domain, context.access_token, topics=[topic])
             if hooks["failed"]:
-                raise FlowError("SHOPIFY_WEBHOOK_FAILED", "O evento da Shopify não pôde ser conectado. Confira a integração da loja.")
+                status = hooks["failed"][0].get("status")
+                hint = {
+                    401: "A credencial da loja foi recusada.",
+                    403: "Confira as permissões do aplicativo Shopify para este evento.",
+                    422: "A Shopify recusou a inscrição neste tópico. Confira o tópico e a URL do webhook.",
+                    429: "Limite de requisições atingido. Tente novamente mais tarde.",
+                }.get(status, "Confira os logs de registro do webhook e a conexão da loja.")
+                raise FlowError("SHOPIFY_WEBHOOK_FAILED", f"Evento Shopify {topic}: falha no registro ({status}). {hint}")
     row = {"client_id": client_id, "kind": kind, **{k: merged[k] for k in ("enabled", "channel", "delay_days", "consent", "subject", "preheader",
                                                                           "design", "custom_html", "whatsapp_template", "whatsapp_language",
                                                                           "whatsapp_variables")},
