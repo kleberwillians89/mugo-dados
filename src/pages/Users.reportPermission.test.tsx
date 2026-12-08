@@ -3,7 +3,7 @@ import {act} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import type {TeamCatalog,TeamMember} from "../app/team";
-const api=vi.hoisted(()=>({getIndependentSupportConfig:vi.fn(),readIndependentSupportAdmin:vi.fn(),changeIndependentSupportAdmin:vi.fn(),getTeamCatalog:vi.fn(),listTeamMembers:vi.fn(),getTeamDepartments:vi.fn(),updateTeamMember:vi.fn(),changeIndependentMemberLifecycle:vi.fn(),createIndependentMember:vi.fn(),changeIndependentLocalAdmin:vi.fn()}));
+const api=vi.hoisted(()=>({getIndependentSupportConfig:vi.fn(),readIndependentSupportPermissions:vi.fn(),saveIndependentSupportPermissions:vi.fn(),readIndependentSupportAdmin:vi.fn(),changeIndependentSupportAdmin:vi.fn(),getTeamCatalog:vi.fn(),listTeamMembers:vi.fn(),getTeamDepartments:vi.fn(),updateTeamMember:vi.fn(),changeIndependentMemberLifecycle:vi.fn(),createIndependentMember:vi.fn(),changeIndependentLocalAdmin:vi.fn()}));
 vi.mock("../app/team",async original=>({...await original<typeof import("../app/team")>(),...api}));
 vi.mock("../app/activeClient",()=>({getActiveClientId:()=>"a",getActiveClientName:()=>"Empresa"}));
 vi.mock("../components/Shell",()=>({default:({children}:{children:React.ReactNode})=><div>{children}</div>}));
@@ -99,7 +99,7 @@ it("suporte global usa fluxo revisado e não oferece mutações antigas no tenan
  expect(button("+ Novo usuário")).toBeDefined();
  expect(button("Adicionar usuário existente")).toBeUndefined();
  expect(button("Nova senha")).toBeUndefined();
- expect(button("Permissões")).toBeUndefined();
+ expect(button("Permissões")).toBeDefined();
  expect(button("Tornar administrador local")).toBeDefined();
  await act(async()=>button("Tornar administrador local").click());
  expect(api.changeIndependentSupportAdmin).toHaveBeenCalledWith("a","ordinary","rev","promote");
@@ -111,4 +111,22 @@ it("gestora vinculada não recebe ações globais de suporte",async()=>{
  expect(button("Regularizar administração")).toBeUndefined();
  expect(button("Retirar administração local")).toBeUndefined();
  expect(button("+ Novo usuário")).toBeUndefined();
+});
+
+it.each([false,true])("suporte global autoriza IA explicitamente no editor existente (guarded=%s)",async guarded=>{
+ api.getIndependentSupportConfig.mockResolvedValue({client_id:"a",independent:true,guarded,can_support:true});
+ api.listTeamMembers.mockResolvedValue({items:[member]});
+ api.readIndependentSupportPermissions.mockResolvedValue({client_id:"a",user_id:"admin",revision:"rev",codes:[],eligible_codes:[gen],editable_codes:[gen],admin_special:true,full_admin:true,requires_admin_cleanup:false});
+ api.saveIndependentSupportPermissions.mockResolvedValue({codes:[gen]});
+ const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+ await act(async()=>root.render(<Users canManage isTeam myUserId="global"/>));
+ expect([...host.querySelectorAll("button")].filter(b=>b.textContent==="Permissões")).toHaveLength(1);
+ await act(async()=>button("Permissões").click());
+ expect(api.readIndependentSupportPermissions).toHaveBeenCalledWith("a","admin");
+ expect(input("Gerar relatórios com IA").checked).toBe(false);
+ await act(async()=>input("Gerar relatórios com IA").click());
+ await act(async()=>host.querySelector("form")!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true})));
+ expect(confirm).toHaveBeenCalledWith(expect.stringContaining("créditos"));
+ expect(api.saveIndependentSupportPermissions).toHaveBeenCalledWith("a","admin","rev",[gen]);
+ expect(api.updateTeamMember).not.toHaveBeenCalled();
 });
