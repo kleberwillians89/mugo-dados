@@ -1,0 +1,11 @@
+# C3g — responsáveis Mugô na empresa independente
+
+O Cadastro reutiliza a busca existente, rotulada Vincular responsável Mugô na operação independente. Apenas a administração global ativa pode consultar e alterar vínculos neste fluxo. A busca retorna exclusivamente integrantes já reconhecidos pelo cadastro interno ativo, não vinculados à empresa selecionada. A fonte de nomes/logins é a consulta de identidade existente, limitada à primeira página de até 1000 contas (limite legado; não retorna registros de clientes). A identidade de equipe é determinada pelo banco, nunca pelos metadados de perfil.
+
+O vínculo é account_manager, com os mesmos campos e defaults da criação legada deste papel. Este papel representa a equipe operacional Mugô na empresa selecionada, não um administrador global nem um usuário local limitado ao contrato. Preserva a autoridade operacional já existente do papel, inclusive as exceções internas previstas no controle comercial e na geração de relatórios. Não concede essas exceções a usuários comuns. A confirmação explicita o alcance local.
+
+Não converte vínculo de cliente existente, não promove papéis globais, não cria contas, não altera Auth, não edita áreas gerais ou outros vínculos. A desvinculação exclui somente a associação account_manager e overrides/áreas locais (FK); se não houver outro papel interno ativo em outra empresa ou registro platform_admin, a operação é bloqueada para revisão do cadastro interno. Essa proteção evita perder a classificação da pessoa no modelo atual. Sem registro independente de equipe, a última associação não deve ser removida automaticamente.
+
+Revalidação de autoridade, empresa e vínculo sob locks NOWAIT; snapshot versionado, escopo privado da cerca quando ativa e auditoria transacional. A instalação da 000218 não muda dados nem ativa empresas. A 000215 continua reservada à PR #846.
+
+Limites antes da ativação: rever escritores legados enquanto a cerca está desativada, acesso efetivo de account_manager em todas as rotas/fontes (incluindo ações pagas e caches), recuperação de credenciais e homologação autenticada com usuários de papéis distintos. Não afirmar que a homologação está concluída apenas pelos testes isolados.

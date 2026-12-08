@@ -48,6 +48,10 @@ export const getIndependentSupportConfig = (clientId:string) => http<Independent
 const supportAdminPath = (clientId:string,userId:string) => `/api/team/members/${encodeURIComponent(userId)}/support-admin?client_id=${encodeURIComponent(clientId)}`;
 export const readIndependentSupportAdmin = (clientId:string,userId:string) => http<{client_id:string;user_id:string;revision:string;role:string;canonical_admin:boolean}>(supportAdminPath(clientId,userId),{cache:"no-store"});
 export const changeIndependentSupportAdmin = (clientId:string,userId:string,revision:string,action:"promote"|"demote") => http(supportAdminPath(clientId,userId),json("POST",{revision,action}));
+const responsiblePath=(clientId:string,userId:string)=>`/api/team/members/${encodeURIComponent(userId)}/support-responsible?client_id=${encodeURIComponent(clientId)}`;
+export const searchIndependentSupportResponsibles=(clientId:string,q:string)=>http<{client_id:string;items:LinkableAccount[]}>(`/api/team/support-responsibles?client_id=${encodeURIComponent(clientId)}&q=${encodeURIComponent(q)}`,{cache:"no-store"});
+export const readIndependentSupportResponsible=(clientId:string,userId:string)=>http<{client_id:string;user_id:string;revision:string;linked:boolean}>(responsiblePath(clientId,userId),{cache:"no-store"});
+export const changeIndependentSupportResponsible=(clientId:string,userId:string,revision:string,action:"link"|"unlink")=>http<{client_id:string;user_id:string;action:string;account_preserved:boolean}>(responsiblePath(clientId,userId),json("POST",{revision,action}));
 const supportPermissionsPath = (clientId:string,userId:string) => `/api/team/members/${encodeURIComponent(userId)}/support-permissions?client_id=${encodeURIComponent(clientId)}`;
 export const readIndependentSupportPermissions = (clientId:string,userId:string) => http<IndependentDelegation>(supportPermissionsPath(clientId,userId),{cache:"no-store"});
 export const saveIndependentSupportPermissions = (clientId:string,userId:string,revision:string,codes:string[]) => http<{codes:string[]}>(supportPermissionsPath(clientId,userId),json("PUT",{revision,codes}));
