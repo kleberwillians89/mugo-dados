@@ -112,6 +112,20 @@ async def _graph(method: str, path: str, token: str, params: Optional[Dict[str, 
             )
         if code in {"190", "102"} or resp.status_code == 401:
             raise WhatsAppNativeError("TOKEN_INVALID", "A Meta recusou o token. Gere um token do usuário do sistema com acesso a esta WABA.")
+        if operation == "message_templates" and code == "100" and resp.status_code != 404:
+            diagnostic = f"Meta #{code}" + (f", subcódigo {subcode}" if subcode.isdigit() else "")
+            if subcode == "2388299" or reason == "parametro_invalido":
+                raise WhatsAppNativeError(
+                    "META_REQUEST_INVALID",
+                    f"A Meta recusou os parâmetros do modelo ({diagnostic}). "
+                    "Revise o texto, a posição das variáveis e seus exemplos. "
+                    "Este erro não confirma problema na WABA.",
+                )
+            raise WhatsAppNativeError(
+                "META_REQUEST_INVALID",
+                f"A Meta recusou a solicitação de modelos ({diagnostic}; motivo={reason}). "
+                "Confira os parâmetros e o acesso antes de alterar a conexão.",
+            )
         if code in {"100", "803"} or resp.status_code == 404:
             raise WhatsAppNativeError("NOT_FOUND", "A Meta não encontrou esse ID. Confira o ID da WABA e o ID do número.")
         if code in {"131008", "131009"} and ((json_body or {}).get("interactive") or {}).get("type") == "cta_url":
