@@ -402,6 +402,14 @@ async def _advance(client_id: str, cart: Dict[str, Any], settings: Dict[str, Any
                               at=_dt(bought.get("created_at_shopify")) or _now(), attribution_days=int(settings["attribution_days"]))
         return result["status"]
     step = steps[done]
+    if step["channel"] == "whatsapp":
+        from . import whatsapp_transport
+        if not await whatsapp_transport.select(client_id, settings.get("whatsapp_number_id")):
+            # Do not consume the step while the transport is unavailable.
+            await sb_update(CARTS, filters={**filters, "steps_done": f"eq.{done}"},
+                            patch={"next_step_at": (_now() + timedelta(minutes=15)).isoformat(),
+                                   "updated_at": _now().isoformat()}, returning="minimal")
+            return "pulado"
     try:
         if step["channel"] == "email":
             status, reason, provider_id = await _send_email(client_id, cart, contact, settings, done)
