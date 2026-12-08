@@ -616,12 +616,12 @@ def _build_commerce_journey(lookup: Dict[str, Dict[str, Any]]) -> Dict[str, Any]
 
 
 async def _campaign_items_with_investment(
-    client_id: str, period: GA4ReportPeriod, rows: List[Dict[str, Any]],
+    client_id: str, period: GA4ReportPeriod, rows: List[Dict[str, Any]], *, include_meta: bool = True,
 ) -> List[Dict[str, Any]]:
     items = _build_campaign_items(rows)
     if not items:
         return items
-    investments = await campaign_investments(client_id, period.start.isoformat(), period.end.isoformat())
+    investments = await campaign_investments(client_id, period.start.isoformat(), period.end.isoformat(), **({} if include_meta else {"include_meta": False}))
     return enrich_campaign_items(items, investments)
 
 
@@ -630,6 +630,7 @@ async def build_ga4_report(
     client_id: str,
     property_id: Optional[str],
     period: GA4ReportPeriod,
+    include_meta: bool = True,
 ) -> Dict[str, Any]:
     resolved_client_id, resolved_property_id, resolved_period = _normalize_period_filters(
         client_id=client_id,
@@ -651,7 +652,7 @@ async def build_ga4_report(
 
     daily_rows = _build_daily_rows(resolved_period, daily_source_rows)
     campaign_items = await _campaign_items_with_investment(
-        resolved_client_id, resolved_period, campaign_source_rows,
+        resolved_client_id, resolved_period, campaign_source_rows, include_meta=include_meta,
     )
     event_items = _build_event_items(event_source_rows)
     event_lookup = _event_item_lookup(event_items)
@@ -758,6 +759,7 @@ async def build_ga4_campaigns_report(
     client_id: str,
     property_id: Optional[str],
     period: GA4ReportPeriod,
+    include_meta: bool = True,
 ) -> Dict[str, Any]:
     resolved_client_id, resolved_property_id, resolved_period = _normalize_period_filters(
         client_id=client_id,
@@ -770,7 +772,7 @@ async def build_ga4_campaigns_report(
         period=resolved_period,
         parts=("campaigns",),
     ))["campaigns"]
-    items = await _campaign_items_with_investment(resolved_client_id, resolved_period, rows)
+    items = await _campaign_items_with_investment(resolved_client_id, resolved_period, rows, include_meta=include_meta)
     return {
         "ok": True,
         "client_id": resolved_client_id,
