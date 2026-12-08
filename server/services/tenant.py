@@ -25,8 +25,10 @@ async def require_user_id(authorization: Optional[str]) -> str:
     # Modo local/dev: permite usar API sem JWT. Nunca em produção, mesmo que
     # ALLOW_NO_AUTH seja setado por engano — mesmo guard já usado para
     # ALLOW_UNVERIFIED_JWT_DEV em auth.py.
+    # Também nunca no Render, mesmo que APP_ENV falte ou venha errado.
     environment = (os.getenv("APP_ENV") or "").strip().lower()
-    if _is_true(os.getenv("ALLOW_NO_AUTH", "")) and environment not in {"production", "prod"}:
+    on_render = (os.getenv("RENDER") or "").strip().lower() == "true"
+    if _is_true(os.getenv("ALLOW_NO_AUTH", "")) and environment not in {"production", "prod"} and not on_render:
         dev_user_id = _local_dev_user_id()
         print(
             "[tenant][auth_bypass] "

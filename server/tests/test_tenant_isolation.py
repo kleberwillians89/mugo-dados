@@ -27,6 +27,19 @@ class TenantIsolationTests(unittest.IsolatedAsyncioTestCase):
             os.environ["ALLOW_NO_AUTH"] = "false"
             os.environ.pop("APP_ENV", None)
 
+    async def test_allow_no_auth_never_bypasses_on_render_without_app_env(self):
+        os.environ["ALLOW_NO_AUTH"] = "true"
+        os.environ.pop("APP_ENV", None)
+        os.environ["RENDER"] = "true"
+        try:
+            with patch.object(tenant, "get_user_id_from_bearer", AsyncMock(return_value=None)):
+                with self.assertRaises(HTTPException) as raised:
+                    await tenant.require_user_id(None)
+            self.assertEqual(raised.exception.status_code, 401)
+        finally:
+            os.environ["ALLOW_NO_AUTH"] = "false"
+            os.environ.pop("RENDER", None)
+
     async def test_allow_no_auth_still_works_outside_production(self):
         os.environ["ALLOW_NO_AUTH"] = "true"
         os.environ.pop("APP_ENV", None)

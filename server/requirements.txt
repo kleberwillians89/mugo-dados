@@ -1,7 +1,7 @@
 fastapi
 # FastAPI native telemetry calls get_logger with positional arguments.
 # Keep the compatible OpenTelemetry API signature until upstream resolves it.
-opentelemetry-api==1.42.1
+opentelemetry-api==1.45.2
 uvicorn[standard]
 httpx
 python-dotenv
@@ -15,7 +15,7 @@ reportlab==4.5.1
 pypdf==6.21.4
 # Leitura de PDF escaneado (OCR pela IA, só no clique): renderizar páginas e recortar em blocos.
 pypdfium2==5.13.0
-Pillow==12.3.0
+Pillow==13.0.0
 
 # SDK oficial, linha v1 com correções de segurança; transporte stateless.
 mcp==1.30.0
