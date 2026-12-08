@@ -162,7 +162,7 @@ async def save_flow(client_id: str, kind: str, patch: Dict[str, Any], *, user_id
         if merged["channel"] == "whatsapp" and not merged.get("whatsapp_template"):
             raise FlowError("NO_TEMPLATE", "Escolha o template aprovado do WhatsApp.")
         if kind in ("compra_paga", "rastreio") and merged["channel"] == "whatsapp":
-            from .whatsapp_native import list_templates
+            from .whatsapp_transport import list_templates
             if not any(t["name"] == merged["whatsapp_template"] and t["language"] == merged["whatsapp_language"]
                        and t["status"] == "APPROVED" and t["category"] == "UTILITY" and t["variables"] == len(merged["whatsapp_variables"])
                        for t in await list_templates(client_id)):
