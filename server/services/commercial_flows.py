@@ -262,8 +262,8 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
     sender = await email_marketing.get_settings(client_id)
     wa_live = (os.getenv("WHATSAPP_MARKETING_SEND_ENABLED") or "").strip().lower() == "true"
     if wa_live:
-        from .whatsapp_native import active_number_ids
-        wa_live = bool(await active_number_ids(client_id))  # CRM bridge is not a native sender.
+        from . import whatsapp_transport
+        wa_live = bool(await whatsapp_transport.select(client_id))
     from . import saas
     wa_blocked = set()
     if any(f["channel"] == "whatsapp" for f in event_flows):
@@ -304,7 +304,10 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
             if not ok:
                 rows.append({**base, "status": "pulado", "reason": reason, "provider_id": None})
                 continue
-            if kind in order_flows.KINDS:
+            if flow["channel"] == "whatsapp" and not wa_live:
+                counts["pulado"] += 1
+                continue  # unavailable transport must not consume the event
+            if kind in order_flows.KINDS or flow["channel"] == "whatsapp":
                 from httpx import HTTPStatusError
                 try:
                     await sb_insert(SENDS, {**base, "status": "falhou", "reason": "envio pendente de confirmação"}, returning="minimal")
@@ -325,12 +328,12 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
                 continue
             status, provider_id, reason = "simulado", None, None
             if wa_live:
-                from . import whatsapp_native
+                from . import whatsapp_transport
                 values = {"nome": _text(contact.get("first_name"), 80) or "tudo bem", "marca": _text(sender.get("from_name"), 80),
                           "link": _text(sender.get("store_url"), 300), "pedido": contact.get("pedido", ""),
                           "link_rastreio": contact.get("link_rastreio", "")}
                 try:
-                    provider_id = await whatsapp_native.send_template(
+                    provider_id = await whatsapp_transport.send_template(
                         client_id, number_id=None, to=whatsapp_to(contact.get("phone")) or "", template=flow["whatsapp_template"],
                         language=flow["whatsapp_language"], params=[values[v] for v in flow.get("whatsapp_variables") or []]) or None
                     status = "enviado"
@@ -354,7 +357,7 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
                 send_rows.append({"client_id": client_id, "kind": "fluxo", "email_hash": base["email_hash"], "idem_key": idem,
                                   "resend_id": rid, "status": "enviado" if rid else "simulado"})
             await email_marketing._insert_ignore(send_rows)
-        if kind in order_flows.KINDS:
+        if kind in order_flows.KINDS or flow["channel"] == "whatsapp":
             claims = {(row["email_hash"], row["ref"]) for row in reserved}
             for row in rows:
                 if (row["email_hash"], row["ref"]) in claims:
