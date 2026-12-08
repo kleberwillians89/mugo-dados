@@ -631,6 +631,14 @@ class WebhookSubscriptionIsolationTests(unittest.IsolatedAsyncioTestCase):
         call_log = []
 
         async def fake_post(self, url, headers=None, json=None, **kwargs):
+            if "query" in json:
+                if "webhookSubscriptions" in json["query"]:
+                    call_log.append("fulfillment_events/create")
+                    data = {"webhookSubscriptions": {"nodes": [], "pageInfo": {"hasNextPage": False}},
+                            "currentAppInstallation": {"accessScopes": [{"handle": "read_fulfillments"}]}}
+                else:
+                    data = {"webhookSubscriptionCreate": {"webhookSubscription": {"id": "gid://shopify/WebhookSubscription/1"}, "userErrors": []}}
+                return httpx.Response(200, json={"data": data}, request=httpx.Request("POST", url))
             topic = json["webhook"]["topic"]
             call_log.append(topic)
             if topic == "customers/data_request":
@@ -650,6 +658,7 @@ class WebhookSubscriptionIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(call_log), set(shopify_oauth.SHOPIFY_WEBHOOK_TOPICS))
         self.assertIn("orders/create", result["registered"])
         self.assertIn("orders/updated", result["registered"])
+        self.assertIn("fulfillment_events/create", result["registered"])
         self.assertTrue(any(item["topic"] == "customers/data_request" for item in result["failed"]))
 
 
