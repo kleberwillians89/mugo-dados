@@ -3,7 +3,7 @@ import {act} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import type {TeamCatalog,TeamMember,IndependentDelegation} from "../../app/team";
-const api=vi.hoisted(()=>({readIndependentDelegation:vi.fn(),saveIndependentDelegation:vi.fn()}));
+const api=vi.hoisted(()=>({readIndependentDelegation:vi.fn(),saveIndependentDelegation:vi.fn(),readIndependentAdminPermissions:vi.fn(),saveIndependentAdminPermissions:vi.fn()}));
 vi.mock("../../app/team",()=>api);
 vi.mock("../../app/activeClient",()=>({getActiveClientId:()=>"a"}));
 vi.mock("../Drawer",()=>({default:({children}:{children:React.ReactNode})=><div>{children}</div>}));
@@ -43,5 +43,17 @@ it("impede a edição enquanto administrador precisa revisar direitos antigos",a
  await render();
  expect(host.textContent).toContain("precisa revisar");
  await submit();
+ expect(api.saveIndependentDelegation).not.toHaveBeenCalled();
+});
+
+it("administrador pleno edita somente autorizações especiais, inclusive IA sem checkbox de visualização",async()=>{
+ api.readIndependentAdminPermissions.mockResolvedValue({...data,admin_special:true,codes:[gen],eligible_codes:[gen],editable_codes:[gen]});
+ api.saveIndependentAdminPermissions.mockResolvedValue({codes:[]});
+ await act(async()=>root.render(<Editor clientId="a" member={{...member,access_total:true}} catalog={catalog} onClose={()=>{}} onSaved={saved}/>));
+ expect(input("Gerar relatórios").checked).toBe(true);
+ expect(host.textContent).not.toContain("Ver Relatório");
+ await act(async()=>input("Gerar relatórios").click());
+ await submit();
+ expect(api.saveIndependentAdminPermissions).toHaveBeenCalledWith("a","u","rev",[]);
  expect(api.saveIndependentDelegation).not.toHaveBeenCalled();
 });

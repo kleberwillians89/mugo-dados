@@ -36,10 +36,13 @@ export const linkExistingMember = (input: { user_id: string } & Partial<Permissi
   http<{ user_id: string; team_member: boolean; role: string }>("/api/team/members/link", json("POST", input));
 export const updateTeamMember = (userId: string, input: PermissionInput) =>
   http<{ codes: string[] }>(`/api/team/members/${encodeURIComponent(userId)}`, json("PUT", input));
-export type IndependentDelegation = {client_id:string;user_id:string;revision:string;codes:string[];eligible_codes:string[];editable_codes:string[];full_admin:boolean;requires_admin_cleanup:boolean};
+export type IndependentDelegation = {client_id:string;user_id:string;revision:string;codes:string[];eligible_codes:string[];editable_codes:string[];full_admin:boolean;requires_admin_cleanup:boolean;admin_special?:boolean};
 const delegationPath = (clientId:string,userId:string) => `/api/team/members/${encodeURIComponent(userId)}/delegation?client_id=${encodeURIComponent(clientId)}`;
 export const readIndependentDelegation = (clientId:string,userId:string) => http<IndependentDelegation>(delegationPath(clientId,userId),{cache:"no-store"});
 export const saveIndependentDelegation = (clientId:string,userId:string,revision:string,codes:string[]) => http<{codes:string[]}>(delegationPath(clientId,userId),json("PUT",{revision,codes}));
+const adminPermissionsPath = (clientId:string,userId:string) => `/api/team/members/${encodeURIComponent(userId)}/admin-permissions?client_id=${encodeURIComponent(clientId)}`;
+export const readIndependentAdminPermissions = (clientId:string,userId:string) => http<IndependentDelegation>(adminPermissionsPath(clientId,userId),{cache:"no-store"});
+export const saveIndependentAdminPermissions = (clientId:string,userId:string,revision:string,codes:string[]) => http<{codes:string[]}>(adminPermissionsPath(clientId,userId),json("PUT",{revision,codes}));
 export const createIndependentMember = (clientId:string,input:{name:string;alias:string;password:string}) =>
   http<{user_id:string;login:string;account_created:boolean;password_applied:boolean;email_confirmed:boolean}>(`/api/team/members/independent?client_id=${encodeURIComponent(clientId)}`,json("POST",input));
 export const changeIndependentLocalAdmin = (clientId:string,userId:string,action:"promote"|"demote") =>

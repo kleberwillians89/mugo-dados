@@ -101,10 +101,10 @@ class CommercialGuardTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await tenant.resolve_client_id("a","Bearer fixture"),"a")
             guard.assert_not_awaited()
     async def test_team_me_contract_is_additional_not_new_rights(self):
-        with patch.object(team,"require_client_read",AsyncMock(return_value="a")),patch.object(team,"require_user_id",AsyncMock(return_value="user")),patch.object(team,"is_agency_user",AsyncMock(return_value=False)),patch.object(ta,"member_access",AsyncMock(return_value=MEMBER)),patch.object(ca,"contract_for",AsyncMock(return_value={"enforced":True,"module_keys":["reports"]})):
+        with patch.object(team,"require_client_read",AsyncMock(return_value="a")),patch.object(team,"require_user_id",AsyncMock(return_value="user")),patch.object(team,"is_agency_user",AsyncMock(return_value=False)),patch.object(ta,"_member_access",AsyncMock(return_value=MEMBER)),patch.object(ca,"contract_for",AsyncMock(return_value={"enforced":True,"module_keys":["reports"]})):
             result=await team.team_me(client_id="a",x_client_id=None,authorization="Bearer fixture")
             self.assertEqual(result["commercial"]["module_keys"],["reports"])
-            self.assertEqual(set(result["codes"]),MEMBER["codes"])
+            self.assertEqual(set(result["codes"]),MEMBER["codes"]-{"google.view"})
 
 
     async def test_new_sibling_and_changed_handler_not_inherited(self):

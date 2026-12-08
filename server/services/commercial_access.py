@@ -118,6 +118,8 @@ REVIEWED_ROUTES = {
     ("GET", "/api/team/members/{user_id}/delegation", "routes.team", "team_delegation_read"): ((), ("team.view", "team.edit")),
     ("PUT", "/api/team/members/{user_id}/delegation", "routes.team", "team_delegation_save"): ((), ("team.view", "team.edit")),
     ("POST", "/api/team/members/independent", "routes.team", "team_create_independent"): ((), ("team.view", "team.edit")),
+    ("GET", "/api/team/members/{user_id}/admin-permissions", "routes.team", "team_admin_permissions_read"): ((), ("team.view", "team.edit")),
+    ("PUT", "/api/team/members/{user_id}/admin-permissions", "routes.team", "team_admin_permissions_save"): ((), ("team.view", "team.edit")),
     ("POST", "/api/team/members/{user_id}/local-admin", "routes.team", "team_local_admin"): ((), ("team.view", "team.edit")),
     ("POST", "/api/team/members/{user_id}/lifecycle", "routes.team", "team_member_lifecycle"): ((), ("team.view", "team.edit")),
     ("GET", "/api/google/ga4/hourly", "routes.google", "ga4_hourly"): (("google",), ("google.view",)),
@@ -183,7 +185,8 @@ async def enforce(client_id: str, user_id: str) -> None:
     requirement = matched_requirement()
     if requirement is None or not set(requirement[0]).issubset(contract["module_keys"]):
         raise HTTPException(403, "Funcionalidade não disponível nos módulos contratados ou ainda não habilitada para esta operação.")
-    if not set(requirement[1]).issubset(access["codes"]):
+    from .commercial_delegation import project_codes
+    if not set(requirement[1]).issubset(project_codes(contract["module_keys"],access["codes"])):
         raise HTTPException(403, "Seu usuário não tem permissão para esta funcionalidade.")
 
 async def exclude_unreviewed_aggregate(client_id: str, role: str) -> bool:

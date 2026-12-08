@@ -100,9 +100,19 @@ async def team_me(client_id: Optional[str] = Query(default=None),
     uid = await require_user_id(authorization)
     if await is_agency_user(authorization, cid):
         return {"client_id": cid, "team": True, "access_total": True, "codes": sorted(ta.ALL_CODES)}
-    access = await ta.member_access(cid, uid) or {"access_total": False, "codes": set(), "preset": None}
     from services.commercial_access import contract_for
+    from services.commercial_delegation import project_codes
     contract = await contract_for(cid)
+    if contract:
+        try:
+            access = await ta._member_access(cid,uid,fresh=True)
+        except Exception:
+            raise HTTPException(503,"Não foi possível verificar as permissões atuais.") from None
+        if not access or access["status"]!="active":
+            raise HTTPException(403,"Seu usuário não tem acesso ativo nesta empresa.")
+        access={**access,"codes":project_codes(contract["module_keys"],access["codes"])}
+    else:
+        access = await ta.member_access(cid, uid) or {"access_total": False, "codes": set(), "preset": None}
     return {"client_id": cid, "team": False, "access_total": bool(access["access_total"]),
             "preset": access.get("preset"), "codes": sorted(access["codes"]),
             **({"commercial": {**contract, "reviewed_routes": ["users"]}} if contract else {})}
@@ -115,7 +125,14 @@ async def team_members(client_id: Optional[str] = Query(default=None),
     cid = await require_client_read(client_id or x_client_id, authorization)
     include_internal = await is_agency_user(authorization, cid)
     try:
-        return await team_admin.list_members(cid, include_internal=include_internal)
+        result=await team_admin.list_members(cid, include_internal=include_internal)
+        if not include_internal:
+            from services.commercial_access import contract_for
+            from services.commercial_delegation import project_codes
+            contract=await contract_for(cid)
+            if contract:
+                result={**result,"items":[{**m,"codes":sorted(project_codes(contract["module_keys"],m["codes"])),"view_all":False} for m in result["items"]]}
+        return result
     except AccessError as exc:
         raise _fail(exc) from None
 
@@ -254,6 +271,30 @@ async def team_local_admin(user_id: str, body: LocalAdminInput, client_id: Optio
     cid, uid = await _delegation_actor(client_id or x_client_id, authorization)
     try:
         return await change(cid,uid,user_id,body.action)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
+@router.get("/members/{user_id}/admin-permissions")
+async def team_admin_permissions_read(user_id: str, client_id: Optional[str] = Query(default=None),
+                                      x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
+                                      authorization: Optional[str] = Header(default=None)):
+    from services.independent_admin_permissions import read
+    cid,uid=await _delegation_actor(client_id or x_client_id,authorization)
+    try:
+        return await read(cid,uid,user_id)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
+@router.put("/members/{user_id}/admin-permissions")
+async def team_admin_permissions_save(user_id: str, body: DelegationInput, client_id: Optional[str] = Query(default=None),
+                                      x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
+                                      authorization: Optional[str] = Header(default=None)):
+    from services.independent_admin_permissions import save
+    cid,uid=await _delegation_actor(client_id or x_client_id,authorization)
+    try:
+        return await save(cid,uid,user_id,body.revision,body.codes)
     except AccessError as exc:
         raise _fail(exc) from None
 

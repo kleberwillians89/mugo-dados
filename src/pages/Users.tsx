@@ -211,7 +211,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
             {catalog && m.status==="active" ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating(m)}>Permissões</button>:null}
             {myAccessTotal ? <>{m.status==="active" ? <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"promote")}>Tornar administrador</button>:null}<button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void toggleStatus(m)}>{m.status==="active"?"Desativar":"Reativar"}</button>
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void remove(m)}>Remover</button></>:null}
-          </div>:canManage && myAccessTotal && m.status==="active" && m.access_total && ["client_admin","owner","admin"].includes(m.role) && !m.is_global_role && m.user_id!==myUserId ? <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"demote")}>Retirar administração</button>:null) : canManage && !m.is_global_role ? <div className="usersActions">
+          </div>:canManage && myAccessTotal && m.status==="active" && m.access_total && ["client_admin","owner","admin"].includes(m.role) && !m.is_global_role ? <><div className="usersActions">{catalog && m.preset==="administrador" ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating(m)}>Permissões</button>:null}{m.user_id!==myUserId ? <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"demote")}>Retirar administração</button>:null}</div></>:null) : canManage && !m.is_global_role ? <div className="usersActions">
             <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => openEdit(m)}>Permissões</button>
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void resetPassword(m)}>Nova senha</button>
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void toggleStatus(m)}>{m.status === "active" ? "Desativar" : "Reativar"}</button>
@@ -222,7 +222,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
         </tr>)}</tbody>
       </table></div>}
 
-    {independentPilot && delegating && catalog ? <IndependentPermissionsEditor key={delegating.user_id} clientId={clientId} member={delegating} catalog={catalog} onClose={()=>setDelegating(null)} onSaved={()=>{setDelegating(null);setNotice("Permissões atualizadas.");void load();}}/>:null}
+    {independentPilot && delegating && catalog ? <IndependentPermissionsEditor key={delegating.user_id} clientId={clientId} member={delegating} catalog={catalog} onClose={()=>setDelegating(null)} onSaved={()=>{const own=delegating.user_id===myUserId;setDelegating(null);setNotice(own?"Permissões atualizadas. Atualize a página para refletir seus acessos.":"Permissões atualizadas.");void load();}}/>:null}
     {!independentPilot && areasFor && areas ? <MemberDepartmentsEditor member={areasFor} catalog={areas.catalog} current={areas.by_user[areasFor.user_id] || []}
       onClose={() => setAreasFor(null)} onSaved={(saved) => {
         setAreas((cur) => cur && { ...cur, by_user: { ...cur.by_user, [areasFor.user_id]: saved } });
