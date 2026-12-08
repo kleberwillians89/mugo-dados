@@ -388,6 +388,28 @@ async def team_support_admin_change(user_id: str, body: SupportAdminInput, clien
         raise _fail(exc) from None
 
 
+@router.get("/members/{user_id}/support-permissions")
+async def team_support_permissions_read(user_id: str,client_id: Optional[str] = Query(default=None),
+                                        authorization: Optional[str] = Header(default=None)):
+    from services.independent_support_permissions import read
+    cid,uid=await _support_actor(client_id,authorization)
+    try:
+        return await read(cid,uid,user_id)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
+@router.put("/members/{user_id}/support-permissions")
+async def team_support_permissions_save(user_id: str,body: DelegationInput,client_id: Optional[str] = Query(default=None),
+                                        authorization: Optional[str] = Header(default=None)):
+    from services.independent_support_permissions import save
+    cid,uid=await _support_actor(client_id,authorization)
+    try:
+        return await save(cid,uid,user_id,body.revision,body.codes)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
 class SupportLifecycleInput(Strict):
     revision: str = Field(pattern=r"^[0-9a-f]{64}$")
     action: Literal["deactivate","reactivate","remove"]

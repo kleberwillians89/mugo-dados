@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { getActiveClientId } from "../../app/activeClient";
-import { readIndependentDelegation, saveIndependentDelegation, readIndependentAdminPermissions, saveIndependentAdminPermissions, type IndependentDelegation, type TeamCatalog, type TeamMember } from "../../app/team";
+import { readIndependentDelegation, saveIndependentDelegation, readIndependentAdminPermissions, saveIndependentAdminPermissions, readIndependentSupportPermissions, saveIndependentSupportPermissions, type IndependentDelegation, type TeamCatalog, type TeamMember } from "../../app/team";
 import { uiMessage as message } from "../../app/uiMessage";
 import Drawer from "../Drawer";
 
-export default function IndependentPermissionsEditor({clientId,member,catalog,onClose,onSaved}:{clientId:string;member:TeamMember;catalog:TeamCatalog;onClose:()=>void;onSaved:()=>void}) {
+export default function IndependentPermissionsEditor({clientId,member,catalog,onClose,onSaved,support=false}:{support?:boolean;clientId:string;member:TeamMember;catalog:TeamCatalog;onClose:()=>void;onSaved:()=>void}) {
   const adminSpecial=member.access_total===true;
   const [state,setState]=useState<IndependentDelegation|null>(null);
   const [picked,setPicked]=useState<string[]>([]);
@@ -12,7 +12,7 @@ export default function IndependentPermissionsEditor({clientId,member,catalog,on
   const [error,setError]=useState<string|null>(null);
   useEffect(()=>{
     let alive=true;
-    (adminSpecial?readIndependentAdminPermissions:readIndependentDelegation)(clientId,member.user_id).then(result=>{
+    (support?readIndependentSupportPermissions:adminSpecial?readIndependentAdminPermissions:readIndependentDelegation)(clientId,member.user_id).then(result=>{
       if(!alive||getActiveClientId()!==clientId)return;
       if(result.client_id!==clientId||result.user_id!==member.user_id||Boolean(result.admin_special)!==adminSpecial)throw new Error("Resposta de outra empresa ou usuário.");
       setState(result);
@@ -20,12 +20,13 @@ export default function IndependentPermissionsEditor({clientId,member,catalog,on
         (adminSpecial||c!=="social_report.generate"||result.codes.includes("social_report.view"))));
     }).catch(cause=>{if(alive)setError(message(cause,"Não foi possível consultar as permissões."));});
     return()=>{alive=false;};
-  },[clientId,member.user_id,adminSpecial]);
+  },[clientId,member.user_id,adminSpecial,support]);
   async function save(e:React.FormEvent){
     e.preventDefault();
     if(!state||busy||state.requires_admin_cleanup||getActiveClientId()!==clientId)return;
+    if(support&&!window.confirm("Salvar os acessos selecionados nesta empresa? A operação será auditada e a geração de relatório com IA pode consumir créditos."))return;
     setBusy(true);setError(null);
-    try{await (adminSpecial?saveIndependentAdminPermissions:saveIndependentDelegation)(clientId,member.user_id,state.revision,picked);if(getActiveClientId()===clientId)onSaved();}
+    try{await (support?saveIndependentSupportPermissions:adminSpecial?saveIndependentAdminPermissions:saveIndependentDelegation)(clientId,member.user_id,state.revision,picked);if(getActiveClientId()===clientId)onSaved();}
     catch(cause){setError(message(cause,"Não foi possível salvar. Reabra a edição para atualizar as permissões."));}
     finally{setBusy(false);}
   }

@@ -48,6 +48,9 @@ export const getIndependentSupportConfig = (clientId:string) => http<Independent
 const supportAdminPath = (clientId:string,userId:string) => `/api/team/members/${encodeURIComponent(userId)}/support-admin?client_id=${encodeURIComponent(clientId)}`;
 export const readIndependentSupportAdmin = (clientId:string,userId:string) => http<{client_id:string;user_id:string;revision:string;role:string;canonical_admin:boolean}>(supportAdminPath(clientId,userId),{cache:"no-store"});
 export const changeIndependentSupportAdmin = (clientId:string,userId:string,revision:string,action:"promote"|"demote") => http(supportAdminPath(clientId,userId),json("POST",{revision,action}));
+const supportPermissionsPath = (clientId:string,userId:string) => `/api/team/members/${encodeURIComponent(userId)}/support-permissions?client_id=${encodeURIComponent(clientId)}`;
+export const readIndependentSupportPermissions = (clientId:string,userId:string) => http<IndependentDelegation>(supportPermissionsPath(clientId,userId),{cache:"no-store"});
+export const saveIndependentSupportPermissions = (clientId:string,userId:string,revision:string,codes:string[]) => http<{codes:string[]}>(supportPermissionsPath(clientId,userId),json("PUT",{revision,codes}));
 const supportLifecyclePath = (clientId:string,userId:string) => `/api/team/members/${encodeURIComponent(userId)}/support-lifecycle?client_id=${encodeURIComponent(clientId)}`;
 export const readIndependentSupportLifecycle = (clientId:string,userId:string) => http<{client_id:string;user_id:string;revision:string;status:"active"|"inactive"}>(supportLifecyclePath(clientId,userId),{cache:"no-store"});
 export const changeIndependentSupportLifecycle = (clientId:string,userId:string,revision:string,action:"deactivate"|"reactivate"|"remove") => http<{client_id:string;user_id:string;action:string;status:string|null;account_preserved:boolean;explicit_grants_reset:boolean}>(supportLifecyclePath(clientId,userId),json("POST",{revision,action}));

@@ -39,7 +39,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   const [areas, setAreas] = useState<{ catalog: string[]; by_user: Record<string, string[]>; can_edit_internal?: boolean } | null>(null);
   const [areasFor, setAreasFor] = useState<TeamMember | null>(null);
   const [linking, setLinking] = useState(false);
-  const [delegating,setDelegating]=useState<TeamMember|null>(null);
+  const [delegating,setDelegating]=useState<{member:TeamMember;clientId:string;support:boolean}|null>(null);
   const [support,setSupport]=useState<IndependentSupportConfig|null>(null);
   const [supportError,setSupportError]=useState(false);
   const [recovery,setRecovery]=useState<{clientId:string;login:string;status?:string}|null>(null);
@@ -156,6 +156,10 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     const password = generatePassword();
     const ok = await run(`p:${member.user_id}`, () => resetTeamMemberPassword(member.user_id, password), "Não foi possível redefinir a senha.");
     if (ok) setSecret({ login: member.login, password });
+  }
+
+  function supportPermissionsAllowed(member:TeamMember) {
+    return Boolean(canManage && supportCreate && member.status==="active" && !member.is_global_role && member.user_id!==myUserId && ((member.role==="viewer" && !member.access_total)||(["client_admin","owner","admin"].includes(member.role)&&member.access_total&&member.preset==="administrador")));
   }
 
   function supportLifecycleAllowed(member: TeamMember) {
@@ -284,17 +288,17 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
           <td><StatusBadge label={m.status === "active" ? "Ativo" : "Inativo"} tone={m.status === "active" ? "success" : "neutral"} /></td>
           <td><small>{m.last_sign_in_at ? new Date(m.last_sign_in_at).toLocaleString("pt-BR") : "Nunca"}</small></td>
           <td>{independentPilot ? (canManage && m.role==="viewer" && !m.access_total && !m.is_global_role && m.user_id!==myUserId ? <div className="usersActions">
-            {catalog && m.status==="active" ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating(m)}>Permissões</button>:null}
+            {catalog && m.status==="active" && !supportPermissionsAllowed(m) ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating({member:m,clientId,support:false})}>Permissões</button>:null}
             {myAccessTotal && !supportLifecycleAllowed(m) ? <>{m.status==="active" ? <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"promote")}>Tornar administrador</button>:null}<button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void toggleStatus(m)}>{m.status==="active"?"Desativar":"Reativar"}</button>
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void remove(m)}>Remover</button></>:null}
-          </div>:canManage && myAccessTotal && m.status==="active" && m.access_total && ["client_admin","owner","admin"].includes(m.role) && !m.is_global_role ? <><div className="usersActions">{catalog && m.preset==="administrador" ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating(m)}>Permissões</button>:null}{m.user_id!==myUserId ? <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"demote")}>Retirar administração</button>:null}</div></>:null) : canManage && !m.is_global_role && legacyAvailable ? <div className="usersActions">
-            <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => openEdit(m)}>Permissões</button>
+          </div>:canManage && myAccessTotal && m.status==="active" && m.access_total && ["client_admin","owner","admin"].includes(m.role) && !m.is_global_role ? <><div className="usersActions">{catalog && m.preset==="administrador" && !supportPermissionsAllowed(m) ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating({member:m,clientId,support:false})}>Permissões</button>:null}{m.user_id!==myUserId ? <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void changeLocalAdmin(m,"demote")}>Retirar administração</button>:null}</div></>:null) : canManage && !m.is_global_role && legacyAvailable ? <div className="usersActions">
+            {!supportPermissionsAllowed(m)?<button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => openEdit(m)}>Permissões</button>:null}
             <button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void resetPassword(m)}>Nova senha</button>
             {!supportLifecycleAllowed(m)?<><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={() => void toggleStatus(m)}>{m.status === "active" ? "Desativar" : "Reativar"}</button>
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={() => void remove(m)}>Remover</button></>:null}
           </div> : canManage && isTeam && legacyAvailable && m.is_global_role && m.role === "account_manager" ? <div className="usersActions">
             <button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={() => void remove(m)}>Desvincular</button>
-          </div> : null}{isTeam && support?.independent && support.can_support && support.client_id===clientId && !m.is_global_role && m.status==="active" && m.user_id!==myUserId && ["viewer","client_admin","owner","admin"].includes(m.role) ? <div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"promote")}>{m.role==="viewer"?"Tornar administrador local":"Regularizar administração"}</button>{m.role!=="viewer"?<button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"demote")}>Retirar administração local</button>:null}</div>:null}{supportLifecycleAllowed(m)?<div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportLifecycle(m,m.status==="active"?"deactivate":"reactivate")}>{m.status==="active"?"Desativar":"Reativar"}</button><button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportLifecycle(m,"remove")}>Remover</button></div>:null}</td>
+          </div> : null}{isTeam && support?.independent && support.can_support && support.client_id===clientId && !m.is_global_role && m.status==="active" && m.user_id!==myUserId && ["viewer","client_admin","owner","admin"].includes(m.role) ? <div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"promote")}>{m.role==="viewer"?"Tornar administrador local":"Regularizar administração"}</button>{m.role!=="viewer"?<button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportAdmin(m,"demote")}>Retirar administração local</button>:null}</div>:null}{supportPermissionsAllowed(m)&&catalog?<div className="usersActions"><button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setDelegating({member:m,clientId,support:true})}>Permissões</button></div>:null}{supportLifecycleAllowed(m)?<div className="usersActions"><button type="button" className="ds-link is-quiet" disabled={Boolean(busy)} onClick={()=>void supportLifecycle(m,m.status==="active"?"deactivate":"reactivate")}>{m.status==="active"?"Desativar":"Reativar"}</button><button type="button" className="ds-link is-quiet usersDanger" disabled={Boolean(busy)} onClick={()=>void supportLifecycle(m,"remove")}>Remover</button></div>:null}</td>
         </tr>)}</tbody>
       </table></div>}
 
@@ -305,7 +309,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
         <div className="usersFormActions"><button type="button" className="ds-button" disabled={Boolean(busy)} onClick={()=>setRecovery(null)}>Fechar</button><button className="ds-button is-primary" disabled={Boolean(busy)||recovery.status==="completed"}>{recovery.status==="identified"?"Recuperar vínculo":"Consultar tentativa"}</button></div>
       </form>:null}
     </Drawer>
-    {independentPilot && delegating && catalog ? <IndependentPermissionsEditor key={delegating.user_id} clientId={clientId} member={delegating} catalog={catalog} onClose={()=>setDelegating(null)} onSaved={()=>{const own=delegating.user_id===myUserId;setDelegating(null);setNotice(own?"Permissões atualizadas. Atualize a página para refletir seus acessos.":"Permissões atualizadas.");void load();}}/>:null}
+    {delegating && delegating.clientId===clientId && catalog && (delegating.support?supportPermissionsAllowed(delegating.member):independentPilot) ? <IndependentPermissionsEditor key={`${clientId}:${delegating.member.user_id}:${delegating.support}`} clientId={clientId} member={delegating.member} catalog={catalog} support={delegating.support} onClose={()=>setDelegating(null)} onSaved={()=>{const own=delegating.member.user_id===myUserId;setDelegating(null);setNotice(own?"Permissões atualizadas. Atualize a página para refletir seus acessos.":"Permissões atualizadas.");void load();}}/>:null}
     {!independentPilot && areasFor && areas ? <MemberDepartmentsEditor member={areasFor} catalog={areas.catalog} current={areas.by_user[areasFor.user_id] || []}
       onClose={() => setAreasFor(null)} onSaved={(saved) => {
         setAreas((cur) => cur && { ...cur, by_user: { ...cur.by_user, [areasFor.user_id]: saved } });
