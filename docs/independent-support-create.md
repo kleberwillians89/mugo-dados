@@ -1,0 +1,7 @@
+# C3c — provisionamento global de novos logins independentes
+
+Reutiliza Novo usuário no Cadastro existente. Apenas administrador global Mugô pode criar login sintético exclusivo em uma empresa explicitamente selecionada e declarada independente, antes ou depois da trava. A conta nasce sem permissões, sem acesso total e sem ver tudo; promoção posterior usa C3b. Não aceita e-mail real, busca ou vínculo de identidade existente. Gestora de conta vinculada não recebe o novo fluxo. Não altera credenciais de contas existentes. As operações antigas continuam bloqueadas em empresa protegida.
+
+Reutiliza criação de identidade do C2d; nova RPC service-only security invoker confirma autoridade global, contrato, versão e trava antes da criação Auth e novamente sob locks NOWAIT, recusa vínculos/permissões/papéis preexistentes e registra auditoria na mesma transação do vínculo. Nenhum registro alterado na instalação. Auth e Postgres não compartilham transação: falha ambígua pode deixar uma identidade órfã. Não repetir automaticamente; conferir lista e solicitar revisão. Não registrar senha em auditoria nem retornar pelo backend.
+
+Migration 000213: aplicar somente após autorização e validações. Não ativa empresas. Recuperação de credenciais, vinculação consentida de contas existentes, gestão de permissões e inativos pelo suporte, isolamento de fontes/RLS e homologação autenticada continuam pendentes.

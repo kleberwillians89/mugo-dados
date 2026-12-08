@@ -96,7 +96,7 @@ it("suporte global usa fluxo revisado e não oferece mutações antigas no tenan
  api.listTeamMembers.mockResolvedValue({items:[{...member,user_id:"ordinary",role:"viewer",access_total:false},{...member,user_id:"internal",is_global_role:true}]});
  vi.spyOn(window,"confirm").mockReturnValue(true);
  await act(async()=>root.render(<Users canManage isTeam myUserId="global"/>));
- expect(button("+ Novo usuário")).toBeUndefined();
+ expect(button("+ Novo usuário")).toBeDefined();
  expect(button("Adicionar usuário existente")).toBeUndefined();
  expect(button("Nova senha")).toBeUndefined();
  expect(button("Permissões")).toBeUndefined();
