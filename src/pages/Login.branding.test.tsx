@@ -125,4 +125,18 @@ describe("Login — fluxo preservado", () => {
     });
     expect(container.textContent).toContain("Se o e-mail estiver cadastrado, você receberá o link de redefinição.");
   });
+
+  it("orienta quem usa login interno sem enviar solicitação por e-mail", async () => {
+    await act(async () => root.render(<Login />));
+    const forgot = [...container.querySelectorAll("button")].find((button) => button.textContent === "Esqueci minha senha");
+    await act(async () => forgot?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(container.textContent).toContain("Não compartilhe sua senha.");
+    for (const identifier of ["nome.usuario", "nome.usuario@ACESSO.MUGO.AG"]) {
+      await type("#email", identifier);
+      await submit();
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("administração Mugô");
+    }
+    expect(auth.resetPasswordForEmail).not.toHaveBeenCalled();
+  });
+
 });

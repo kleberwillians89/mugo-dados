@@ -1,4 +1,4 @@
-import { normalizeLoginIdentifier } from "../app/teamRules";
+import { INTERNAL_LOGIN_DOMAIN, normalizeLoginIdentifier } from "../app/teamRules";
 import { markReadStage } from "../app/readPerformance";
 import { useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/auth-js";
@@ -103,7 +103,10 @@ export function LoginView({
     <AuthFrame labelledBy="login-title">
       <h1 id="login-title" className="loginTitle">{MODE_TITLE[mode]}</h1>
       {mode === "recover" ? (
-        <p className="loginLead">Informe o e-mail da sua conta para receber o link de redefinição.</p>
+        <>
+          <p className="loginLead">Informe o e-mail da sua conta para receber o link de redefinição.</p>
+          <p className="loginLead">Se você entra com um nome de usuário, solicite ajuda à administração Mugô pelo canal habitual de atendimento. Não compartilhe sua senha.</p>
+        </>
       ) : null}
 
       {error ? <p className="loginMessage is-error" role="alert">{error}</p> : null}
@@ -315,8 +318,13 @@ export default function Login({
       return;
     }
     const cleanEmail = email.trim();
+    setInfo(null);
     if (!cleanEmail) {
       setErr("Informe seu e-mail.");
+      return;
+    }
+    if (!cleanEmail.includes("@") || cleanEmail.toLowerCase().endsWith("@" + INTERNAL_LOGIN_DOMAIN)) {
+      setErr("Para recuperar um login interno, procure a administração Mugô pelo canal habitual de atendimento.");
       return;
     }
     setPasswordLoading(true);
