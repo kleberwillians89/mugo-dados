@@ -346,6 +346,139 @@ async def approval_learnings(client_id: str, *, days: int = 180) -> Dict[str, An
 # Pacote
 # --------------------------------------------------------------------------
 
+# Minimal, explicit content scope. This is an internal primitive for reviewed
+# creation handlers, not an HTTP grant or a substitute for tenant authorization.
+DIRECT_CONTENT_SCOPE_VERSION = "direct-content-v1"
+DIRECT_CONTENT_PURPOSES = {"social_media.create": "social_media", "redacao.create": "redacao"}
+_DIRECT_PROFILE_TEXT = {
+    "tone_of_voice": 800, "personality": 400, "audience": 800,
+    "restrictions": 1000, "visual_identity": 800,
+}
+_DIRECT_BUSINESS_FIELDS = (
+    "segment", "product_description", "audience", "positioning", "differentiators", "goals",
+)
+
+
+async def _authorize_direct_content(client_id: str, user_id: str, purpose: str) -> str:
+    """Require active, explicitly contracted editorial capability. No broad fallback."""
+    from fastapi import HTTPException
+    from .commercial_access import contract_for
+    from .commercial_delegation import project_codes
+    from .commercial_modules import COMMERCIAL_MODULES
+    from .team_access import _member_access
+
+    if not client_id or not user_id or purpose not in DIRECT_CONTENT_PURPOSES:
+        raise HTTPException(403, "Finalidade de criação não autorizada.")
+    try:
+        contract = await contract_for(client_id, fresh=True)
+        if not contract or contract.get("enforced") is not True or "social_media" not in contract["module_keys"]:
+            raise HTTPException(403, "Criação indisponível no escopo contratado.")
+        if DIRECT_CONTENT_PURPOSES[purpose] not in COMMERCIAL_MODULES["social_media"].capabilities:
+            raise HTTPException(403, "Capacidade de criação indisponível.")
+        access = await _member_access(client_id, user_id, fresh=True)
+        if not access or access["status"] != "active":
+            raise HTTPException(403, "Seu usuário não tem acesso ativo nesta empresa.")
+        codes = project_codes(contract["module_keys"], access["codes"])
+        if not {"social_media.view", "social_media.edit"} <= codes:
+            raise HTTPException(403, "Seu usuário não tem autorização para criar conteúdo.")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, "Não foi possível verificar o escopo de criação.") from None
+    return DIRECT_CONTENT_SCOPE_VERSION + ":" + purpose
+
+
+def _direct_text(value: Any, limit: int) -> str:
+    # Only accept editorial strings; never stringify unreviewed nested objects.
+    return clean_text(value, limit) if isinstance(value, str) else ""
+
+
+def _direct_profile(raw: Any) -> Dict[str, Any]:
+    from .studio_calendar import LANGUAGES
+    if not isinstance(raw, dict):
+        return {}
+    out = {k: v for k, limit in _DIRECT_PROFILE_TEXT.items()
+           if (v := _direct_text(raw.get(k), limit))}
+    for k in ("keywords_use", "keywords_avoid", "hashtags"):
+        values = raw.get(k)
+        if isinstance(values, list):
+            texts = [v for item in values[:30] if (v := _direct_text(item, 40))]
+            if texts:
+                out[k] = texts
+    pillars = raw.get("pillars")
+    if isinstance(pillars, list):
+        projected = []
+        for item in pillars[:8]:
+            if not isinstance(item, dict) or not (name := _direct_text(item.get("name"), 80)):
+                continue
+            p = {"name": name}
+            description = _direct_text(item.get("description"), 300)
+            if description:
+                p["description"] = description
+            weight = item.get("weight")
+            if type(weight) is int and 0 <= weight <= 100:
+                p["weight"] = weight
+            projected.append(p)
+        if projected:
+            out["pillars"] = projected
+    language = raw.get("content_language")
+    if isinstance(language, str) and language in LANGUAGES:
+        out["content_language"] = language
+    return out
+
+
+async def _direct_editorial_row(client_id: str, table: str, columns: str):
+    """Read only the canonical row and reject an inconsistent tenant response."""
+    from fastapi import HTTPException
+    try:
+        rows = await asyncio.wait_for(
+            sb_select(table, select=columns, filters={"client_id": f"eq.{client_id}"}, limit=1),
+            timeout=SOURCE_TIMEOUT,
+        )
+    except Exception:
+        return {}, "unavailable"
+    if not rows:
+        return {}, "no_data"
+    if len(rows) != 1 or not isinstance(rows[0], dict) or rows[0].get("client_id") != client_id:
+        raise HTTPException(503, "Não foi possível confirmar a origem do contexto editorial.")
+    return rows[0], "available"
+
+
+async def build_direct_content_intelligence(client_id: str, user_id: str, *, purpose: str) -> Dict[str, Any]:
+    """Minimal context for direct creation after canonical route authorization.
+
+    No briefing/planning prerequisite, provider call, historical retrieval or
+    shared cache. Context is declared editorial input, not verified performance.
+    This primitive deliberately does not authorize a route or a paid operation.
+    """
+    from fastapi import HTTPException
+    from .studio_calendar import PROFILE_TABLE
+    from .business_context import TABLE as BUSINESS_TABLE
+
+    marker = await _authorize_direct_content(client_id, user_id, purpose)
+    (profile_row, profile_status), (business_row, business_status) = await asyncio.gather(
+        _direct_editorial_row(client_id, PROFILE_TABLE, "client_id,profile"),
+        _direct_editorial_row(client_id, BUSINESS_TABLE, ",".join(("client_id", *_DIRECT_BUSINESS_FIELDS))),
+    )
+    profile = _direct_profile(profile_row.get("profile"))
+    business = {k: v for k in _DIRECT_BUSINESS_FIELDS
+                if (v := _direct_text(business_row.get(k), 600))}
+    # A change of access during retrieval must not deliver the prior scope.
+    if await _authorize_direct_content(client_id, user_id, purpose) != marker:
+        raise HTTPException(409, "O escopo de criação mudou. Atualize a página.")
+    return {
+        "_client_id": client_id,
+        "_content_scope": marker,
+        "marca": profile,
+        "negocio": business,
+        "lacunas": [
+            *([f"perfil_da_marca_{profile_status}" if profile_status != "available" else "perfil_da_marca_sem_campos_utilizaveis"] if not profile else []),
+            *([f"contexto_do_negocio_{business_status}" if business_status != "available" else "contexto_do_negocio_sem_campos_utilizaveis"] if not business else []),
+            "desempenho_historico_e_demais_modulos_nao_incluidos",
+        ],
+    }
+
+
 async def build_content_intelligence(client_id: str, *, days: int = 90, use_cache: bool = True) -> Dict[str, Any]:
     key = f"{client_id}:{days}"
     cached = _CACHE.get(key)
