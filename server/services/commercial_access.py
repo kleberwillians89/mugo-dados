@@ -133,7 +133,19 @@ REVIEWED_ROUTES = {
     ("GET", "/api/google/ga4/hourly", "routes.google", "ga4_hourly"): (("google",), ("google.view",)),
 }
 
-def matched_requirement():
+# Shared editorial configuration belongs to the tenant, not a purchased
+# analytics module. Limit the full existing configuration to a local canonical
+# administrator for now; do not grant the mixed brand_ai permission group.
+LOCAL_ADMIN_CONFIGURATION_ROUTES = frozenset({
+    ("GET", "/api/clients/{client_id}/studio/brand-profile", "routes.studio", "read_profile"),
+    ("PUT", "/api/clients/{client_id}/studio/brand-profile", "routes.studio", "write_profile"),
+    ("GET", "/api/intelligence/business-context", "routes.intelligence", "intelligence_business_context"),
+    ("PUT", "/api/intelligence/business-context", "routes.intelligence", "intelligence_save_business_context"),
+})
+REVIEWED_ROUTES.update({key: ((), ("team.view", "team.edit")) for key in LOCAL_ADMIN_CONFIGURATION_ROUTES})
+
+
+def matched_route_key():
     scope = REQUEST_SCOPE.get()
     if not scope:
         return None
@@ -141,7 +153,11 @@ def matched_requirement():
     endpoint = getattr(route, "endpoint", None)
     key = (str(scope.get("method", "")).upper(), getattr(route, "path", None),
            getattr(endpoint, "__module__", None), getattr(endpoint, "__name__", None))
-    return REVIEWED_ROUTES.get(key)
+    return key
+
+
+def matched_requirement():
+    return REVIEWED_ROUTES.get(matched_route_key())
 
 
 def pilot_selected(client_id: str) -> bool:
@@ -195,6 +211,11 @@ async def enforce(client_id: str, user_id: str) -> None:
     requirement = matched_requirement()
     if requirement is None or not set(requirement[0]).issubset(contract["module_keys"]):
         raise HTTPException(403, "Funcionalidade não disponível nos módulos contratados ou ainda não habilitada para esta operação.")
+    if matched_route_key() in LOCAL_ADMIN_CONFIGURATION_ROUTES and not (
+        access["role"] == "client_admin" and access.get("preset") == "administrador"
+        and access.get("access_total") is True and access.get("view_all") is True
+    ):
+        raise HTTPException(403, "A configuração da marca exige o administrador pleno desta empresa.")
     from .commercial_delegation import project_codes
     if not set(requirement[1]).issubset(project_codes(contract["module_keys"],access["codes"])):
         raise HTTPException(403, "Seu usuário não tem permissão para esta funcionalidade.")
