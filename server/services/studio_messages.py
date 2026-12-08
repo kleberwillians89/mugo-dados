@@ -361,7 +361,7 @@ async def deliver(client_id: str, *, contact: Dict[str, Any], template_name: str
     cfg = mugozap_config()
     if not cfg and automatic:
         # Job sem WhatsApp ligado: registra uma vez por semana e não envia nada. Sai sozinho quando o MugôZap for configurado.
-        prior = await sb_select(MESSAGES, select="status", filters={"idempotency_key": f"eq.{key}"}, limit=1)
+        prior = await sb_select(MESSAGES, select="status", filters={"client_id": f"eq.{client_id}", "idempotency_key": f"eq.{key}"}, limit=1)
         if not prior:
             await _log({**base, "channel": "mugozap", "status": "aguardando", "error_code": "MUGOZAP_NOT_CONFIGURED"})
         return {"status": "aguardando", "channel": "mugozap", "text": text}
@@ -373,7 +373,7 @@ async def deliver(client_id: str, *, contact: Dict[str, Any], template_name: str
         url = f"https://wa.me/{contact['phone']}?text={quote(link_text)}"
         await _log({**base, "channel": "wa_link", "status": "link_gerado", "idempotency_key": key + "-l" + _stamp()})
         return {"status": "link_gerado", "channel": "wa_link", "whatsapp_url": url, "text": text}
-    prior = await sb_select(MESSAGES, select="status,provider_message_id", filters={"idempotency_key": f"eq.{key}"}, limit=1)
+    prior = await sb_select(MESSAGES, select="status,provider_message_id", filters={"client_id": f"eq.{client_id}", "idempotency_key": f"eq.{key}"}, limit=1)
     if prior and prior[0].get("status") == "enviado":
         return {"status": "enviado", "channel": "mugozap", "already_sent": True, "text": text}
     result = await mugozap_send(cfg, phone=contact["phone"], template_name=template_name, idempotency_key=key,
@@ -382,7 +382,7 @@ async def deliver(client_id: str, *, contact: Dict[str, Any], template_name: str
     row = {**base, "channel": "mugozap", "status": status, "error_code": None if result["ok"] else result["code"],
            "provider_message_id": result.get("provider_message_id")}
     if prior:  # falha anterior com a mesma chave: o CRM permite nova tentativa
-        await sb_update(MESSAGES, filters={"idempotency_key": f"eq.{key}"}, patch=row)
+        await sb_update(MESSAGES, filters={"client_id": f"eq.{client_id}", "idempotency_key": f"eq.{key}"}, patch=row)
     else:
         await _log(row)
     if not result["ok"]:
@@ -470,7 +470,7 @@ async def send_message(client_id: str, kind: str, *, user_id: str, contact_id: O
                            button_suffix=extra.get("button_suffix"), header_image=extra.get("header_image"),
                            request_id=extra.get("request_id"), user_id=user_id, key=key, automatic=automatic)
     if kind == "lembrete" and extra.get("request_id"):
-        await sb_update("studio_approval_requests", filters={"id": f"eq.{extra['request_id']}"},
+        await sb_update("studio_approval_requests", filters={"client_id": f"eq.{client_id}", "id": f"eq.{extra['request_id']}"},
                         patch={"last_reminded_at": datetime.now(timezone.utc).isoformat()})
     return result
 
@@ -496,7 +496,7 @@ async def _approval_params(client_id: str, kind: str, request_id: Optional[str],
     except Exception:
         raise StudioError("LINK_NOT_RESENDABLE") from None
     ids = [str(i) for i in request.get("item_ids") or []]
-    events = await sb_select("studio_approval_events", select="item_id", filters={"request_id": f"eq.{request['id']}"}, limit=500)
+    events = await sb_select("studio_approval_events", select="item_id", filters={"client_id": f"eq.{client_id}", "request_id": f"eq.{request['id']}"}, limit=500)
     decided = {str(e["item_id"]) for e in events}
     pending = [i for i in ids if i not in decided]
     if kind == "lembrete" and not pending:

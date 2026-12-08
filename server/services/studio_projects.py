@@ -335,7 +335,7 @@ async def _keep_current(client_id: str, project: Dict[str, Any], *, user_id: Opt
     if not has_plan(project):
         return
     try:
-        origin = "edicao" if await latest(str(project["id"])) else "ia"  # plano anterior ao histórico: veio da IA
+        origin = "edicao" if await latest(client_id, str(project["id"])) else "ia"  # plano anterior ao histórico: veio da IA
         await snapshot(client_id, project, origin=origin, user_id=user_id, user_name=user_name)
     except VersionsUnavailable:
         raise StudioError("PROJECT_VERSIONS_UNAVAILABLE",

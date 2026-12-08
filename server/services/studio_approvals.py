@@ -174,7 +174,8 @@ async def public_view(token: str) -> Dict[str, Any]:
                             filters={"client_id": f"eq.{request['client_id']}", "id": f"in.({','.join(ids)})", "deleted_at": "is.null"},
                             order="scheduled_at.asc", limit=len(ids))
     events = await sb_select(EVENTS, select="item_id,action,comment,created_at",
-                             filters={"request_id": f"eq.{request['id']}"}, order="created_at.desc", limit=500)
+                             filters={"client_id": f"eq.{request['client_id']}", "request_id": f"eq.{request['id']}"},
+                             order="created_at.desc", limit=500)
     latest: Dict[str, Dict[str, Any]] = {}
     for event in events:
         latest.setdefault(str(event["item_id"]), event)
@@ -223,7 +224,8 @@ async def public_decide(token: str, item_id: str, *, action: str, comment: Optio
     from .studio_tasks import sync_calendar_item
     await sync_calendar_item(request["client_id"], {**item, "status": patch["status"]}, comment=comment, actor_name=reviewer, by_client=True)
     decided = {str(e["item_id"]) for e in await sb_select(EVENTS, select="item_id",
-                                                           filters={"request_id": f"eq.{request['id']}"}, limit=500)}
+                                                           filters={"client_id": f"eq.{request['client_id']}",
+                                                                    "request_id": f"eq.{request['id']}"}, limit=500)}
     if ids <= decided and request["status"] == "aberto":
         await sb_update(REQUESTS, filters={"id": f"eq.{request['id']}"},
                         patch={"status": "concluido", "completed_at": datetime.now(timezone.utc).isoformat()})
