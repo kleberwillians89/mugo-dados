@@ -157,6 +157,15 @@ async def list_projects(client_id: str, kind: str) -> List[Dict[str, Any]]:
     return await sb_select(TABLE, select="*", filters={"client_id": f"eq.{client_id}", "kind": f"eq.{kind}"}, order="updated_at.desc", limit=200)
 
 
+async def require_project_kind(client_id: str, project_id: str, kind: str) -> None:
+    """Validate the exact resource named by a route before reading its content."""
+    rows = await sb_select(TABLE, select="id,client_id,kind", filters={
+        "client_id": f"eq.{client_id}", "id": f"eq.{project_id}", "kind": f"eq.{kind}"
+    }, limit=1)
+    if not rows or rows[0].get("client_id") != client_id or str(rows[0].get("id")) != project_id or rows[0].get("kind") != kind:
+        raise StudioError("PROJECT_NOT_FOUND")
+
+
 async def get_project(client_id: str, project_id: str) -> Dict[str, Any]:
     rows = await sb_select(TABLE, select="*", filters={"client_id": f"eq.{client_id}", "id": f"eq.{project_id}"}, limit=1)
     if not rows:
@@ -335,7 +344,7 @@ async def _keep_current(client_id: str, project: Dict[str, Any], *, user_id: Opt
     if not has_plan(project):
         return
     try:
-        origin = "edicao" if await latest(str(project["id"])) else "ia"  # plano anterior ao histórico: veio da IA
+        origin = "edicao" if await latest(client_id, str(project["id"])) else "ia"  # plano anterior ao histórico: veio da IA
         await snapshot(client_id, project, origin=origin, user_id=user_id, user_name=user_name)
     except VersionsUnavailable:
         raise StudioError("PROJECT_VERSIONS_UNAVAILABLE",

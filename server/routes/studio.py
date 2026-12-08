@@ -2796,6 +2796,8 @@ async def edit_project(client_id: str, kind: ProjectKind, project_id: UUID, body
     await _brief_team_only(authorization, cid)
     uid = await require_user_id(authorization)
     try:
+        from services.studio_projects import require_project_kind
+        await require_project_kind(cid, str(project_id), kind)
         return {"project": await update_project(cid, str(project_id), body.model_dump(mode="json", exclude_unset=True),
                                                 user_id=uid, user_name=_chat_author(authorization, uid) or None)}
     except StudioError as exc:
@@ -2808,6 +2810,8 @@ async def remove_project(client_id: str, kind: ProjectKind, project_id: UUID, au
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
     await _brief_team_only(authorization, cid)
     try:
+        from services.studio_projects import require_project_kind
+        await require_project_kind(cid, str(project_id), kind)
         await delete_project(cid, str(project_id))
     except StudioError as exc:
         raise _known(exc) from None
@@ -2823,6 +2827,8 @@ async def generate_project(client_id: str, kind: ProjectKind, project_id: UUID, 
     await _brief_team_only(authorization, cid)
     uid = await require_user_id(authorization)
     try:
+        from services.studio_projects import require_project_kind
+        await require_project_kind(cid, str(project_id), kind)
         return {"project": await generate_plan(cid, str(project_id), use_chat=bool(body and body.use_chat),
                                                instruction=body.instruction if body else None,
                                                user_id=uid, user_name=_chat_author(authorization, uid) or None)}
@@ -2834,11 +2840,11 @@ async def generate_project(client_id: str, kind: ProjectKind, project_id: UUID, 
 async def project_versions(client_id: str, kind: ProjectKind, project_id: UUID, authorization: str | None = Header(default=None)):
     """Histórico de versões do plano (número, data, autor e origem)."""
     from services.studio_project_versions import VersionsUnavailable, list_versions
-    from services.studio_projects import get_project
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
     await _brief_team_only(authorization, cid)
     try:
-        await get_project(cid, str(project_id))
+        from services.studio_projects import require_project_kind
+        await require_project_kind(cid, str(project_id), kind)
         return {"versions": await list_versions(cid, str(project_id)), "available": True}
     except VersionsUnavailable:
         return {"versions": [], "available": False}
@@ -2852,7 +2858,11 @@ async def project_version(client_id: str, kind: ProjectKind, project_id: UUID, v
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
     await _brief_team_only(authorization, cid)
     try:
+        from services.studio_projects import require_project_kind
+        await require_project_kind(cid, str(project_id), kind)
         found = await get_version(cid, str(project_id), version)
+    except StudioError as exc:
+        raise _known(exc) from None
     except VersionsUnavailable:
         raise HTTPException(503, "O histórico de versões não está disponível agora.") from None
     if not found:
@@ -2868,6 +2878,8 @@ async def project_version_restore(client_id: str, kind: ProjectKind, project_id:
     await _brief_team_only(authorization, cid)
     uid = await require_user_id(authorization)
     try:
+        from services.studio_projects import require_project_kind
+        await require_project_kind(cid, str(project_id), kind)
         return {"project": await restore_version(cid, str(project_id), version, user_id=uid, user_name=_chat_author(authorization, uid) or None)}
     except StudioError as exc:
         raise _known(exc) from None
@@ -2905,6 +2917,8 @@ async def project_chat(client_id: str, kind: ProjectKind, project_id: UUID, body
     await _brief_team_only(authorization, cid)
     uid = await require_user_id(authorization)
     try:
+        from services.studio_projects import require_project_kind
+        await require_project_kind(cid, str(project_id), kind)
         return {"project": await chat(cid, str(project_id), body.message, author=_chat_author(authorization, uid) or "Equipe")}
     except StudioError as exc:
         raise _known(exc) from None
@@ -2924,6 +2938,8 @@ async def project_to_brief(client_id: str, kind: ProjectKind, project_id: UUID, 
     await _brief_team_only(authorization, cid)
     uid = await require_user_id(authorization)
     try:
+        from services.studio_projects import require_project_kind
+        await require_project_kind(cid, str(project_id), kind)
         return {"brief": await to_brief(cid, str(project_id), user_id=uid, author=_chat_author(authorization, uid) or "Equipe Mugô", assignee_user_id=str(body.assignee_user_id) if body else None, review_due_date=body.review_due_date.isoformat() if body and body.review_due_date else None)}
     except StudioError as exc:
         raise _known(exc) from None
