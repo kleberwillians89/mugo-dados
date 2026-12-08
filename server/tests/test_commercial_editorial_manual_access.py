@@ -116,10 +116,9 @@ class EditorialManualAccess(unittest.TestCase):
         self.assertEqual(self.post(PLAN, title="Plan").status_code, 503)
         self.assert_no_artifacts()
 
-    def test_event_and_unreviewed_artifacts_and_paid_operations_not_granted(self):
+    def test_event_and_unreviewed_paid_operations_not_granted(self):
         self.assertEqual(self.post(EVENT, title="Event").status_code, 403)
-        self.assertEqual(self.client.get(DOC).status_code, 403)
-        self.assertEqual(self.client.get(PLAN).status_code, 403)
+        self.assertEqual(self.client.get(EVENT).status_code, 403)
         self.assertEqual(self.post(DOC+"/ai", action="escrever").status_code, 403)
         self.assertEqual(self.post(PLAN+"/11111111-1111-4111-8111-111111111111/generate").status_code, 403)
         self.assert_no_artifacts()

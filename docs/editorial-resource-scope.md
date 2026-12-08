@@ -11,6 +11,8 @@ Escopo exclusivamente de segurança, sem alteração de UI, fluxo de trabalho, p
 
 ## Acervo editorial: próximo critério de autorização
 
+> Revisão posterior aprovada: a proposta de exigir proveniência da criação do acervo foi substituída pela autorização por empresa, módulo e ação. Ver [B2.6g](independent-editorial-acervo.md). As ressalvas sobre fontes consultadas pela IA e informações explicitamente restritas permanecem.
+
 A auditoria confirmou que documentos históricos, planos e matrizes podem conter resultados derivados de fontes amplas, mas não registram uma proveniência confiável por versão. Não deduzir origem manual de created_by, data, estado de aprovação ou ausência de vínculo. A existência do conteúdo na própria empresa não demonstra que o usuário atual está autorizado a todas as fontes que o originaram.
 
 Para o piloto, registrar a proveniência na fronteira das criações autorizadas e da produção de novas versões, conservando o acervo e o caminho legado. Marcação deve ser controlada pelo servidor, vinculada a empresa, artefato e versão; alteração por fluxo não revisado não pode manter uma prova antiga como válida. Leitura de conteúdo histórico sem prova exige uma política explícita de liberação do acervo; não apagar, migrar, rotular retrospectivamente ou ocultar conteúdo de clientes atuais. Edição de documentos ligados a tarefas pode reabrir revisões (000178), portanto requer revisão da autorização indireta. Calendário, aprovação, IA e homologação autenticada permanecem pendentes. Este documento não autoriza mudança de esquema ou de funcionamento das páginas.
