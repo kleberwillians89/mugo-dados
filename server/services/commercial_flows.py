@@ -266,7 +266,7 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
         wa_live = bool(await whatsapp_transport.select(client_id))
     from . import saas
     wa_blocked = set()
-    if any(f["channel"] == "whatsapp" for f in event_flows):
+    if any(f["channel"] == "whatsapp" for f in flows):
         from .whatsapp_campaign_send import opted_out
         wa_blocked = {phone_key(n, international=True) for n in await opted_out(client_id)}
     quota = {"email": await saas.remaining(client_id, "email_sends_month"), "whatsapp": await saas.remaining(client_id, "whatsapp_month")}
@@ -290,7 +290,7 @@ async def run_client(client_id: str, flows: List[Dict[str, Any]], *, now: Option
         for contact, ref in batch:
             ok, reason = allowed(flow, contact, blocked=blocked, talked=phone_key(contact.get("phone")) in talked if contact.get("phone") else False)
             base = {"client_id": client_id, "kind": kind, "email_hash": contact["hash"], "ref": ref, "channel": flow["channel"], "at": now.isoformat()}
-            if kind in order_flows.KINDS and flow["channel"] == "whatsapp" and contact.get("phone"):
+            if flow["channel"] == "whatsapp" and contact.get("phone"):
                 if phone_key(contact["phone"], international=True) in wa_blocked:
                     ok, reason = False, "descadastrado"
             if kind in order_flows.EMAIL_CONSENT_KINDS:
