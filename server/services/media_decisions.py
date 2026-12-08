@@ -14,8 +14,10 @@ EVENTS = "media_decision_events"
 
 
 async def list_recommendations(client_id: str, analysis_id: str) -> list:
-    return await sb_select(TABLE, filters={"client_id": f"eq.{client_id}", "analysis_id": f"eq.{analysis_id}"},
-                           order="created_at.asc,id.asc", limit=20)
+    return await sb_select(TABLE, filters={
+        "client_id": f"eq.{client_id}",
+        "or": f"(analysis_id.eq.{analysis_id},and(platform.eq.meta,status.in.(aprovada,executando,incerta)))",
+    }, order="created_at.desc,id.asc", limit=20)
 
 
 async def _get(client_id: str, recommendation_id: str) -> dict:

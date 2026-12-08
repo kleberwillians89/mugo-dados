@@ -2390,6 +2390,7 @@ export function requestMediaIntelligence(clientId: string, days: number, refresh
 
 export type MediaRecommendation = {
   id: string;
+  platform: "meta" | "google_ads";
   campaign_id: string;
   status: string;
   proposal: NonNullable<Awaited<ReturnType<typeof analyzeMetaMuse>>["recommendations"]>[number] & {

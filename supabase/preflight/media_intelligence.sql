@@ -24,7 +24,9 @@ begin
     end if;
 
     if not public.finish_media_analysis(a.client_id, a.lease,
-        '{"campaigns":[],"snapshot":{"account_id":"act_123"},"recommendations":[{"campaign_id":"123","operation":"pause"}]}', null) then
+        '{"campaigns":[],"snapshot":{"account_id":"act_123","sources":{"google_ads":{"account_id":"456"}}},
+          "recommendations":[{"campaign_id":"123","operation":"pause"},{"campaign_id":"222","source":"google_ads","operation":"review"},
+                             {"campaign_id":"333","source":"google_ads","operation":"pause"}]}', null) then
         raise exception 'Analysis failed to commit';
     end if;
 
@@ -32,7 +34,12 @@ begin
         raise exception 'A stale lease committed a second report';
     end if;
 
-    select id into strict id_a from public.media_recommendations where client_id = a.client_id;
+    select id into strict id_a from public.media_recommendations where client_id = a.client_id and campaign_id = '123';
+    if not exists (select 1 from public.media_recommendations
+                   where client_id = a.client_id and campaign_id = '222' and account_id = '456' and platform = 'google_ads')
+       or exists (select 1 from public.media_recommendations where campaign_id = '333') then
+        raise exception 'Google recommendation had the wrong scope or operation';
+    end if;
     if public.transition_media_recommendation(b.client_id, id_a, 'user', 'pendente', 'aprovada', '{}') then
         raise exception 'Decision crossed tenant boundaries';
     end if;

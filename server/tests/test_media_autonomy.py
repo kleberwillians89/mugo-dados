@@ -102,8 +102,11 @@ class MediaConsolidationTests(unittest.IsolatedAsyncioTestCase):
         synthesis = {
             "estrategia": "Validar o retorno por canal", "diagnostico": "Examinar atribuição",
             "evidencias": ["Dados de contas distintas"], "acoes": [], "divergencias": ["Revisar conversões"],
-            "limitacoes": [], "recommendations": [{"campaign_id": "other", "action": "test", "operation": "pause",
-                                                   "reason": "fixture", "risk": "fixture"}],
+            "limitacoes": [], "recommendations": [
+                {"campaign_id": "other", "action": "test", "operation": "pause", "reason": "fixture", "risk": "fixture"},
+                {"campaign_id": "google:456", "action": "Investigar conversões", "operation": "pause",
+                 "reason": "fixture", "risk": "fixture"},
+            ],
         }
         with patch.object(meta_muse, "campaign_context", AsyncMock(return_value=meta)), \
              patch.object(meta_muse, "analyze_campaigns", AsyncMock(return_value="Leitura técnica")) as muse, \
@@ -119,7 +122,10 @@ class MediaConsolidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["providers"], ["Muse", "Mugô IA"])
         self.assertEqual(report["snapshot"]["muse_diagnosis"], "Leitura técnica")
         self.assertIn("Revisar conversões", report["analysis"])
-        self.assertEqual(report["recommendations"], [])
+        self.assertEqual(len(report["recommendations"]), 1)
+        self.assertEqual(report["recommendations"][0]["campaign_id"], "456")
+        self.assertEqual(report["recommendations"][0]["source"], "google_ads")
+        self.assertEqual(report["recommendations"][0]["operation"], "review")
         self.assertEqual(muse.await_args.kwargs["context"]["google_campaigns"], google["campaigns"])
         self.assertNotIn("account_id", muse.await_args.kwargs["context"])
 

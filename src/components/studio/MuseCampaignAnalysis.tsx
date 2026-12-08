@@ -195,7 +195,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
         {intelligence.recommendations.map((item, index) => {
           const proposal = item.proposal;
           return <div className="muse-recommendation" key={item.id}>
-            <small>Prioridade {proposal.priority ?? index + 1} · Meta Ads · {item.status}</small>
+            <small>Prioridade {proposal.priority ?? index + 1} · {item.platform === "google_ads" ? "Google Ads" : "Meta Ads"} · {item.status}</small>
             <strong>{proposal.campaign_name || item.campaign_id}</strong>
             {proposal.problem ? <p>{proposal.problem}</p> : null}
             <p>{proposal.action}</p>
@@ -217,7 +217,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
             </div> : null}
             {onManage && item.status === "incerta" ? <button className="ds-button" disabled={pendingDecision !== null}
               onClick={() => void act(item, "reconcile")}>Consultar resultado na Meta</button> : null}
-            {proposal.evidence ? <details><summary>Evidências da Meta</summary>
+            {proposal.evidence ? <details><summary>Evidências da campanha</summary>
               <dl>{Object.entries(proposal.evidence).filter(([, value]) => value != null).map(([key, value]) =>
                 <div key={key}><dt>{key}</dt><dd>{value?.toLocaleString("pt-BR")}</dd></div>)}</dl>
             </details> : null}
@@ -227,7 +227,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
                 {new Date(event.created_at).toLocaleString("pt-BR")} · {event.status}
               </p>) : <p>Nenhum evento registrado.</p>}
             </details>
-            {onManage ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Abrir campanha</button> : null}
+            {onManage && item.platform === "meta" ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Abrir campanha</button> : null}
           </div>;
         })}
       </div> : null}

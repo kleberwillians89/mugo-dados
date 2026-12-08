@@ -43,13 +43,19 @@ grant select, insert on public.media_decision_events to service_role;
 create function public.attach_media_recommendations()
 returns trigger language plpgsql security invoker set search_path = '' as $$
 begin
-    if nullif(new.report #>> '{snapshot,account_id}', '') is null then return new; end if;
-
     insert into public.media_recommendations (client_id, analysis_id, platform, account_id, campaign_id, proposal)
-    select new.client_id, new.id, 'meta', new.report #>> '{snapshot,account_id}', r.item->>'campaign_id', r.item
+    select new.client_id, new.id, source.platform, source.account_id, r.item->>'campaign_id', r.item
       from jsonb_array_elements(coalesce(new.report->'recommendations', '[]'::jsonb)) as r(item)
+      cross join lateral (
+          select
+              case when r.item->>'source' = 'google_ads' then 'google_ads' else 'meta' end as platform,
+              case when r.item->>'source' = 'google_ads' then new.report #>> '{snapshot,sources,google_ads,account_id}'
+                   else new.report #>> '{snapshot,account_id}' end as account_id
+      ) source
      where r.item->>'campaign_id' ~ '^[0-9]{1,32}$'
-       and r.item->>'operation' in ('review', 'pause', 'reduce_budget');
+       and nullif(source.account_id, '') is not null
+       and (r.item->>'operation' = 'review'
+            or (source.platform = 'meta' and r.item->>'operation' in ('pause', 'reduce_budget')));
     return new;
 end;
 $$;
