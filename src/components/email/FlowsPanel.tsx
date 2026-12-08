@@ -16,8 +16,8 @@ const WA_VARS = [{ id: "nome", label: "Nome" }, { id: "marca", label: "Marca" },
 const WA_COPY: Record<FlowKind, string> = {
   compra_paga: "O pagamento do pedido {{1}} na [marca] foi confirmado.",
   rastreio: "O pedido {{1}} foi enviado. Acompanhe a entrega aqui: {{2}}",
-  remarketing_entrega: "",
-  avaliacao_entrega: "",
+  remarketing_entrega: "Oi, {{1}}! Conheça as novidades da [marca]. Estamos à disposição para ajudar.",
+  avaliacao_entrega: "Oi, {{1}}! Como foi sua experiência com a [marca]? Conte para nossa equipe o que achou da compra.",
   boas_vindas: "Oi, {{1}}! Obrigado pela sua primeira compra na [marca]. Se tiver dúvidas sobre o pedido, pode responder por aqui.",
   pos_venda: "Oi, {{1}}! Como foi a sua experiência com a [marca]? Se precisar de ajuda com o que comprou, estamos por aqui.",
   segunda_compra: "Oi, {{1}}! Quer descobrir mais produtos da [marca]? Confira a seleção da loja: {{2}}",
@@ -28,8 +28,8 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
   flow: CommercialFlow; canEdit: boolean; templates: WaTemplate[]; waSendSupported: boolean; emailReady: boolean; whatsappOnly?: boolean; brandName?: string; onCreateModel?: (draft: WaTemplateInput) => void; onSaved: (flow: CommercialFlow) => void;
 }) {
   const evaluation = flow.kind === "avaliacao_entrega";
-  const emailOnly = evaluation || flow.kind === "remarketing_entrega";
-  const [draft, setDraft] = useState(() => whatsappOnly && !flow.enabled && !emailOnly ? { ...flow, channel: "whatsapp" as const, consent: "consentimento" as const } : flow);
+  const marketingConsent = evaluation || flow.kind === "remarketing_entrega";
+  const [draft, setDraft] = useState(() => whatsappOnly && !flow.enabled ? { ...flow, channel: "whatsapp" as const, consent: "consentimento" as const } : flow);
   const [html, setHtml] = useState(!!flow.custom_html);
   const [report, setReport] = useState<HtmlReport | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,14 +65,14 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
         <div className="emEditorForm">
           <div className="emFlowRow">
             <label className="emField"><span>Canal</span>
-              <select value={draft.channel} disabled={!canEdit || whatsappOnly} onChange={(e) => change({ channel: e.target.value as CommercialFlow["channel"] })}>
-                <option value="email">E-mail</option>{!emailOnly ? <option value="whatsapp">WhatsApp</option> : null}
+              <select value={draft.channel} disabled={!canEdit} onChange={(e) => change({ channel: e.target.value as CommercialFlow["channel"] })}>
+                <option value="email">E-mail</option><option value="whatsapp">WhatsApp</option>
               </select></label>
             <label className="emField"><span>Quando</span>
               <span className="emInline"><input type="number" min={0} max={365} value={draft.delay_days} disabled={!canEdit}
                 onChange={(e) => change({ delay_days: Number(e.target.value) })} /> {FLOW_HELP[flow.kind].delay}</span></label>
             <label className="emField"><span>Quem recebe</span>
-              <select value={draft.consent} disabled={!canEdit || emailOnly} onChange={(e) => change({ consent: e.target.value as CommercialFlow["consent"] })}>
+              <select value={draft.consent} disabled={!canEdit || marketingConsent} onChange={(e) => change({ consent: e.target.value as CommercialFlow["consent"] })}>
                 <option value="consentimento">Só quem aceitou marketing</option>
                 <option value="todos">{draft.channel === "email" ? "Todos (com descadastro)" : "Aceitou marketing ou já conversou no WhatsApp"}</option>
               </select></label>
@@ -112,7 +112,7 @@ function FlowEditor({ flow, canEdit, templates, waSendSupported, emailReady, onS
                   onChange={(e) => {
                     const model = approved.find((t) => JSON.stringify([t.name, t.language]) === e.target.value);
                     change({ whatsapp_template: model?.name ?? null, whatsapp_language: model?.language ?? "pt_BR",
-                      whatsapp_variables: model?.variables === 0 ? [] : draft.whatsapp_variables });
+                      whatsapp_variables: Array.from({ length: Math.min(model?.variables ?? 0, 3) }, (_, i) => draft.whatsapp_variables[i] ?? (i === 0 ? "nome" : "link")) });
                   }}>
                   <option value="">Escolha…</option>
                   {approved.map((t) => <option key={`${t.name}:${t.language}`} value={JSON.stringify([t.name, t.language])}>{t.name} ({t.language})</option>)}
@@ -160,15 +160,18 @@ export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegr
   const [whatsappError, setWhatsappError] = useState(false);
   const [error, setError] = useState("");
 
+  const refreshTemplates = () => getWaTemplates().then((value) => { setWhatsapp(value); setWhatsappError(false); }).catch(() => setWhatsappError(true));
   useEffect(() => {
     getFlows(30).then(setData).catch((cause) => setError(cause instanceof Error ? cause.message : "Não foi possível ler os fluxos."));
-    getWaTemplates().then(setWhatsapp).catch(() => setWhatsappError(true));
+    void refreshTemplates();
+    const timer = window.setInterval(() => { void refreshTemplates(); }, 30000);
+    return () => window.clearInterval(timer);
   }, []);
 
   if (!data) return error ? <p className="emError" role="alert">{error}</p> : <p className="emMuted">Carregando fluxos…</p>;
   const emailReady = sender?.ready === true && !data.simulated.email;
   const waConnected = whatsapp?.numbers.some((number) => number.status === "active") === true;
-  const waSendSupported = waConnected && whatsapp?.send_supported === true && !data.simulated.whatsapp;
+  const waSendSupported = whatsapp?.send_supported === true && !data.simulated.whatsapp;
   const waApproved = whatsapp?.templates.some((template) => template.status === "APPROVED") === true;
   const waLabel = whatsappError ? "Falha ao consultar" : !whatsapp ? "Consultando…" :
     waSendSupported ? (waApproved ? "Pronto para enviar" : "Aguardando modelo aprovado") :
@@ -188,7 +191,7 @@ export default function FlowsPanel({ canEdit, sender, onOpenSender, onOpenIntegr
         <div className="emFlowRow" aria-label="Canais de envio">
           {!whatsappOnly ? <div><strong>E-mail</strong><p className="emMuted">{emailReady ? "Pronto para enviar" : sender ? "Remetente ou envio pendente" : "Consultando…"}</p>
             {!emailReady && canEdit ? <button type="button" className="emLink" onClick={onOpenSender}>Configurar remetente</button> : null}</div> : null}
-          <div><strong>WhatsApp</strong><p className="emMuted">{waLabel}</p>
+          <div><strong>WhatsApp</strong><p className="emMuted">{waLabel}</p><button type="button" className="emLink" onClick={() => void refreshTemplates()}>Atualizar modelos da Meta</button>
             {!waConnected && onOpenIntegrations ? <button type="button" className="emLink" onClick={onOpenIntegrations}>Abrir integrações</button> : null}
             {waConnected && onOpenCampaigns ? <button type="button" className="emLink" onClick={onOpenCampaigns}>Testar e criar campanha no WhatsApp</button> : null}</div>
         </div>
