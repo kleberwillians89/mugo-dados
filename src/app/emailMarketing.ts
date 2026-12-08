@@ -49,6 +49,8 @@ export type CartSettings = {
 export type CartStatus = "aberto" | "recuperado" | "comprou_sem_contato" | "expirado" | "sem_contato" | "pausado";
 export type CartRow = {
   checkout_id: string; created_at: string | null; value: number; items: number; first_item: string | null; status: CartStatus;
+  customer_name?: string | null; phone?: string | null; email?: string | null; recovery_url?: string | null;
+  products?: { title: string; quantity: number }[]; accepts_marketing?: boolean;
   steps_done: number; recovered_value: number | null;
   last_touch: { channel: "email" | "whatsapp"; status: "enviado" | "simulado" | "pulado" | "falhou"; reason: string | null; at: string } | null;
 };
@@ -120,7 +122,7 @@ export const decideEmailReview = (id: string, version: number, decision: "approv
 export const cancelCampaign = (id: string) =>
   http<{ campaign: Campaign }>(`/api/email/campaigns/${encodeURIComponent(id)}/cancel`, { method: "POST" });
 
-export const getCartRecovery = (days = 30) => http<CartOverview>(`/api/cart-recovery?days=${days}`, { timeoutMs: 60_000 });
+export const getCartRecovery = (days = 30, includeContact = false) => http<CartOverview>(`/api/cart-recovery?days=${days}&include_contact=${includeContact}`, { timeoutMs: 60_000 });
 export const activateImportedCarts = (checkout_id?: string) =>
   http<{ queued: number; blocked: number }>("/api/cart-recovery/activate", { method: "POST", ...json(checkout_id ? { checkout_id } : {}) });
 export const saveCartSettings = (patch: Partial<CartSettings>) =>
