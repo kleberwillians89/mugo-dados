@@ -1,0 +1,18 @@
+# B2.6d — autorização das consultas existentes de E-commerce e CRM
+
+Escopo exclusivamente de autorização. Base f74a84e770dea9a019c4de9596b52a4534aa9db0. Graphify architecture aprovado; artefato SOURCE_COMMIT conferido, dependências commerce/customer/FBits/Shopify localizadas e confirmadas no código. Nenhuma alteração de interface, serviço, cálculo, resposta, integração ou fluxo. Seis pares exatos método/path/handler entram na allowlist comercial central.
+
+| Produto | GET existente | Requisito |
+| --- | --- | --- |
+| E-commerce | /api/fbits/dashboard, /api/fbits/orders/summary, /api/fbits/orders, /api/shopify/customers | ecommerce + ecommerce.view |
+| CRM | /api/customers, /api/customers/{customer_id} | crm + customers.view |
+
+O E-commerce conserva o escopo existente de pedidos, inclusive identificação de comprador, e a aba Clientes do Shopify. São dados pessoais e comerciais da própria loja, não uma autorização para exportação, automação ou CRM completo. A base consolidada de CRM (contatos, histórico de pedidos, recorrência e valores) conserva o seu escopo original, inclusive quando a fonte de dados é uma integração de comércio da empresa e o módulo de painel E-commerce não é contratado. O código customers.view é compartilhado com E-mail Marketing, mas a rota exige explicitamente CRM; E-mail Marketing isolado não concede a base consolidada. Não conceder ecommerce.view por CRM nem customers.view por E-commerce. Sem novos códigos ou concessões.
+
+A autorização ocorre antes de loaders, conexões ou caches. Shopify customers resolve tenant e loja existente e exige read_orders/read_customers. CRM usa resolução de provider da empresa, filtros client_id e segunda barreira _own_rows; customer_key inclui tenant. FBits usa conexão e pedidos persistidos tenant-scoped; o alias fetch_official_kpis de fbits_reporting aponta para read_persisted_official_kpis, sem atualização externa pelo GET. Nenhuma troca desse alias. Dados históricos da mesma empresa seguem o escopo existente, não uma nova subdivisão por loja. Revogação concomitante não é transacional.
+
+Catálogo remoto (apenas metadados, nenhum dado de cliente consultado): RLS ativo e ausência de privilégios diretos anon/authenticated sobre nove tabelas: shopify_orders, shopify_customers, shopify_order_items, shopify_refunds, shopify_webhook_events, fbits_orders, fbits_order_items, fbits_customers, integration_connections. service_role conserva SELECT. dashboard_source_snapshots tem acesso authenticated já tratado pela guarda 000204. Não aplicar migration ou alterar grants.
+
+Pendências explícitas: /api/shopify/report inclui mensagens técnicas de erro de webhooks e de conexão, com texto livre herdado; confirmar que não contém dados indevidos antes de incluir a rota no piloto. Não alterar o relatório nem removê-lo da operação legada. /sales-by-origin cruza pedidos com GA4 e pode ter comparação IA: revisar origem, contrato e fontes antes da autorização. Jornada, valor do cliente, carrinhos, fluxos, WhatsApp, integrações, debug e ações permanecem não liberados; /api/fbits/debug/orders já devolve 410. Não ativar navegação reviewed_routes ou piloto. A revisão não demonstra vulnerabilidade prévia ou homologação autenticada em produção. #846 segue pendente.
+
+Testes HTTP sintéticos usando aplicação real e middleware, identidade e fontes simuladas: dez novos casos, incluindo ambas as famílias de rotas, produtos isolados, permissão compartilhada com E-mail Marketing, permissão individual, outro tenant, conexão alheia, inativo/ausente, configuração indisponível, rotas não revisadas, legado e limite de leitura persistida FBits. Nenhuma chamada real de IA ou provedor, nenhuma mudança em produção. A suíte completa do backend é rodada antes de publicação.
