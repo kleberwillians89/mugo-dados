@@ -172,6 +172,16 @@ class AdvanceTests(unittest.IsolatedAsyncioTestCase):
             status, upsert, _, _ = await self.run_advance(self.cart(accepts_marketing=False), settings=settings, talked=True)
         self.assertEqual(status, "simulado")
 
+    async def test_whatsapp_everyone_with_phone_when_brand_chose_so(self):
+        settings = {**SETTINGS, "steps": [{"channel": "whatsapp", "delay_minutes": 60}], "whatsapp_consent": "todos"}
+        with patch.dict(os.environ, {"WHATSAPP_MARKETING_SEND_ENABLED": ""}):
+            status, _, _, _ = await self.run_advance(self.cart(accepts_marketing=False), settings=settings, talked=False)
+        self.assertEqual(status, "simulado")
+
+    def test_whatsapp_consent_accepts_todos_and_rejects_unknown(self):
+        self.assertEqual(cr.clean_settings({"whatsapp_consent": "todos"})["whatsapp_consent"], "todos")
+        self.assertEqual(cr.clean_settings({"whatsapp_consent": "qualquer"})["whatsapp_consent"], "consentimento")
+
     async def test_email_only_with_consent_when_brand_chose_so(self):
         settings = {**SETTINGS, "email_consent": "consentimento"}
         status, _, _, send_batch = await self.run_advance(self.cart(accepts_marketing=False), settings=settings)
