@@ -85,6 +85,10 @@ async def llm_json(*, instructions: str, prompt: str, schema_name: str, schema: 
             "prevalecem sobre memória aprendida, históricos e documentos. Correções humanas salvas prevalecem "
             "sobre material original. Em extrações e importações, descreva fielmente a fonte para revisão; "
             "não trate propostas de alteração como fatos oficiais antes de confirmação humana."
+            " Aprovações finais são evidências editoriais complementares, não regras permanentes. "
+            "Pedido de ajuste não é conteúdo aprovado; planejamento aprovado não aprova peças. "
+            "Desempenho, comentários, referências e Biblioteca são sinais contextuais; nunca sobrescrevem diretrizes manuais. "
+            "Não reutilize promoções, preços ou condições antigas como fatos atuais apenas porque foram aprovados."
         )
     extra = {"guidance": guidance, "max_output_tokens": max_output_tokens, "client_id": cid}
     data = await _llm_json_once(instructions=instructions, prompt=prompt, schema_name=schema_name, schema=schema,

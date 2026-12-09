@@ -51,17 +51,22 @@ class IntelligenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("kpis_e_campanhas", package["lacunas"])
         self.assertIn("sem_metas_no_mes", package["lacunas"])
         self.assertEqual(package["negocio"], {"segment": "moda"})
-        self.assertIs(package, again)  # cache por 10 min
+        self.assertIsNot(package, again)  # approval evidence is always fresh
+        self.assertEqual(package["negocio"], again["negocio"])
 
-    async def test_learnings_put_client_approvals_first_and_keep_adjustments(self):
-        approved = [{"title": "Equipe", "reviewed_by": "u1"}, {"title": "Cliente", "reviewed_by": "cliente:Ana"}]
-        adjusted = [{"title": "Promo", "review_note": "sem desconto"}, {"title": "Sem nota", "review_note": ""}]
-        with patch.object(si, "sb_select", AsyncMock(side_effect=[approved, adjusted])) as select:
+    async def test_learnings_only_use_verified_final_evidence(self):
+        pieces = [
+            {"decision":"approved","decision_id":"e1","record_id":"i1","authority":"authenticated_final","decided_at":"2026-12-01","title":"Final"},
+            {"decision":"changes","decision_id":"e2","record_id":"i2","authority":"delegated_link","decided_at":"2026-12-01","title":"Promo","comment":"sem desconto"},
+        ]
+        with patch("services.editorial_final_evidence.recent_editorial_evidence", AsyncMock(return_value={"pieces":pieces,"plans":[]})) as evidence, patch.object(si,"sb_select",AsyncMock()) as select:
             out = await si.approval_learnings("roove")
-        self.assertEqual(out["aprovados"][0]["pauta"], "Cliente")
-        self.assertTrue(out["aprovados"][0]["pelo_cliente"])
+        self.assertEqual(out["aprovados"][0]["pauta"], "Final")
+        self.assertEqual(out["aprovados"][0]["autoridade"], "authenticated_final")
         self.assertEqual([a["comentario"] for a in out["ajustes_pedidos"]], ["sem desconto"])
-        self.assertEqual(select.await_args_list[0].kwargs["filters"]["client_id"], "eq.roove")
+        evidence.assert_awaited_once()
+        self.assertTrue(evidence.await_args.kwargs["include_plans"])
+        select.assert_not_awaited()
 
     def test_prompt_is_bounded_and_drops_least_important_sections_first(self):
         big = {**INTEL, "horarios": {"x": "y" * 20000}}

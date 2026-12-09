@@ -28,7 +28,8 @@ class EvidenceTests(unittest.IsolatedAsyncioTestCase):
         row=mrow()
         with patch.object(matrix,"get_matrix",AsyncMock(return_value=row)) as get:
             result=await evidence.matrix_evidence(CID,MID)
-        get.assert_awaited_once_with(CID,MID)
+        self.assertEqual(get.await_count,2)
+        self.assertTrue(all(call.args==(CID,MID) for call in get.await_args_list))
         self.assertEqual(result["decision"],"approved")
         self.assertEqual(result["version"],1)
         self.assertEqual(result["decision_id"],EID)

@@ -93,28 +93,23 @@ async def _validations(client_id: str) -> Dict[str, Any]:
     from .studio_comments import COMMENTS
     from .studio_team import EVENTS
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
-    approved, adjusted, comments, edits = await asyncio.gather(
-        sb_select(ITEMS_TABLE, select="format,pillar,title,hook,caption_draft,reviewed_by", limit=30, order="reviewed_at.desc",
-                  filters={"client_id": f"eq.{client_id}", "status": "in.(aprovado,publicado)", "reviewed_at": f"gte.{since}"}),
-        sb_select(ITEMS_TABLE, select="format,title,review_note", limit=15, order="reviewed_at.desc",
-                  filters={"client_id": f"eq.{client_id}", "status": "eq.rejeitado", "reviewed_at": f"gte.{since}", "review_note": "not.is.null"}),
+    from .editorial_final_evidence import recent_editorial_evidence, piece_signals
+    final, comments, edits = await asyncio.gather(
+        recent_editorial_evidence(client_id, since=since),
         sb_select(COMMENTS, select="body,created_at", limit=20, order="created_at.desc",
                   filters={"client_id": f"eq.{client_id}", "author_side": "eq.cliente", "created_at": f"gte.{since}"}),
         sb_select(EVENTS, select="payload,created_at", limit=12, order="created_at.desc",
                   filters={"client_id": f"eq.{client_id}", "action": "eq.editado_pelo_cliente", "created_at": f"gte.{since}"}),
     )
-    approved.sort(key=lambda r: 0 if str(r.get("reviewed_by") or "").startswith("cliente:") else 1)
+    decisions = piece_signals(final["pieces"])
     rewrites = []
     for row in edits:
         for field, change in ((row.get("payload") or {}).get("edits") or {}).items():
             if isinstance(change, dict) and change.get("depois"):
                 rewrites.append({"campo": field, "antes": clean_text(change.get("antes"), 400), "depois": clean_text(change.get("depois"), 400)})
     return {
-        "aprovados": [{"formato": r.get("format"), "pilar": clean_text(r.get("pillar"), 80), "pauta": clean_text(r.get("title"), 200),
-                       "gancho": clean_text(r.get("hook"), 200), "legenda": clean_text(r.get("caption_draft"), 600),
-                       "pelo_cliente": str(r.get("reviewed_by") or "").startswith("cliente:")} for r in approved[:20]],
-        "ajustes_pedidos": [{"pauta": clean_text(r.get("title"), 200), "pedido": clean_text(r.get("review_note"), 400)}
-                            for r in adjusted if clean_text(r.get("review_note"), 400)],
+        "aprovados": decisions["aprovados"],
+        "ajustes_pedidos": [{**r, "pedido": r["comentario"]} for r in decisions["ajustes_pedidos"]],
         "comentarios_do_cliente": [clean_text(c.get("body"), 400) for c in comments if clean_text(c.get("body"), 400)],
         "textos_reescritos_pelo_cliente": rewrites[:12],
     }

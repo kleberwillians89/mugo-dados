@@ -116,17 +116,13 @@ async def _safe_select(table: str, **kwargs: Any) -> List[Dict[str, Any]]:
 
 async def usage_signals(client_id: str, *, since: Optional[str] = None, days: int = 90) -> Dict[str, Any]:
     """Retorno do cliente desde o último aprendizado (ou ``days`` dias): o que a IA pode virar fato da marca."""
-    from .studio_calendar import ITEMS_TABLE
     from .studio_comments import COMMENTS
     from .studio_team import EVENTS
     floor = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     start = max(since, floor) if since else floor
-    adjusted = await _safe_select(ITEMS_TABLE, select="title,review_note,reviewed_at", limit=30, order="reviewed_at.desc",
-                                  filters={"client_id": f"eq.{client_id}", "status": "eq.rejeitado", "reviewed_at": f"gte.{start}",
-                                           "review_note": "not.is.null"})
-    approved = await _safe_select(ITEMS_TABLE, select="title,pillar,hook,reviewed_by,reviewed_at", limit=20, order="reviewed_at.desc",
-                                  filters={"client_id": f"eq.{client_id}", "status": "in.(aprovado,publicado)",
-                                           "reviewed_at": f"gte.{start}", "reviewed_by": "like.cliente:*"})
+    from .editorial_final_evidence import recent_editorial_evidence, piece_signals
+    final = await recent_editorial_evidence(client_id, since=start)
+    decisions = piece_signals(final["pieces"])
     comments = await _safe_select(COMMENTS, select="body,created_at", limit=30, order="created_at.desc",
                                   filters={"client_id": f"eq.{client_id}", "author_side": "eq.cliente", "created_at": f"gte.{start}"})
     edits = await _safe_select(EVENTS, select="payload,created_at", limit=20, order="created_at.desc",
@@ -139,12 +135,10 @@ async def usage_signals(client_id: str, *, since: Optional[str] = None, days: in
     whatsapp = summarize_whatsapp(await whatsapp_inbound(client_id, days=min(days, 60)))
     return {
         "desde": start,
-        "ajustes_pedidos": [{"pauta": _clean(r.get("title"), 160), "pedido": _clean(r.get("review_note"), 300)}
-                            for r in adjusted if _clean(r.get("review_note"), 300)][:20],
+        "ajustes_pedidos": [{**r, "pedido": r["comentario"]} for r in decisions["ajustes_pedidos"]],
         "comentarios_do_cliente": [c for c in (_clean(r.get("body"), 300) for r in comments) if c][:20],
         "textos_reescritos_pelo_cliente": rewrites[:12],
-        "aprovados_pelo_cliente": [{"pauta": _clean(r.get("title"), 160), "pilar": _clean(r.get("pillar"), 80),
-                                    "gancho": _clean(r.get("hook"), 200)} for r in approved][:12],
+        "aprovados_pelo_cliente": decisions["aprovados"],
         "whatsapp": whatsapp,
         "criadores": await creator_signals(client_id, start),
         "respostas_da_equipe": await team_reply_signals(client_id, start),
