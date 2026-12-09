@@ -33,10 +33,10 @@ LIMIT_ACTION = {"midia_on": "recomendacoes", "social_media": "recomendacoes", "e
                 "prospeccao": "pesquisa_manual", "eventos": "recomendacoes"}
 SECTIONS = {
     "midia_on": ["marca", "negocio", "campanhas_ativas", "criativos_pagos", "kpis", "campanhas_que_mais_venderam",
-                 "vendas_por_origem", "plano_de_midia", "concorrentes", "funil_do_site"],
+                 "vendas_por_origem", "plano_de_midia", "concorrentes", "clipping", "funil_do_site"],
     "social_media": ["marca", "negocio", "posts", "horarios", "aprendizados", "aprendizados_da_marca", "voz_do_publico",
-                     "calendario_do_mes", "concorrentes"],
-    "ecommerce": ["marca", "negocio", "produtos_mais_vendidos", "vendas_por_origem", "kpis", "concorrentes"],
+                     "calendario_do_mes", "concorrentes", "clipping"],
+    "ecommerce": ["marca", "negocio", "produtos_mais_vendidos", "vendas_por_origem", "kpis", "concorrentes", "clipping"],
     "prospeccao": ["marca", "negocio"],
     "eventos": ["marca", "negocio", "calendario_do_mes"],
 }

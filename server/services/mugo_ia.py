@@ -62,6 +62,7 @@ SOURCES: Dict[str, str] = {
     "produtos_mais_vendidos": "Produtos que mais vendem", "clipping": "Clipping", "proximos_posts": "Próximos posts",
     "alertas": "Alertas da marca", "briefings": "Briefings", "tarefas": "Tarefas", "documentos": "Documentos enviados",
     "funil_do_site": "Funil do site", "pesquisa_web": "Pesquisa pública na web", "vendas_por_dia": "Vendas por dia",
+    "inteligencia_externa": "Recomendações e referências da inteligência",
     "pesquisa_mercado": "Pesquisa de mercado na web (concorrentes, mercado e referências)",
 }
 
@@ -204,16 +205,19 @@ async def _client_name(client_id: str) -> str:
 
 # ------------------------------------------------------------------ fontes ao vivo
 
-async def _clipping(client_id: str) -> List[Dict[str, Any]]:
+async def _clipping(client_id: str, *, team: bool = True) -> List[Dict[str, Any]]:
+    from .studio_clipping import needs_alert
     from .studio_intelligence import clean_text
     since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
-    rows = await sb_select("studio_clippings", select="title,source,kind,term,sentiment,summary,relevant,published_at",
+    rows = await sb_select("studio_clippings", select="title,source,kind,term,sentiment,summary,relevant,published_at,relevance,criticality,status,recommended_action",
                            order="published_at.desc.nullslast", limit=25,
                            filters={"client_id": f"eq.{client_id}", "created_at": f"gte.{since}", "status": "neq.arquivado"})
     return [{"tipo": r.get("kind"), "termo": clean_text(r.get("term"), 60), "manchete": clean_text(r.get("title"), 160),
              "resumo": clean_text(r.get("summary"), 260) or None, "fonte": clean_text(r.get("source"), 60),
+             "acao_sugerida": clean_text(r.get("recommended_action"), 200) or None,
              "sentimento": r.get("sentiment"), "data": str(r.get("published_at") or "")[:10] or None}
-            for r in rows if r.get("relevant") is not False][:15]
+            for r in rows if r.get("relevant") is not False
+            and (team or not (needs_alert(r) and r.get("status") == "novo"))][:15]
 
 
 async def _upcoming_posts(client_id: str) -> List[Dict[str, Any]]:
@@ -334,7 +338,7 @@ async def gather_context(client_id: str, *, team: bool) -> Dict[str, Any]:
     gaps: List[str] = []
     jobs = {
         "pacote": lambda: build_content_intelligence(client_id),
-        "clipping": lambda: _clipping(client_id),
+        "clipping": lambda: _clipping(client_id, team=team),
         "proximos_posts": lambda: _upcoming_posts(client_id),
         "vendas_por_dia": lambda: daily_sales(client_id),
     }
@@ -348,6 +352,9 @@ async def gather_context(client_id: str, *, team: bool) -> Dict[str, Any]:
         health = dict(package.get("saude_da_marca") or {})
         health.pop("alertas_abertos", None)
         package["saude_da_marca"] = health
+        # Crise ainda não revisada não chega ao cliente pela conversa (a tela Clipping já esconde).
+        from .studio_intelligence import client_safe_clipping
+        package["clipping"] = client_safe_clipping(package.get("clipping") or {})
     return {"package": package, "live": {k: v for k, v in out.items() if v}, "gaps": gaps}
 
 
