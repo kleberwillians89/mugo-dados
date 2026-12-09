@@ -12,6 +12,8 @@
 | 000184 | 20270201001200 | BYOK Anthropic e Google | #642 | client_ai_settings (000122) | Integrada localmente; aplicação pendente |
 | 000185 | 20270201001300 | Arquivo do Kanban | #643 | 000178 | Integrada localmente; aplicação pendente |
 | 000186–000189 | A atribuir por arquivo | LinkedIn e Pinterest | A atribuir | Declarar na reserva individual | Faixa preferencial |
+| 000228 | 20270202003400 | Fundação de organizações | #905 (rascunho) | Ver PR | Reservada pela #905 |
+| 000229 | 20270202003500 | Pesquisa de mercado da Mugô IA | feat/mugo-ia-revisao-e-dados | clients | Aplicação pendente; o código funciona sem ela |
 | 000190 em diante | A atribuir por arquivo | Próximas funcionalidades | A atribuir | Declarar na reserva individual | Faixa planejada |
 
 ## Coordenação entre Claude e Codex

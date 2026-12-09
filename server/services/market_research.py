@@ -126,6 +126,35 @@ def _fresh(client_id: str) -> Dict[str, Any] | None:
     return hit[1] if hit and time.monotonic() - hit[0] < CACHE_TTL else None
 
 
+async def _saved(client_id: str) -> Dict[str, Any] | None:
+    """Pesquisa de hoje guardada no banco (sobrevive ao reinício do servidor). Sem a tabela, segue só a memória."""
+    import time
+    from datetime import datetime, timedelta, timezone
+    since = datetime.now(timezone.utc) - timedelta(seconds=CACHE_TTL)
+    try:
+        rows = await sb_select("market_dossiers", select="data,fetched_at", limit=1,
+                               filters={"client_id": f"eq.{client_id}", "fetched_at": f"gte.{since.isoformat()}"})
+        data = rows[0]["data"] if rows else None
+        if not isinstance(data, dict) or not data.get("topics"):
+            return None
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(str(rows[0]["fetched_at"]).replace("Z", "+00:00"))).total_seconds()
+        _DOSSIER[client_id] = (time.monotonic() - max(0.0, age), data)
+        return data
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def _save(client_id: str, data: Dict[str, Any]) -> None:
+    from datetime import datetime, timezone
+
+    from .ig_supabase import sb_upsert
+    try:
+        await sb_upsert("market_dossiers", [{"client_id": client_id, "data": data,
+                                             "fetched_at": datetime.now(timezone.utc).isoformat()}], on_conflict="client_id")
+    except Exception as exc:  # noqa: BLE001 — migração 000229 pendente
+        print(f"[market_research] client_id={client_id} save_skipped error_type={type(exc).__name__}")
+
+
 def _start(client_id: str) -> "asyncio.Task[Dict[str, Any]]":
     import time
     task = _TASKS.get(client_id)
@@ -133,6 +162,9 @@ def _start(client_id: str) -> "asyncio.Task[Dict[str, Any]]":
         return task
 
     async def run() -> Dict[str, Any]:
+        saved = await _saved(client_id)
+        if saved:
+            return saved
         try:
             data = await dossier(client_id)
         except Exception as exc:  # noqa: BLE001
@@ -140,6 +172,7 @@ def _start(client_id: str) -> "asyncio.Task[Dict[str, Any]]":
             data = {"status": "unavailable", "topics": {}}
         if data.get("topics"):
             _DOSSIER[client_id] = (time.monotonic(), data)
+            await _save(client_id, data)
         return data
     task = asyncio.get_running_loop().create_task(run())
     _TASKS[client_id] = task

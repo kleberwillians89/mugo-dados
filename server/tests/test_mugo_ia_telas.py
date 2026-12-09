@@ -159,7 +159,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(mi, "history", AsyncMock(return_value=[])), patch.object(mi, "gather_context", AsyncMock(return_value=CTX)), \
                 patch("services.brand_knowledge.search_chunks", AsyncMock(return_value=[])), patch.object(mi, "_client_name", AsyncMock(return_value="Roove")), \
                 patch.object(mi, "_doc_names", AsyncMock(return_value={})), patch("services.mugo_ia_web.research", AsyncMock(return_value={"status": "not_needed"})), \
-                patch("services.market_research.get", AsyncMock(return_value={})), patch("services.studio_engines.throttle"), \
+                patch("services.mugo_ia_reads.operational_context", AsyncMock(return_value=[])), patch("services.market_research.get", AsyncMock(return_value={})), patch("services.studio_engines.throttle"), \
                 patch("services.studio_llm.llm_json", llm), patch.object(mi, "sb_insert_many", AsyncMock()):
             started = time.monotonic()
             out = await mi.ask("roove", "u1", "Oi", team=True, screen="goals")

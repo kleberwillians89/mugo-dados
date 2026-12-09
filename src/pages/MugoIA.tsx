@@ -3,6 +3,7 @@ import { ArrowUp, BookmarkPlus, Check, CornerDownRight, Paperclip, Plus, Sparkle
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import { addKnowledgeFacts, askMugoIA, clearMugoIA, downloadMugoIAAttachment, getMugoIA, listMugoIAConversations, uploadMugoIAAttachment, type MugoIAConversation, type MugoIAMessage } from "../app/studio";
 import Shell from "../components/Shell";
+import { liveText } from "../components/mugoIA/live";
 import MugoIAActions from "../components/mugoIA/MugoIAActions";
 import "../styles/studio.css";
 import "../styles/mugoverso-ia.css";
@@ -64,6 +65,7 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
   const [files, setFiles] = useState<File[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState({ status: "", text: "" });
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, boolean>>({});
@@ -190,7 +192,7 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
     const id = conversationId || crypto.randomUUID();
     const displayed = q || ATTACHMENT_LABEL;
     const names = files.map((file) => file.name);
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setLive({ status: "", text: "" });
     setMessages((m) => [...(m || []), { id: null, role: "user", content: displayed, meta: { attachments: names } }]);
     setText("");
     setFiles([]);
@@ -204,7 +206,7 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
       }
       setUploading(false);
       if (getActiveClientId() !== clientId) throw new Error("A empresa mudou antes de enviar a mensagem.");
-      const res = await askMugoIA(q, undefined, { conversationId: id, attachments });
+      const res = await askMugoIA(q, undefined, { conversationId: id, attachments }, (event) => setLive((now) => liveText(now, event)));
       setConversationId(id);
       const existing = conversations.find((conversation) => conversation.id === id);
       if (!existing) setConversationOffset((offset) => offset + 1);
@@ -213,7 +215,7 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
       setMessages((m) => [...(m || []).slice(0, -1),
         { id: res.user_message_id || null, role: "user", content: displayed, meta: { attachments: names } },
         { id: res.id, role: "assistant", content: res.answer,
-        meta: { on_topic: res.on_topic, sources: res.sources, new_facts: res.new_facts, follow_ups: res.follow_ups, coverage: res.coverage, web_sources: res.web_sources, web_status: res.web_status, acao: res.acao, acoes: res.acoes } }]);
+        meta: { on_topic: res.on_topic, sources: res.sources, new_facts: res.new_facts, follow_ups: res.follow_ups, coverage: res.coverage, web_sources: res.web_sources, web_status: res.web_status, acao: res.acao, acoes: res.acoes, revisao: res.revisao } }]);
     } catch (cause) {
       setMessages((m) => (m || []).slice(0, -1));
       setText(q);
@@ -354,7 +356,8 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
         {busy ? <article className="miaBot is-thinking" role="status">
           <span className="miaMark" aria-hidden="true"><Sparkles size={14} /></span>
           <div className="miaBotBody"><small className="miaName">Mugô IA</small>
-            <p className="miaThinking"><span className="miaDots"><i /><i /><i /></span> {uploading ? "Enviando anexos…" : `Lendo tudo da ${company} e pensando…`}</p></div>
+            {live.text ? <AnswerBody text={live.text} /> : null}
+            <p className="miaThinking"><span className="miaDots"><i /><i /><i /></span> {uploading ? "Enviando anexos…" : live.text ? "Escrevendo…" : live.status || `Lendo tudo da ${company} e pensando…`}</p></div>
         </article> : null}
         <div ref={end} />
       </div>

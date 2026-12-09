@@ -194,6 +194,8 @@ class EveryMutationRouteHasARoleGuardTests(unittest.TestCase):
         # PRÓPRIA conversa; throttle por empresa). O que é só da equipe (alertas,
         # briefings, tarefas) sai do contexto quando quem pergunta não é da Mugô.
         ("studio", "ask_mugo_ia"),
+        # A mesma pergunta, ao vivo: as duas passam por _mugo_call (require_client_read + conversa da própria pessoa).
+        ("studio", "stream_mugo_ia"),
         ("studio", "clear_mugo_ia"),
         # Fachada restrita: membership, allowlist e conexões persistidas;
         # test_provider_refresh prova autorização e rejeição de IDs extras.

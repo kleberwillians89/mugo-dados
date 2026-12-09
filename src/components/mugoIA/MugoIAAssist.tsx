@@ -7,6 +7,7 @@ import { openAppRoute, type AppRoute } from "../../app/routes";
 import { ASSIST_SCREENS, MugoIAAssistContext } from "./assist";
 import { AnswerBody } from "./AnswerBody";
 import { useOpenItem, type OpenItem } from "./openItem";
+import { liveText } from "./live";
 import MugoIAActions from "./MugoIAActions";
 import "../../styles/mugoverso-ia.css";
 
@@ -36,6 +37,7 @@ function AssistButton({ scope, screen, canCreate, info, item }: { scope: string;
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<MugoIAMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  const [live, setLive] = useState({ status: "", text: "" });
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,13 +76,14 @@ function AssistButton({ scope, screen, canCreate, info, item }: { scope: string;
     const q = question.trim();
     if (!q || busy || loading) return;
     const mine: MugoIAMessage = { id: null, role: "user", content: q };
-    setBusy(true); setError(null); setText("");
+    setBusy(true); setError(null); setText(""); setLive({ status: "", text: "" });
     setMessages((m) => [...m, mine]);
     try {
-      const res = await askMugoIA(q, screen, { conversationId: fresh.get(scope), item: itemType && itemId ? { type: itemType, id: itemId } : null });
+      const res = await askMugoIA(q, screen, { conversationId: fresh.get(scope), item: itemType && itemId ? { type: itemType, id: itemId } : null },
+        (event) => { if (alive.current) setLive((now) => liveText(now, event)); });
       if (!alive.current) return;
       setFocused(!itemId || Boolean(res.item));
-      setMessages((m) => [...m, { id: res.id, role: "assistant", content: res.answer, meta: { sources: res.sources, acao: res.acao, acoes: res.acoes } }]);
+      setMessages((m) => [...m, { id: res.id, role: "assistant", content: res.answer, meta: { sources: res.sources, acao: res.acao, acoes: res.acoes, revisao: res.revisao } }]);
     } catch (cause) {
       if (!alive.current) return;
       setMessages((m) => m.filter((x) => x !== mine)); setText((now) => now || q);
@@ -121,7 +124,8 @@ function AssistButton({ scope, screen, canCreate, info, item }: { scope: string;
               {m.meta?.sources?.length ? <small>Com base em: {m.meta.sources.join(", ")}</small> : null}
             </div>
           </div></article>)}
-        {busy ? <p className="miaHint" role="status">A Mugô IA está lendo a marca e o mercado…</p> : null}
+        {busy && live.text ? <article className="miaBot" aria-busy="true"><div className="miaBotBody"><AnswerBody text={live.text} /></div></article> : null}
+        {busy ? <p className="miaHint" role="status">{live.text ? "Escrevendo…" : live.status || "A Mugô IA está lendo a marca e o mercado…"}</p> : null}
         {!focused ? <p className="miaHint">Respondi só com os dados da marca: não consegui abrir este item.</p> : null}
         {error ? <p role="alert" className="studioError">{error}</p> : null}
         {messages.length && !busy ? <div className="miaAssistTools">

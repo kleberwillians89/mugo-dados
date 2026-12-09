@@ -1,6 +1,6 @@
 import { taskChanged } from "./crm";
 import type { AppRoute } from "./routes";
-import { http, clientClientPath, publicHttp } from "./api";
+import { ApiError, http, clientClientPath, publicHttp } from "./api";
 
 export const STUDIO_FORMATS = { reels: "Reels", carrossel: "Carrossel", imagem: "Imagem", stories: "Stories", video: "Vídeo" } as const;
 export type StudioFormat = keyof typeof STUDIO_FORMATS;
@@ -514,9 +514,9 @@ export type MugoIAAction = { tipo: "email" | "campanha_meta" | "briefing" | "wha
   assunto?: string; preheader?: string; email_titulo?: string; email_texto?: string; botao?: string;
   objetivo?: string; verba_diaria?: number; dias?: number; wa_corpo?: string; wa_rodape?: string; wa_nome?: string; wa_botao_texto?: string; wa_botao_url?: string;
   criado?: { id: string; name?: string; route: AppRoute; label: string; status?: string; fotos?: number; espacos?: number } };
-export type MugoIAMeta = { attachments?: string[]; on_topic?: boolean; sources?: string[]; new_facts?: string[]; follow_ups?: string[]; coverage?: MugoIACoverage; web_sources?: MugoIAWebSource[]; web_status?: string; acao?: MugoIAAction; acoes?: MugoIAAction[] };
+export type MugoIAMeta = { attachments?: string[]; on_topic?: boolean; sources?: string[]; new_facts?: string[]; follow_ups?: string[]; coverage?: MugoIACoverage; web_sources?: MugoIAWebSource[]; web_status?: string; acao?: MugoIAAction; acoes?: MugoIAAction[]; revisao?: MugoIAReview };
 export type MugoIAMessage = { id: string | null; role: "user" | "assistant"; content: string; created_at?: string; meta?: MugoIAMeta };
-export type MugoIAAnswer = { ok: true; id: string | null; user_message_id?: string; conversation_id?: string; item?: { title: string } | null; answer: string } & Required<Pick<MugoIAMeta, "on_topic" | "sources" | "new_facts" | "follow_ups">> & { coverage: MugoIACoverage; web_sources?: MugoIAWebSource[]; web_status?: string; acao?: MugoIAAction; acoes?: MugoIAAction[] };
+export type MugoIAAnswer = { ok: true; id: string | null; user_message_id?: string; conversation_id?: string; item?: { title: string } | null; answer: string } & Required<Pick<MugoIAMeta, "on_topic" | "sources" | "new_facts" | "follow_ups">> & { coverage: MugoIACoverage; web_sources?: MugoIAWebSource[]; web_status?: string; acao?: MugoIAAction; acoes?: MugoIAAction[]; revisao?: MugoIAReview };
 /** Peças de uma resposta (pacote novo ou a proposta única das respostas antigas). */
 export function mugoIAActions(meta?: MugoIAMeta): MugoIAAction[] {
   return meta?.acoes?.length ? meta.acoes : meta?.acao ? [meta.acao] : [];
@@ -555,12 +555,58 @@ export function getMugoIA(conversationId: string, offset = 0) {
 /** O que está aberto na tela: só tipo e id; o backend lê o conteúdo com a permissão da própria tela. */
 export type MugoIAItem = { type: "briefing" | "planejamento" | "evento"; id: string };
 
-export function askMugoIA(question: string, screen?: string, options?: { conversationId?: string; attachments?: MugoIAAttachment[]; item?: MugoIAItem | null }) {
-  return http<MugoIAAnswer>(base("/mugo-ia"), {
-    method: "POST",
-    body: JSON.stringify({ question, screen, conversation_id: options?.conversationId, attachments: options?.attachments, item: options?.item || undefined }),
-    timeoutMs: options?.attachments?.length ? 330_000 : 210_000,
-  });
+/** Andamento da resposta: o que ela está fazendo, o texto chegando, ou "recomece" (a resposta será refeita). */
+export type MugoIALive = { type: "status"; text: string } | { type: "delta"; text: string } | { type: "reset" };
+
+/** Com ``onLive``, a resposta aparece enquanto é escrita. Servidor antigo (sem essa rota): volta à resposta inteira. */
+export async function askMugoIA(question: string, screen?: string, options?: { conversationId?: string; attachments?: MugoIAAttachment[]; item?: MugoIAItem | null },
+  onLive?: (event: MugoIALive) => void): Promise<MugoIAAnswer> {
+  const timeoutMs = options?.attachments?.length ? 330_000 : 210_000;
+  const body = JSON.stringify({ question, screen, conversation_id: options?.conversationId, attachments: options?.attachments, item: options?.item || undefined });
+  const whole = () => http<MugoIAAnswer>(base("/mugo-ia"), { method: "POST", body, timeoutMs });
+  if (!onLive) return whole();
+  let res: Response;
+  try { res = await http<Response>(base("/mugo-ia/stream"), { method: "POST", body, timeoutMs: 90_000, responseType: "stream" }); }
+  catch (cause) { if (cause instanceof ApiError && (cause.status === 404 || cause.status === 405)) return whole(); throw cause; }
+  return readMugoIAStream(res, onLive, timeoutMs);
+}
+
+const STREAM_LOST = "A conexão caiu no meio da resposta. Ela pode ter terminado: reabra a conversa antes de perguntar de novo.";
+
+export async function readMugoIAStream(res: Response, onLive: (event: MugoIALive) => void, timeoutMs = 210_000): Promise<MugoIAAnswer> {
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error(STREAM_LOST);
+  const decoder = new TextDecoder();
+  const limit = Date.now() + timeoutMs;
+  let buffer = "";
+  try {
+    for (;;) {
+      // O servidor dá sinal a cada 10 s; 45 s de silêncio é conexão morta.
+      const wait = Math.min(45_000, limit - Date.now());
+      let timer = 0;
+      const chunk = await Promise.race([reader.read(), new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error(STREAM_LOST)), Math.max(0, wait)); })])
+        .catch(() => { throw new Error(STREAM_LOST); }).finally(() => window.clearTimeout(timer));
+      if (chunk.done) throw new Error(STREAM_LOST);
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let cut: number;
+      while ((cut = buffer.indexOf("\n\n")) >= 0) {
+        const block = buffer.slice(0, cut); buffer = buffer.slice(cut + 2);
+        if (!block.startsWith("data: ")) continue;
+        const event = JSON.parse(block.slice(6)) as MugoIALive | { type: "done"; result: MugoIAAnswer } | { type: "error"; message: string };
+        if (event.type === "done") return event.result;
+        if (event.type === "error") throw new Error(event.message);
+        onLive(event);
+      }
+    }
+  } finally { void reader.cancel().catch(() => undefined); }
+}
+
+/** Proposta de mudança no item aberto: a pessoa vê antes e depois e escolhe o que aplicar. */
+export type MugoIAReview = { tipo: MugoIAItem["type"]; id: string; titulo: string; status: "proposta" | "aplicada"; aplicados?: string[];
+  campos: { campo: string; rotulo: string; antes: string[]; depois: string[]; motivo: string }[] };
+export function applyMugoIAReview(messageId: string, fields: string[]) {
+  return http<{ ok: true; revisao: MugoIAReview; already: boolean }>(base(`/mugo-ia/${encodeURIComponent(messageId)}/revisao`),
+    { method: "POST", body: JSON.stringify({ fields }), timeoutMs: 60_000 });
 }
 
 /** A conversa desta tela (e do item aberto): a mesma pessoa continua de onde parou. */
