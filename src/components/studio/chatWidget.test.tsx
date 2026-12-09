@@ -66,4 +66,20 @@ describe("ChatWidget", () => {
     expect(host.querySelector(".cwPanel")).toBeNull();
     expect(host.querySelector(".cwBadge")?.textContent).toBe("4");
   });
+
+  it("balão deixado no meio da tela volta para a borda direita, e arrastar muda só a altura", async () => {
+    studio.chatUnread.mockResolvedValue({ unread: {} });
+    Object.defineProperty(document.documentElement, "clientWidth", { value: 1400, configurable: true });
+    localStorage.setItem("mugo.widget.position.v1", JSON.stringify({ x: 600, y: 100 }));
+    await show(<ChatWidget clientId="m2" team />);
+    const box = host.querySelector<HTMLElement>(".cw")!;
+    expect(box.style.left).toBe("1354px");
+    const bubble = host.querySelector<HTMLElement>(".cwBubble")!;
+    bubble.setPointerCapture = vi.fn(); bubble.hasPointerCapture = () => false;
+    const fire = async (type: string, x: number, y: number) => act(async () => { const e = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 }); Object.defineProperty(e, "pointerId", { value: 1 }); bubble.dispatchEvent(e); });
+    await fire("pointerdown", 1370, 700); await fire("pointermove", 700, 300); await fire("pointerup", 700, 300);
+    expect(box.style.left).toBe("1354px");
+    expect(Number.parseInt(box.style.top)).toBeLessThan(400);
+    Reflect.deleteProperty(document.documentElement, "clientWidth");
+  });
 });

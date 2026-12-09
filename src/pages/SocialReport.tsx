@@ -1,3 +1,4 @@
+import { todayInSaoPaulo } from "../app/today";
 import "@fontsource/open-sauce-one/400.css";
 import "@fontsource/open-sauce-one/700.css";
 import "@fontsource/open-sauce-one/800.css";
@@ -299,7 +300,7 @@ function LegacySocialReport({ isAgency = false, onPreview }: { isAgency?: boolea
   return <Shell title="Relatório social" variant="editorial"><div className="ds-page studioPage srPage">
     <PageHeader company={brand} title="Relatório social" controls={<div className="studioControls">
       {onPreview?<button type="button" className="ds-button" onClick={onPreview}>Relatório estratégico</button>:null}
-      <label className="srMonthPick">Mês<input type="month" value={month} max={new Date().toISOString().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} /></label>
+      <label className="srMonthPick">Mês<input type="month" value={month} max={todayInSaoPaulo().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} /></label>
       {isAgency ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => void closeMonth()}>{busy === "close" ? "Fechando o mês… (até 3 min)" : monthly?.exists ? "Atualizar números do mês" : "Fechar o mês"}</button> : null}
       {isAgency && !monthly?.exists ? <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => void build()}>{busy === "build" ? "Buscando na Meta… (até 2 min)" : d ? "Atualizar só o social" : "Gerar só o social"}</button> : null}
       <button type="button" className="ds-button is-primary" disabled={!d} onClick={() => window.print()}>Baixar PDF</button>

@@ -1,3 +1,4 @@
+import { todayInSaoPaulo } from "../../app/today";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   cancelHistory,
@@ -142,7 +143,7 @@ export default function HistoryBackfillPanel({ companies }: Props) {
           </select>
         </label>
         <label>Buscar desde
-          <input type="date" value={start} max={new Date().toISOString().slice(0, 10)}
+          <input type="date" value={start} max={todayInSaoPaulo()}
             onChange={(event) => setStart(event.target.value)} disabled={busy || scheduled} />
         </label>
         <span />

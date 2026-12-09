@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { todayInSaoPaulo } from "./today";
 import { countSelectedPeriodDays, getSelectedPeriodRange } from "./periodRange";
 
 type Period = {
@@ -83,7 +84,7 @@ function readStoredPeriod(): Period {
     const parsed = JSON.parse(raw) as Partial<Period>;
     const start = String(parsed.start || "").trim();
     const end = String(parsed.end || "").trim();
-    if (!safeDate(start) || !safeDate(end)) return currentMonthPeriod();
+    if (!safeDate(start) || !safeDate(end) || start > todayInSaoPaulo()) return currentMonthPeriod();
     return { start, end };
   } catch {
     return currentMonthPeriod();
@@ -144,7 +145,10 @@ export function PeriodProvider({ children }: { children: ReactNode }) {
     const selected = safeDate(period.end);
     if (!selected) return;
     selected.setDate(selected.getDate() + days);
-    const date = toDateInput(selected);
+    // Dia que ainda não chegou não tem dado: para em hoje.
+    const today = todayInSaoPaulo();
+    const next = toDateInput(selected);
+    const date = days > 0 && next > today ? today : next;
     setPeriod({ start: date, end: date });
   }, [period.end, setPeriod]);
 

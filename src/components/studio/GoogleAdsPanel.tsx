@@ -1,3 +1,4 @@
+import { todayInSaoPaulo } from "../../app/today";
 import CampaignProposalReview from "./CampaignProposalReview";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Brief } from "../../app/briefs";
@@ -11,8 +12,8 @@ import Drawer from "../Drawer";
 import CampaignTrackingFields from "./CampaignTrackingFields";
 import "./googleAdsPanel.css";
 
-const today = () => new Date().toISOString().slice(0, 10);
-const later = () => { const d = new Date(); d.setDate(d.getDate() + 14); return d.toISOString().slice(0, 10); };
+const today = () => todayInSaoPaulo();
+const later = () => todayInSaoPaulo(14);
 const blank = (): GoogleCampaignPayload => ({
   platform: "google_ads", name: "", objective: "vendas", type: "SEARCH",
   daily_budget: 30, start_date: today(), end_date: later(), final_url: "",
