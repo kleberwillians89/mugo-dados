@@ -74,7 +74,7 @@ create table public.organization_audit_events (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete restrict,
   actor_user_id uuid not null,
-  event_type text not null check (event_type in ('created','member_changed','client_changed','invitation_created','invitation_revoked','invitation_accepted','provision_reserved','provision_linked','operational_granted','operational_revoked','operational_changed')),
+  event_type text not null check (event_type in ('created','member_changed','client_changed','invitation_created','invitation_revoked','invitation_accepted','provision_reserved','provision_linked','operational_granted','operational_revoked','operational_changed','departments_changed')),
   target_id text not null,
   before_state jsonb,
   after_state jsonb not null,
@@ -496,8 +496,8 @@ revoke all on function public.provision_organization_member(uuid,uuid,uuid,text,
 grant execute on function public.provision_organization_member(uuid,uuid,uuid,text,uuid) to service_role;
 
 -- Administrative read model. No directory outside this organization.
-create function public.read_organization_roster(p_org uuid,p_actor_id uuid)
-returns jsonb language plpgsql stable security invoker set search_path='' as $$
+create function mugo_organization_private.read_roster(p_org uuid,p_actor_id uuid)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare payload jsonb;
 begin
  select jsonb_build_object('organization_id',o.id,'name',o.name,
@@ -508,8 +508,10 @@ begin
      'status',p.status,'user_id',p.target_user_id) order by p.created_at desc)
      from public.organization_provisioning p where p.organization_id=o.id),'[]'::jsonb),
    'members',coalesce((select jsonb_agg(jsonb_build_object(
-     'user_id',m.user_id,'role',m.role,'status',m.status,'version',m.version) order by m.user_id)
-     from public.organization_memberships m where m.organization_id=o.id),'[]'::jsonb),
+     'user_id',m.user_id,'role',m.role,'status',m.status,'version',m.version,
+       'name',case when jsonb_typeof(u.raw_user_meta_data->'full_name')='string' then nullif(left(btrim(u.raw_user_meta_data->>'full_name'),120),'')
+                   when jsonb_typeof(u.raw_user_meta_data->'name')='string' then nullif(left(btrim(u.raw_user_meta_data->>'name'),120),'') else null end) order by m.user_id)
+     from public.organization_memberships m join auth.users u on u.id=m.user_id where m.organization_id=o.id),'[]'::jsonb),
    'clients',coalesce((select jsonb_agg(jsonb_build_object(
      'client_id',c.id,'name',c.name,'status',oc.status,'version',oc.version) order by c.name,c.id)
      from public.organization_clients oc join public.clients c on c.id=oc.client_id
@@ -523,6 +525,12 @@ begin
  if payload is null then raise exception 'organization_denied' using errcode='42501'; end if;
  return payload;
 end;
+$$;
+revoke all on function mugo_organization_private.read_roster(uuid,uuid) from public, anon, authenticated, service_role;
+grant execute on function mugo_organization_private.read_roster(uuid,uuid) to service_role;
+create function public.read_organization_roster(p_org uuid,p_actor_id uuid)
+returns jsonb language sql stable security invoker set search_path='' as $$
+ select mugo_organization_private.read_roster(p_org,p_actor_id)
 $$;
 revoke all on function public.read_organization_roster(uuid,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.read_organization_roster(uuid,uuid) to service_role;
@@ -599,6 +607,8 @@ revoke all on function mugo_organization_private.guard_owned_operational_write()
 create trigger organization_owned_membership_guard before insert or update or delete on public.client_memberships
  for each row execute function mugo_organization_private.guard_owned_operational_write();
 create trigger organization_owned_permission_guard before insert or update or delete on public.client_member_permissions
+ for each row execute function mugo_organization_private.guard_owned_operational_write();
+create trigger organization_owned_department_guard before insert or update or delete on public.tenant_member_departments
  for each row execute function mugo_organization_private.guard_owned_operational_write();
 
 -- The contract fence cannot be switched off while a managed grant exists.
@@ -781,11 +791,46 @@ revoke all on function mugo_organization_private.prepare_operational_write(uuid,
 grant execute on function mugo_organization_private.prepare_operational_write(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[]),
  mugo_organization_private.finish_operational_write(uuid,uuid,uuid,text,uuid,text[]) to service_role;
 
+create function mugo_organization_private.change_departments(
+ p_org uuid,p_actor uuid,p_target uuid,p_client text,p_link uuid,p_expected text[],p_departments text[])
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare previous text[]; wanted text[];
+begin
+ if not exists(select 1 from mugo_organization_private.operational_writer_scope
+   where backend_pid=pg_backend_pid() and transaction_id=pg_current_xact_id_if_assigned()
+   and client_id=p_client and user_id=p_target)
+ then raise exception 'organization_denied' using errcode='42501'; end if;
+ if p_expected is null or p_departments is null or cardinality(p_departments)>11 or cardinality(p_expected)>11
+   or cardinality(p_departments)<>(select count(distinct d) from unnest(p_departments)d)
+   or cardinality(p_expected)<>(select count(distinct d) from unnest(p_expected)d)
+   or exists(select 1 from unnest(p_departments)d where d not in ('Atendimento','CRM','Criação','Dados','Design','Desenvolvimento','Estratégia','Mídia','Operações','Redação','Social Media'))
+ then raise exception 'organization_invalid' using errcode='22023'; end if;
+ if not pg_try_advisory_xact_lock(hashtextextended('tenant-department:'||p_client||':'||p_target::text,205))
+ then raise exception 'organization_conflict' using errcode='40001'; end if;
+ lock table public.tenant_member_departments in share row exclusive mode nowait;
+ select coalesce(array_agg(department order by department),array[]::text[]) into previous from public.tenant_member_departments where client_id=p_client and user_id=p_target;
+ if previous is distinct from (select coalesce(array_agg(d order by d),array[]::text[]) from unnest(p_expected)d)
+ then raise exception 'organization_conflict' using errcode='40001'; end if;
+ select coalesce(array_agg(d order by d),array[]::text[]) into wanted from unnest(p_departments)d;
+ delete from public.tenant_member_departments where client_id=p_client and user_id=p_target;
+ insert into public.tenant_member_departments(client_id,user_id,department,updated_by)
+  select p_client,p_target,d,p_actor from unnest(wanted)d;
+ insert into public.organization_audit_events(organization_id,actor_user_id,event_type,target_id,before_state,after_state)
+ values(p_org,p_actor,'departments_changed',p_target::text,
+   jsonb_build_object('client_id',p_client,'membership_id',p_link,'departments',to_jsonb(previous)),
+   jsonb_build_object('client_id',p_client,'membership_id',p_link,'departments',to_jsonb(wanted)));
+ return jsonb_build_object('departments',to_jsonb(wanted));
+end;
+$$;
+revoke all on function mugo_organization_private.change_departments(uuid,uuid,uuid,text,uuid,text[],text[]) from public, anon, authenticated, service_role;
+grant execute on function mugo_organization_private.change_departments(uuid,uuid,uuid,text,uuid,text[],text[]) to service_role;
+
 -- SECURITY INVOKER deliberately retains the original independent service-role
 -- marker and its protections. No second effective permission store.
 create function public.change_organization_operational_access(
  p_org uuid,p_actor uuid,p_target uuid,p_client text,p_member_version bigint,p_client_version bigint,p_contract_version bigint,
- p_expected_link uuid,p_codes text[],p_expected_codes text[] default null)
+ p_expected_link uuid,p_codes text[],p_expected_codes text[] default null,
+ p_departments text[] default null,p_expected_departments text[] default null)
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare link uuid;
 begin
@@ -805,13 +850,17 @@ begin
   delete from public.client_memberships where id=link and client_id=p_client and user_id=p_target;
  end if;
  perform mugo_admin_private.end_membership_write(p_client,p_target);
+ if p_departments is not null or p_expected_departments is not null then
+  if p_codes is null then raise exception 'organization_invalid' using errcode='22023'; end if;
+  perform mugo_organization_private.change_departments(p_org,p_actor,p_target,p_client,link,p_expected_departments,p_departments);
+ end if;
  perform mugo_organization_private.finish_operational_write(p_org,p_actor,p_target,p_client,link,p_codes);
  return jsonb_build_object('client_id',p_client,'user_id',p_target,'membership_id',link,'status',
    case when p_codes is not null then 'active' else 'revoked' end);
 end;
 $$;
-revoke all on function public.change_organization_operational_access(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[]) from public, anon, authenticated, service_role;
-grant execute on function public.change_organization_operational_access(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[]) to service_role;
+revoke all on function public.change_organization_operational_access(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[],text[],text[]) from public, anon, authenticated, service_role;
+grant execute on function public.change_organization_operational_access(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[],text[],text[]) to service_role;
 
 -- Lifecycle operations revoke only links owned by this organization. Any
 -- failure rolls back the lifecycle update and every canonical revocation.
@@ -861,6 +910,10 @@ begin
          when exists(select 1 from public.client_member_permissions p where p.client_id=c.id and p.user_id=t.user_id) then 'latent_permissions'
          else 'none' end,
        'membership_status',m.status,'organization_link_id',own.membership_id,
+       'organization_departments',case when own.membership_id=m.id then
+         (select coalesce(jsonb_agg(d.department order by d.department),'[]'::jsonb)
+           from public.tenant_member_departments d where d.client_id=c.id and d.user_id=t.user_id)
+         else null end,
        'organization_codes',case when own.membership_id=m.id then
          (select coalesce(jsonb_agg(p.permission_code order by p.permission_code),'[]'::jsonb)
           from public.client_member_permissions p where p.client_id=c.id and p.user_id=t.user_id and p.granted)

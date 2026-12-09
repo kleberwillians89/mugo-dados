@@ -212,6 +212,7 @@ async def operational_state(organization_id: UUID, user_id: UUID,
     from services.commercial_access import pilot_selected
     from services.commercial_delegation import eligible_codes
     from services.team_access import catalog_payload
+    from services.member_departments import DEPARTMENTS
 
     result = await _call("read_organization_operational_state", {
         "p_org": str(organization_id), "p_actor_id": actor,
@@ -239,6 +240,7 @@ async def operational_state(organization_id: UUID, user_id: UUID,
             {"code": p["code"], "module": p["module"], "label": p["label"]}
             for p in catalog["permissions"] if p["code"] in codes
         ]
+        row["department_options"] = list(DEPARTMENTS) if codes else []
         row["can_revoke"] = bool(scoped and row.get("access_origin") == "organization" and row.get("organization_link_id"))
         clients.append(row)
     return {**result, "clients": clients}
@@ -253,6 +255,8 @@ class OperationalChange(BaseModel):
     expected_link: str | None = Field(default=None, max_length=36)
     codes: list[str] | None = Field(default=None, max_length=40)
     expected_codes: list[str] | None = Field(default=None, max_length=40)
+    departments: list[str] | None = Field(default=None, max_length=11)
+    expected_departments: list[str] | None = Field(default=None, max_length=11)
 
 
 @router.patch("/{organization_id}/members/{user_id}/companies/{client_id}/access")
@@ -270,8 +274,10 @@ async def change_operational_access(organization_id: UUID, user_id: UUID, client
         link = str(UUID(body.expected_link)) if body.expected_link is not None else None
     except (ValueError, TypeError):
         raise HTTPException(422, "Confira o vínculo informado.") from None
+    if (body.departments is None) != (body.expected_departments is None):
+        raise HTTPException(422, "Atualize as áreas antes de salvar.")
     if body.action == "revoke":
-        if link is None or body.codes is not None or body.expected_codes is not None:
+        if link is None or body.codes is not None or body.expected_codes is not None or body.departments is not None:
             raise HTTPException(422, "Revogação inválida.")
     else:
         if not pilot_selected(client_id):
@@ -288,6 +294,7 @@ async def change_operational_access(organization_id: UUID, user_id: UUID, client
             "p_client_version": body.expected_association_version,
             "p_contract_version": body.expected_contract_version,
             "p_expected_link": link, "p_codes": body.codes, "p_expected_codes": body.expected_codes,
+            **({"p_departments":body.departments,"p_expected_departments":body.expected_departments} if body.departments is not None else {}),
         })
     finally:
         invalidate(client_id, str(user_id))

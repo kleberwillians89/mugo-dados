@@ -2,11 +2,12 @@ import { patchOrganizationSession, readOrganizationSession, type OrganizationCon
 
 export const organizationPilotEnabled = () => import.meta.env.VITE_ORGANIZATION_PILOT === "true";
 export type OrganizationOverview = { organization_id: string; organization_name: string; clients: {client_id:string;name:string;status:string}[] };
-export type OrganizationMember = {user_id:string;role:string;status:string;version:number};
+export type OrganizationMember = {user_id:string;role:string;status:string;version:number;name?:string|null};
 export type OrganizationRoster = {organization_id:string;name:string;members:OrganizationMember[];provisioning:{request_id:string;login:string;status:string;user_id:string|null}[]};
 export type OperationalCompany = {
   client_id:string;name:string;state:string;access_origin:string;membership_status:string|null;organization_codes:string[]|null;
   organization_link_id?:string|null;association_version?:number;contract_version?:number|null;
+  organization_departments?:string[]|null;department_options?:string[];
   editable_permissions?:{code:string;module:string;label:string}[];can_revoke?:boolean;
 };
 export type OrganizationOperationalState = {organization_id:string;user_id:string;member_status:string;member_version:number;first_access_pending:boolean;clients:OperationalCompany[]};
@@ -33,18 +34,20 @@ export async function readOrganizationOperationalState(userId:string,org:string,
   return result;
 }
 
-export async function saveOrganizationAccess(actor:string, state:OrganizationOperationalState, company:OperationalCompany, codes:string[]|null) {
+export async function saveOrganizationAccess(actor:string, state:OrganizationOperationalState, company:OperationalCompany, codes:string[]|null, departments?:string[]) {
   if(actor===state.user_id || !state.clients.includes(company))throw new Error("Vínculo inválido.");
   const owned=company.access_origin==="organization" && Boolean(company.organization_link_id);
   if(codes===null && (!owned || !company.can_revoke))throw new Error("Revogação indisponível.");
   if(codes!==null && (!codes.length || !["unassigned","organization_managed"].includes(company.state)
     || state.first_access_pending || state.member_status!=="active"
     || !codes.every(c=>company.editable_permissions?.some(p=>p.code===c))))throw new Error("Permissões indisponíveis.");
+  if(departments!==undefined&&(codes===null||!departments.every(d=>company.department_options?.includes(d))))throw new Error("Áreas indisponíveis.");
   const body=codes===null?{action:"revoke",expected_link:company.organization_link_id}:{
     action:owned?"edit":"grant",expected_member_version:state.member_version,
     expected_association_version:company.association_version,expected_contract_version:company.contract_version,
     expected_link:owned?company.organization_link_id:null,codes,
     expected_codes:owned?company.organization_codes:null,
+    ...(departments===undefined?{}:{departments,expected_departments:company.organization_departments||[]}),
   };
   const result=await patchOrganizationSession<{client_id:string;user_id:string;membership_id:string;status:string}>(
     actor,path(state.organization_id)+"/members/"+encodeURIComponent(state.user_id)+"/companies/"+encodeURIComponent(company.client_id)+"/access",body);

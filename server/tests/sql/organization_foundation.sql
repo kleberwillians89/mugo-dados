@@ -8,7 +8,7 @@ grant usage on schema auth,public to migrator,service_role,authenticated,anon;
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('fixture.user_id',true),'')::uuid $$;
 grant create on schema public to migrator;
 grant create on database postgres to migrator;
-create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,last_sign_in_at timestamptz,created_at timestamptz default clock_timestamp());
+create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,last_sign_in_at timestamptz,created_at timestamptz default clock_timestamp(),raw_user_meta_data jsonb);
 grant select,update,trigger on auth.users to migrator;
 create table public.clients(id text primary key,name text not null,status text not null default 'active');
 grant select on public.clients to service_role,migrator;
@@ -28,6 +28,8 @@ insert into public.clients(id,name) select x,x from unnest(array['shop1','shop2'
 insert into public.client_memberships values ('11111111-1111-4111-8111-111111111111','legacy','viewer','active'),('44444444-4444-4444-8444-444444444444','shop1','client_admin','active'),('33333333-3333-4333-8333-333333333333','shop2','viewer','active');
 insert into auth.users(id) values ('66666666-6666-4666-8666-666666666666'),('77777777-7777-4777-8777-777777777777'),('88888888-8888-4888-8888-888888888888');
 insert into public.platform_admins values ('66666666-6666-4666-8666-666666666666','platform_admin');
+create table public.member_departments(user_id uuid,department text,updated_by uuid,updated_at timestamptz default now(),primary key(user_id,department));
+alter table public.member_departments owner to migrator;
 alter table public.platform_admins owner to migrator;
 alter table public.client_memberships owner to migrator;
 alter table public.client_member_permissions owner to migrator;
@@ -43,6 +45,7 @@ create function public.is_client_member(p_client_id uuid)
 returns boolean language sql stable security definer set search_path=public as $$
  select exists(select 1 from public.client_memberships m where m.client_id=p_client_id::text and m.user_id=auth.uid());
 $$;
+\ir ../../../supabase/migrations/20270202001100_000205_tenant_member_departments.sql
 \ir ../../../supabase/migrations/20270202001200_000206_independent_delegation_atomic.sql
 \ir ../../../supabase/migrations/20270202001300_000207_independent_member_lifecycle.sql
 \ir ../../../supabase/migrations/20270202001400_000208_independent_member_create.sql
@@ -539,13 +542,16 @@ begin
  begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['social_report.generate']); raise exception 'paid grant accepted'; exception when insufficient_privilege then null; end;
  begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['calendar.view']); raise exception 'implicit approval grant accepted'; exception when insufficient_privilege then null; end;
  begin perform public.change_organization_operational_access(org,admin,'18181818-1818-4818-8818-181818181818','org-unit-e',1,1,4,null,array['meta.view']); raise exception 'pending account granted'; exception when insufficient_privilege then null; end;
- result:=public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['meta.view','social_media.view','social_media.edit']);
+ result:=public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['meta.view','social_media.view','social_media.edit'],null,array['Social Media'],array[]::text[]);
  link:=(result->>'membership_id')::uuid;
  assert result->>'status'='active';
  assert (select status='active' and role='viewer' and organization_origin=org and not view_all and not access_total and permission_preset='personalizado'
   from public.client_memberships where id=link);
  assert (select count(*)=3 from public.client_member_permissions where client_id='org-unit-e' and user_id=target and granted);
  assert (select membership_id=link from public.organization_operational_links where client_id='org-unit-e' and user_id=target);
+ assert (select department='Social Media' from public.tenant_member_departments where client_id='org-unit-e' and user_id=target);
+ begin perform public.save_scoped_member_departments('org-unit-e',target,array['Mídia'],local_admin);
+ raise exception 'legacy department overwrite allowed'; exception when insufficient_privilege then null; end;
  perform set_config('fixture.user_id',target::text,true);
  assert not public.is_client_member('org-unit-e'::text);
  assert public.is_client_member('foreign'::text);
@@ -567,8 +573,11 @@ begin
  begin update public.tenant_commercial_modules set membership_guard_enabled=false where client_id='org-unit-e'; raise exception 'fence disabled with active grant'; exception when insufficient_privilege then null; end;
  begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',null,null,null,gen_random_uuid(),null); raise exception 'wrong membership revoked'; exception when insufficient_privilege then null; end;
  -- Editing retains the same canonical ID and rejects stale selections.
- result:=public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,link,array['meta.view'],array['meta.view','social_media.view','social_media.edit']);
+ result:=public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,link,array['meta.view'],array['meta.view','social_media.view','social_media.edit'],array['Mídia'],array['Social Media']);
  assert (result->>'membership_id')::uuid=link;
+ assert (select department='Mídia' from public.tenant_member_departments where client_id='org-unit-e' and user_id=target);
+ begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,link,array['meta.view'],array['meta.view'],array['CRM'],array['Social Media']);
+ raise exception 'stale departments accepted'; exception when serialization_failure then null; end;
  assert (select count(*)=1 from public.client_member_permissions where client_id='org-unit-e' and user_id=target and granted);
  assert (select x->'organization_codes'='["meta.view"]'::jsonb from jsonb_array_elements(public.read_organization_operational_state(org,admin,target)->'clients') x where x->>'client_id'='org-unit-e');
  begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,link,array['meta.view'],array['meta.view','social_media.view']); raise exception 'stale rights edit accepted'; exception when serialization_failure then null; end;
@@ -577,6 +586,7 @@ begin
  perform public.change_organization_member(org,admin,target,1,'organization_member','inactive');
  assert not exists(select 1 from public.client_memberships where id=link);
  assert not exists(select 1 from public.client_member_permissions where client_id='org-unit-e' and user_id=target);
+ assert not exists(select 1 from public.tenant_member_departments where client_id='org-unit-e' and user_id=target);
  assert not exists(select 1 from public.organization_operational_links where client_id='org-unit-e' and user_id=target);
  assert exists(select 1 from public.client_memberships where client_id='foreign' and user_id=target and status='active');
  result:=public.change_organization_operational_access(org,admin,target2,'org-unit-e',1,1,4,null,array['meta.view']);
@@ -598,7 +608,7 @@ end $$;
 reset role;
 do $$ begin
  assert not exists(select 1 from mugo_organization_private.operational_writer_scope);
- assert not has_function_privilege('authenticated','public.change_organization_operational_access(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[])','EXECUTE');
+ assert not has_function_privilege('authenticated','public.change_organization_operational_access(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[],text[],text[])','EXECUTE');
  assert not has_table_privilege('service_role','public.organization_operational_links','INSERT');
 end $$;
 select 'organization canonical grant/revoke assertions passed' as result;
@@ -777,3 +787,18 @@ do $$ begin
  assert not has_function_privilege('authenticated','public.list_organization_management_contexts(uuid,uuid[])','EXECUTE');
 end $$;
 select 'organization management context discovery assertions passed' as result;
+
+-- Roster exposes only the selected organization's member display names.
+update auth.users set raw_user_meta_data='{"full_name":"Mariana Fixture","unrelated":"fixture-private"}' where id='15151515-1515-4515-8515-151515151515';
+update auth.users set raw_user_meta_data='{"full_name":"Foreign Fixture"}' where id='55555555-5555-4555-8555-555555555555';
+set role service_role;
+do $$
+declare result jsonb; org uuid;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ result:=public.read_organization_roster(org,'15151515-1515-4515-8515-151515151515');
+ assert (select x->>'name'='Mariana Fixture' from jsonb_array_elements(result->'members') x where x->>'user_id'='15151515-1515-4515-8515-151515151515');
+ assert result::text not like '%fixture-private%' and result::text not like '%Foreign Fixture%';
+end $$;
+reset role;
+select 'organization display-name projection assertions passed' as result;

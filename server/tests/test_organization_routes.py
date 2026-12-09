@@ -211,3 +211,17 @@ class OrganizationRouteTests(unittest.TestCase):
             self.assertTrue(third["can_revoke"])
         with patch.dict(os.environ,{**env,"ORGANIZATION_OPERATIONAL_PILOT_IDS":""}),patch.object(routes,"get_user_from_bearer",AsyncMock(return_value={"id":ACTOR})),patch.object(routes,"sb_rpc",AsyncMock(return_value=payload)):
             self.assertTrue(all(not row["editable_permissions"] and not row["can_revoke"] for row in self.client.get(path,headers=HEADERS).json()["clients"]))
+
+    def test_departments_are_optional_explicit_and_versioned(self):
+        path = URL+"/members/"+TARGET+"/companies/shop1/access"
+        body = {"action":"edit","expected_member_version":1,"expected_association_version":1,
+                "expected_contract_version":2,"expected_link":TARGET,"codes":["meta.view"],"expected_codes":["meta.view"],
+                "departments":["Mídia"],"expected_departments":["Social Media"]}
+        env={routes.PILOT_ENV:ORG,"ORGANIZATION_OPERATIONAL_PILOT_IDS":ORG,"COMMERCIAL_ENFORCEMENT_TENANTS":"shop1"}
+        with patch.dict(os.environ,env),patch.object(routes,"get_user_from_bearer",AsyncMock(return_value={"id":ACTOR})),patch.object(routes,"sb_rpc",AsyncMock(return_value={"status":"active"})) as rpc:
+            self.assertEqual(self.client.patch(path,json=body,headers=HEADERS).status_code,200)
+            self.assertEqual(rpc.await_args.args[1]["p_departments"],["Mídia"])
+            self.assertEqual(rpc.await_args.args[1]["p_expected_departments"],["Social Media"])
+            rpc.reset_mock()
+            self.assertEqual(self.client.patch(path,json={**body,"expected_departments":None},headers=HEADERS).status_code,422)
+            rpc.assert_not_awaited()

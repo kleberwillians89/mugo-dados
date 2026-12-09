@@ -21,3 +21,12 @@ describe("organization write snapshots",()=>{
     await expect(saveOrganizationAccess("actor",state,company,["meta.view"])).rejects.toThrow();
   });
 });
+
+it("saves departments only for the selected company with the exact previous snapshot",async()=>{
+  const scoped={...company,organization_departments:["Social Media"],department_options:["Social Media","Mídia"]};
+  const snapshot={...state,clients:[scoped]};
+  api.patchOrganizationSession.mockResolvedValue({client_id:"shop1",user_id:"target",membership_id:"link",status:"active"});
+  await saveOrganizationAccess("actor",snapshot,scoped,["meta.view"],["Mídia"]);
+  expect(api.patchOrganizationSession.mock.calls[0][2]).toMatchObject({departments:["Mídia"],expected_departments:["Social Media"]});
+  await expect(saveOrganizationAccess("actor",snapshot,scoped,["meta.view"],["Outra"])).rejects.toThrow();
+});
