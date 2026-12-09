@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
+import { getActiveClientId } from "../../app/activeClient";
 import { Trash2, ExternalLink, FileText, FolderDown, MessageSquare, Pencil, RotateCw, ScanText, Sparkles, Type, UploadCloud } from "lucide-react";
 import KnowledgeCloudImport from "./KnowledgeCloudImport";
 import { needsOcr, originalsByDocument, teachAndKeepOriginal, type TeachWithOriginal } from "../../app/brandKnowledgeUpload";
@@ -52,6 +53,27 @@ export default function BrandKnowledge({ canManage, version = 0, documentsVersio
     void originalsByDocument().then((d) => { if (alive) setOriginals(d); });
     return () => { alive = false; };
   }, [version, documentsVersion]);
+
+  const hasPrivateOriginals = Object.values(originals).some((url) => url.includes("/storage/v1/object/sign/studio-assets/studio-library/"));
+  useEffect(() => {
+    if (!canManage || !hasPrivateOriginals) return;
+    const cid = getActiveClientId();
+    let alive = true;
+    let pending = false;
+    let lastSuccess = Date.now();
+    const renew = async () => {
+      if (pending || getActiveClientId() !== cid) return;
+      pending = true;
+      try {
+        const refreshed = await originalsByDocument();
+        if (alive && getActiveClientId() === cid) { lastSuccess = Date.now(); setOriginals(refreshed); }
+      } finally { pending = false; }
+    };
+    const timer = window.setInterval(() => void renew(), 40 * 60 * 1000);
+    const focus = () => { if (document.visibilityState === "visible" && Date.now() - lastSuccess >= 40 * 60 * 1000) void renew(); };
+    window.addEventListener("focus", focus);
+    return () => { alive = false; window.clearInterval(timer); window.removeEventListener("focus", focus); };
+  }, [canManage, hasPrivateOriginals, version, documentsVersion]);
 
   // A IA lê sozinha os documentos novos da Biblioteca (sem enviar duas vezes). Até 3 rodadas de 4 arquivos.
   useEffect(() => {

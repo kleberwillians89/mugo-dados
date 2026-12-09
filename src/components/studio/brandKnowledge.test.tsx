@@ -56,6 +56,21 @@ describe("BrandKnowledge", () => {
     } finally { confirm.mockRestore(); }
   });
 
+  it("renova o link do original protegido sem disparar aprendizado", async () => {
+    vi.useFakeTimers();
+    const url = "https://s/storage/v1/object/sign/studio-assets/studio-library/ruah/a.pdf?token=one";
+    const renewed = url.replace("one", "two");
+    upload.originalsByDocument.mockResolvedValueOnce({ d1: url }).mockResolvedValue({ d1: renewed });
+    try {
+      await show(<BrandKnowledge canManage />);
+      expect(host.querySelector("a.kbLink")?.getAttribute("href")).toBe(url);
+      const learningCalls = state.learnFromLibrary.mock.calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(40 * 60 * 1000); });
+      expect(host.querySelector("a.kbLink")?.getAttribute("href")).toBe(renewed);
+      expect(state.learnFromLibrary).toHaveBeenCalledTimes(learningCalls);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("quem só lê não dispara a leitura da Biblioteca", async () => {
     await show(<BrandKnowledge canManage={false} />);
     expect(state.learnFromLibrary).not.toHaveBeenCalled();

@@ -67,11 +67,17 @@ async def pending(client_id: str) -> List[Dict[str, Any]]:
 
 async def _download(client_id: str, url: str, limit: int) -> bytes:
     from .storage_identity import own_object_url
+    from .private_library import private_path, download_headers
     trusted = own_object_url(url, client_id, prefix="studio-library")
-    if not trusted:
+    if trusted:
+        headers = {}
+    elif private_path(url, client_id):
+        trusted = url
+        headers = download_headers(client_id, url)
+    else:
         raise StudioError("LIBRARY_URL_INVALID")
     async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15), follow_redirects=False) as client:
-        async with client.stream("GET", trusted) as resp:
+        async with client.stream("GET", trusted, **({"headers": headers} if headers else {})) as resp:
             if resp.status_code != 200:
                 raise StudioError("DOC_UNREADABLE")
             data = bytearray()

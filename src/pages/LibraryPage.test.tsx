@@ -63,6 +63,24 @@ describe("Biblioteca", () => {
     expect(host.textContent).toContain("Drive de fotos");
   });
 
+  it("renova o acesso protegido mantendo os mesmos cartões e visualizador", async () => {
+    vi.useFakeTimers();
+    const url = "https://s/storage/v1/object/sign/studio-assets/studio-library/ruah/a.pdf?token=one";
+    const pdf = { ...LOGO, id: "p1", title: "Plano.pdf", category: "documento", mime_type: "application/pdf", url, private_file: true };
+    const refreshed = { ...pdf, url: url.replace("one", "two") };
+    api.listLibrary.mockResolvedValueOnce({ items: [LOGO, pdf], approved: [], categories: {}, team: true })
+      .mockResolvedValue({ items: [LOGO, refreshed], approved: [], categories: {}, team: true });
+    try {
+      await show();
+      await act(async () => { (host.querySelector('[aria-label="Abrir Plano.pdf"]') as HTMLButtonElement).click(); });
+      expect(host.querySelector("iframe")?.getAttribute("src")).toBe(url);
+      await act(async () => { await vi.advanceTimersByTimeAsync(40 * 60 * 1000); });
+      expect(host.querySelector("iframe")?.getAttribute("src")).toBe(refreshed.url);
+      expect(host.querySelectorAll(".libCard")).toHaveLength(2);
+      expect(host.querySelector(".libViewer a")?.getAttribute("href")).toBe(refreshed.url);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("abre o arquivo e só apaga o que pode", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     api.deleteLibraryItem.mockResolvedValue({ ok: true });

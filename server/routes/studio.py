@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 from typing import Annotated, Any, Dict, List, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from services.ig_supabase import sb_delete, sb_insert, sb_update
 
@@ -2593,6 +2593,7 @@ ERRORS.update({
     "LIBRARY_NOT_FOUND": (404, "Item não encontrado na Biblioteca."),
     "LIBRARY_FORBIDDEN": (403, "Você só pode apagar o que você enviou."),
     "LIBRARY_SAVE_FAILED": (503, "Não foi possível salvar na Biblioteca."),
+    "LIBRARY_READ_FAILED": (503, "Não foi possível abrir o arquivo protegido. Tente novamente."),
     "PROJECT_KIND_INVALID": (422, "Tipo inválido."),
     "PROJECT_NOT_FOUND": (404, "Não encontrado nesta empresa."),
     "ASSIGNEE_INVALID": (422, "Responsável inválido."),
@@ -2632,13 +2633,20 @@ class LibraryItemInput(BaseModel):
 
 
 @router.get("/library")
-async def read_library(client_id: str, authorization: str | None = Header(default=None)):
+async def read_library(client_id: str, response: Response, authorization: str | None = Header(default=None)):
     """Material da marca (equipe e cliente). Arte de post não entra mais aqui: fica no próprio post."""
     from services.studio_library import CATEGORIES, list_items
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
     uid = await require_user_id(authorization)
     team = await is_agency_user(authorization, cid)
-    return {"items": await list_items(cid, user_id=uid, team=team), "approved": [], "categories": CATEGORIES, "team": team}
+    from services.private_library import browser_items
+    try:
+        items = await browser_items(cid, await list_items(cid, user_id=uid, team=team))
+    except StudioError as exc:
+        raise _known(exc) from None
+    if any(row.get("private_file") for row in items):
+        response.headers["Cache-Control"] = "private, no-store"
+    return {"items": items, "approved": [], "categories": CATEGORIES, "team": team}
 
 
 @router.post("/library/upload-url")
@@ -2652,7 +2660,7 @@ async def library_upload_url(client_id: str, body: LibraryUploadInput, authoriza
 
 
 @router.post("/library", status_code=201)
-async def add_library_item(client_id: str, body: LibraryItemInput, authorization: str | None = Header(default=None)):
+async def add_library_item(client_id: str, body: LibraryItemInput, response: Response, authorization: str | None = Header(default=None)):
     from services.studio_library import add_item
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
     uid = await require_user_id(authorization)
@@ -2665,6 +2673,8 @@ async def add_library_item(client_id: str, body: LibraryItemInput, authorization
     from services.library_knowledge import DOC_TYPES, schedule
     if item.get("kind") == "arquivo" and str(item.get("mime_type") or "").lower() in DOC_TYPES:
         schedule(cid, user_id=uid)  # a IA lê o documento em segundo plano (vira Conhecimento da marca)
+    if item.get("private_file"):
+        response.headers["Cache-Control"] = "private, no-store"
     return {"item": {**item, "can_delete": True}}
 
 
@@ -2693,7 +2703,7 @@ async def list_library_cloud(client_id: str, body: CloudLinkInput, authorization
 
 
 @router.post("/library/import/file", status_code=201)
-async def import_library_cloud(client_id: str, body: LibraryCloudFileInput, authorization: str | None = Header(default=None)):
+async def import_library_cloud(client_id: str, body: LibraryCloudFileInput, response: Response, authorization: str | None = Header(default=None)):
     """Copia UM arquivo do Drive (ou a prévia do Canva) direto para a Biblioteca da empresa."""
     from services.knowledge_cloud import copy_to_library
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
@@ -2704,6 +2714,8 @@ async def import_library_cloud(client_id: str, body: LibraryCloudFileInput, auth
                                      author=_chat_author(authorization, uid) or "", side="mugo" if team else "cliente")
     except StudioError as exc:
         raise _known(exc) if exc.code.startswith("LIBRARY_") else _http(exc) from None
+    if item.get("private_file"):
+        response.headers["Cache-Control"] = "private, no-store"
     return {"item": {**item, "can_delete": True}}
 
 
