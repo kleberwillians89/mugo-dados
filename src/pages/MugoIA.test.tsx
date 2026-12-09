@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const studio = vi.hoisted(() => ({ listMugoIAConversations: vi.fn(), getMugoIA: vi.fn(), askMugoIA: vi.fn(), clearMugoIA: vi.fn(), addKnowledgeFacts: vi.fn() }));
+const studio = vi.hoisted(() => ({ listMugoIAConversations: vi.fn(), getMugoIA: vi.fn(), askMugoIA: vi.fn(), uploadMugoIAAttachment: vi.fn(), clearMugoIA: vi.fn(), addKnowledgeFacts: vi.fn() }));
 vi.mock("../app/studio", async (original) => ({ ...(await original<typeof import("../app/studio")>()), ...studio }));
 vi.mock("../app/activeClient", async (original) => ({ ...(await original<typeof import("../app/activeClient")>()), getActiveClientName: () => "Ruah" }));
 vi.mock("../components/Shell", () => ({ default: ({ children }: { children: unknown }) => <div>{children as never}</div> }));
@@ -95,6 +95,24 @@ describe("Mugoverso IA", () => {
     }));
     expect(btn("resumo.pdf")).toBeTruthy();
     expect(host.textContent).toContain("Li o PDF.");
+  });
+
+  it("mostra o limite de 100 MB e envia arquivos grandes como referências", async () => {
+    const file = new File(["PDF"], "catalogo.pdf", { type: "application/pdf" });
+    const size = 100 * 1024 * 1024;
+    Object.defineProperty(file, "size", { value: size });
+    const attachment = { name: file.name, upload_id: THREAD, size_bytes: size };
+    studio.uploadMugoIAAttachment.mockResolvedValue(attachment);
+    studio.askMugoIA.mockResolvedValue({ ok: true, id: "a1", answer: "Li o PDF." });
+
+    await act(async () => { root.render(<MugoIA canManage isAgency />); });
+    expect(host.querySelector("#mia-attachment-formats")?.textContent).toContain("PDF, PNG e JPG · até 3 arquivos · 100 MB");
+    const picker = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(picker, "files", { value: [file] });
+    await act(async () => { picker.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Perguntar"]')!.click(); });
+    expect(studio.uploadMugoIAAttachment).toHaveBeenCalledWith(file);
+    expect(studio.askMugoIA).toHaveBeenCalledWith("", undefined, { conversationId: expect.any(String), attachments: [attachment] });
   });
 
   it("erro devolve a pergunta para a caixa", async () => {

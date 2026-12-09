@@ -130,6 +130,21 @@ class AskTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(StudioError, "MUGO_IA_ATTACHMENT_NOT_FOUND"):
                 await mi.get_attachment("ruah", "u2", out["user_message_id"], 0)
 
+    async def test_staged_attachment_reads_in_order_and_checks_owner_and_length(self):
+        first = b"a" * mi.ATTACHMENT_PART_BYTES
+        attachment = {"name": "arquivo.pdf", "upload_id": "upload", "size_bytes": len(first) + 1}
+        chunks = [{"data": base64.b64encode(raw).decode()} for raw in (first, b"b")]
+        with patch.object(mi, "sb_select", AsyncMock(side_effect=[[chunk] for chunk in chunks])) as select:
+            result = [part async for part in mi.attachment_parts("ruah", "u1", attachment, message_id="m")]
+            self.assertEqual(result, [first, b"b"])
+            scopes = [call.kwargs["filters"] for call in select.await_args_list]
+            self.assertEqual([scope["part"] for scope in scopes], ["eq.0", "eq.1"])
+            self.assertEqual(scopes[0], {"client_id": "eq.ruah", "user_id": "eq.u1", "upload_id": "eq.upload",
+                                         "message_id": "eq.m", "part": "eq.0"})
+        with patch.object(mi, "sb_select", AsyncMock(return_value=[chunks[1]])):
+            with self.assertRaisesRegex(StudioError, "MUGO_IA_ATTACHMENT_INCOMPLETE"):
+                await anext(mi.attachment_parts("ruah", "u1", attachment))
+
     async def test_history_is_separated_from_the_brand_agent(self):
         with patch.object(mi, "sb_select", AsyncMock(return_value=[{"id": "2"}, {"id": "1"}])) as sel:
             rows = await mi.history("ruah", "u1")

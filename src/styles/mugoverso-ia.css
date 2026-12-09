@@ -98,7 +98,7 @@
   .miaBot{grid-template-columns:1fr}
   .miaBot>.miaMark{display:none}
   .miaName{height:auto;line-height:1.4;margin-bottom:-6px}
-  .miaHint{display:none}
+  .miaHint:not(.miaAttachmentHint){display:none}
 }
 
 /* Proposta de criação (e-mail, campanha na Meta, briefing): vira rascunho na ferramenta com um clique. */

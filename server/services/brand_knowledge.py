@@ -79,14 +79,14 @@ def _xlsx_text(raw: bytes) -> str:
         return "\n".join(rows)
 
 
-def extract_text(file_name: str, raw: bytes) -> str:
+def extract_text(file_name: str, raw: bytes | io.BufferedIOBase) -> str:
     ext = (file_name.rsplit(".", 1)[-1] if "." in file_name else "").lower()
     if ext not in EXTENSIONS:
         raise StudioError("DOC_TYPE_INVALID")
     try:
         if ext == "pdf":
             from pypdf import PdfReader
-            reader = PdfReader(io.BytesIO(raw))
+            reader = PdfReader(io.BytesIO(raw) if isinstance(raw, bytes) else raw)
             text = "\n".join((page.extract_text() or "") for page in reader.pages[:200])
         elif ext == "docx":
             text = _zip_text(raw, r"word/document\.xml", "}t")
