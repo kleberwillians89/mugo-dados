@@ -5,6 +5,7 @@ create role service_role bypassrls;
 create role migrator nosuperuser;
 create schema auth;
 grant usage on schema auth,public to migrator,service_role,authenticated,anon;
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('fixture.user_id',true),'')::uuid $$;
 grant create on schema public to migrator;
 grant create on database postgres to migrator;
 create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,last_sign_in_at timestamptz,created_at timestamptz default clock_timestamp());
@@ -33,6 +34,14 @@ alter table public.tenant_commercial_modules owner to migrator;
 alter table public.user_invitations owner to migrator;
 grant select,insert,update,delete on public.client_memberships,public.client_member_permissions,public.tenant_commercial_modules,public.user_invitations to service_role;
 set role migrator;
+create function public.is_client_member(p_client_id text)
+returns boolean language sql stable security definer set search_path=public as $$
+ select exists(select 1 from public.client_memberships m where m.client_id=p_client_id and m.user_id=auth.uid());
+$$;
+create function public.is_client_member(p_client_id uuid)
+returns boolean language sql stable security definer set search_path=public as $$
+ select exists(select 1 from public.client_memberships m where m.client_id=p_client_id::text and m.user_id=auth.uid());
+$$;
 \ir ../../../supabase/migrations/20270202001200_000206_independent_delegation_atomic.sql
 \ir ../../../supabase/migrations/20270202001300_000207_independent_member_lifecycle.sql
 \ir ../../../supabase/migrations/20270202001400_000208_independent_member_create.sql
@@ -532,10 +541,19 @@ begin
  result:=public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['meta.view','social_media.view','social_media.edit']);
  link:=(result->>'membership_id')::uuid;
  assert result->>'status'='active';
- assert (select status='active' and role='viewer' and not view_all and not access_total and permission_preset='personalizado'
+ assert (select status='active' and role='viewer' and organization_origin=org and not view_all and not access_total and permission_preset='personalizado'
   from public.client_memberships where id=link);
  assert (select count(*)=3 from public.client_member_permissions where client_id='org-unit-e' and user_id=target and granted);
  assert (select membership_id=link from public.organization_operational_links where client_id='org-unit-e' and user_id=target);
+ perform set_config('fixture.user_id',target::text,true);
+ assert not public.is_client_member('org-unit-e'::text);
+ assert public.is_client_member('foreign'::text);
+ perform set_config('fixture.user_id',local_admin::text,true);
+ assert public.is_client_member('org-unit-e'::text);
+ begin update public.client_memberships set organization_origin=org where client_id='foreign' and user_id=target;
+  raise exception 'forged provenance allowed'; exception when insufficient_privilege then null; end;
+ begin update public.client_memberships set organization_origin=null where id=link;
+  raise exception 'removed provenance allowed'; exception when insufficient_privilege then null; end;
  assert (select x->>'access_origin'='organization' and x->>'state'='organization_managed'
   from jsonb_array_elements(public.read_organization_operational_state(org,admin,target)->'clients') x where x->>'client_id'='org-unit-e');
  begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['meta.view']); raise exception 'duplicate grant accepted'; exception when insufficient_privilege then null; end;

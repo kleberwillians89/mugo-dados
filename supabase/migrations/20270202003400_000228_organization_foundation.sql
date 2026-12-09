@@ -496,6 +496,24 @@ create table public.organization_operational_links (
 alter table public.organization_operational_links enable row level security;
 revoke all on public.organization_operational_links from public, anon, authenticated, service_role;
 grant select on public.organization_operational_links to service_role;
+-- Durable marker on the canonical row, read in the existing membership query.
+-- Null for every direct/legacy membership. No preexisting data is rewritten.
+alter table public.client_memberships add column organization_origin uuid references public.organizations(id) on delete restrict;
+create function mugo_organization_private.check_membership_origin()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare expected uuid;
+begin
+ select organization_id into expected from public.organization_operational_links
+   where membership_id=new.id and client_id=new.client_id and user_id=new.user_id;
+ if new.organization_origin is distinct from expected
+ then raise exception 'organization_origin_mismatch' using errcode='42501'; end if;
+ return new;
+end;
+$$;
+revoke all on function mugo_organization_private.check_membership_origin() from public, anon, authenticated, service_role;
+create trigger organization_membership_origin_guard before insert or update on public.client_memberships
+ for each row execute function mugo_organization_private.check_membership_origin();
+
 create table mugo_organization_private.operational_writer_scope (
  backend_pid integer not null, transaction_id xid8 not null,
  client_id text not null, user_id uuid not null,
@@ -641,7 +659,7 @@ begin
  select * into owned from public.organization_operational_links where client_id=p_client and user_id=p_target;
  if p_expected_link is not null then
   if owned.organization_id is distinct from p_org or owned.membership_id is distinct from p_expected_link
-   or not exists(select 1 from public.client_memberships where id=p_expected_link and client_id=p_client and user_id=p_target and role='viewer' and status='active' and not access_total and not view_all and permission_preset='personalizado')
+   or not exists(select 1 from public.client_memberships where id=p_expected_link and client_id=p_client and user_id=p_target and role='viewer' and status='active' and organization_origin=p_org and not access_total and not view_all and permission_preset='personalizado')
   then raise exception 'organization_denied' using errcode='42501'; end if;
   oid:=p_expected_link;
  end if;
@@ -701,7 +719,7 @@ begin
   if not found then raise exception 'organization_conflict' using errcode='40001'; end if;
  else
   if not exists(select 1 from public.client_memberships where id=p_link and client_id=p_client and user_id=p_target
-        and role='viewer' and status='active' and permission_preset='personalizado' and not view_all and not access_total)
+        and role='viewer' and status='active' and organization_origin=p_org and permission_preset='personalizado' and not view_all and not access_total)
    or (select coalesce(array_agg(permission_code order by permission_code),array[]::text[]) from public.client_member_permissions where client_id=p_client and user_id=p_target and granted)
       is distinct from (select array_agg(c order by c) from unnest(p_codes)c)
   then raise exception 'organization_conflict' using errcode='40001'; end if;
@@ -728,8 +746,8 @@ begin
  link:=mugo_organization_private.prepare_operational_write(p_org,p_actor,p_target,p_client,p_member_version,p_client_version,p_contract_version,p_expected_link,p_codes,p_expected_codes);
  perform mugo_admin_private.begin_membership_write(p_client,p_target);
  if p_expected_link is null then
-  insert into public.client_memberships(id,user_id,client_id,role,status,permission_preset,view_all,access_total)
-    values(link,p_target,p_client,'viewer','active','personalizado',false,false);
+  insert into public.client_memberships(id,user_id,client_id,role,status,permission_preset,view_all,access_total,organization_origin)
+    values(link,p_target,p_client,'viewer','active','personalizado',false,false,p_org);
   insert into public.client_member_permissions(client_id,user_id,permission_code,granted)
     select p_client,p_target,c,true from unnest(p_codes)c;
  elsif p_codes is not null then
@@ -841,5 +859,18 @@ $$;
 revoke all on function public.read_organization_operational_state(uuid,uuid,uuid) from public, anon, authenticated, service_role;
 grant execute on function public.read_organization_operational_state(uuid,uuid,uuid) to service_role;
 
+-- Narrow the existing RLS helper for organization-managed memberships only.
+-- Those memberships use the reviewed server path, not broad direct RLS grants.
+-- Both signatures verified against the deployed definitions.
+create or replace function public.is_client_member(p_client_id text)
+returns boolean language sql stable security definer set search_path='' as $$
+ select exists(select 1 from public.client_memberships m
+   where m.client_id=p_client_id and m.user_id=auth.uid() and m.organization_origin is null);
+$$;
+create or replace function public.is_client_member(p_client_id uuid)
+returns boolean language sql stable security definer set search_path='' as $$
+ select exists(select 1 from public.client_memberships m
+   where m.client_id=p_client_id::text and m.user_id=auth.uid() and m.organization_origin is null);
+$$;
 notify pgrst, 'reload schema';
 commit;

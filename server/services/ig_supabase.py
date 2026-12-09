@@ -339,6 +339,18 @@ def _membership_relation_missing(exc: httpx.HTTPStatusError) -> bool:
             and "client_memberships" in str(body.get("message") or ""))
 
 
+def _membership_enabled(row: Dict[str, Any]) -> bool:
+    # Durable DB provenance cannot be turned into legacy access merely by
+    # removing the commercial allowlist. Managed grants require the existing
+    # reviewed commercial enforcement to remain enabled.
+    origin = row.get("organization_origin")
+    if origin is None:
+        return True
+    from .commercial_access import pilot_selected
+    return (row.get("role") == "viewer"
+            and pilot_selected(str(row.get("client_id") or "").strip()))
+
+
 @measured("membership", memo=True)
 async def sb_get_client_memberships(user_id: str, *, include_clients: bool = True) -> List[Dict[str, Any]]:
     uid = (user_id or "").strip()
@@ -351,7 +363,7 @@ async def sb_get_client_memberships(user_id: str, *, include_clients: bool = Tru
                 "client_memberships",
                 # Evita select embutido de relação (clients(...)) porque pode falhar
                 # em ambientes onde a FK/relationship não está exposta no PostgREST.
-                select="id,user_id,client_id,role,status,created_at",
+                select="id,user_id,client_id,role,status,created_at,organization_origin",
                 filters={"user_id": f"eq.{uid}", "status": "eq.active"},
                 order="created_at.asc",
             )
@@ -361,7 +373,7 @@ async def sb_get_client_memberships(user_id: str, *, include_clients: bool = Tru
                 raise
             rows = await sb_select(
                 "client_memberships",
-                select="id,user_id,client_id,role,status",
+                select="id,user_id,client_id,role,status,organization_origin",
                 filters={"user_id": f"eq.{uid}", "status": "eq.active"},
                 order="client_id.asc",
             )
@@ -369,7 +381,8 @@ async def sb_get_client_memberships(user_id: str, *, include_clients: bool = Tru
         # A suspended membership must not confer a global role, appear in
         # the portfolio selector or satisfy the request-local membership fact.
         rows = [r for r in rows if isinstance(r, dict)
-                and r.get("user_id", uid) == uid and r.get("status", "active") == "active"]
+                and r.get("user_id", uid) == uid and r.get("status", "active") == "active"
+                and _membership_enabled(r)]
         if not include_clients:
             request_value(("memberships", uid), rows, store=True)
             return rows
@@ -446,7 +459,7 @@ async def sb_get_client_id_for_user(user_id: str, requested_client_id: Optional[
     known = request_value(("memberships", uid))
     if req and known is not None and any(str(row.get("client_id") or "").strip() == req
                                            and row.get("status", "active") == "active"
-                                           and row.get("user_id", uid) == uid for row in known):
+                                           and row.get("user_id", uid) == uid and _membership_enabled(row) for row in known):
         return req
     rows: List[Dict[str, Any]] = []
     try:
@@ -456,7 +469,7 @@ async def sb_get_client_id_for_user(user_id: str, requested_client_id: Optional[
                 maybe = await sb_get_one_by(
                     "client_memberships",
                     filters=filters,
-                    select="client_id,status",
+                    select="client_id,status,role,organization_origin",
                     order="created_at.asc",
                 )
             except httpx.HTTPStatusError as exc:
@@ -466,7 +479,7 @@ async def sb_get_client_id_for_user(user_id: str, requested_client_id: Optional[
                 maybe = await sb_get_one_by(
                     "client_memberships",
                     filters=filters,
-                    select="client_id,status",
+                    select="client_id,status,role,organization_origin",
                     order="client_id.asc",
                 )
             rows = [maybe] if maybe else []
@@ -474,7 +487,7 @@ async def sb_get_client_id_for_user(user_id: str, requested_client_id: Optional[
             try:
                 rows = await sb_select(
                     "client_memberships",
-                    select="client_id,status",
+                    select="client_id,status,role,organization_origin",
                     filters={"user_id": f"eq.{uid}", "status": "eq.active"},
                     order="created_at.asc",
                     limit=200,
@@ -485,7 +498,7 @@ async def sb_get_client_id_for_user(user_id: str, requested_client_id: Optional[
                     raise
                 rows = await sb_select(
                     "client_memberships",
-                    select="client_id,status",
+                    select="client_id,status,role,organization_origin",
                     filters={"user_id": f"eq.{uid}", "status": "eq.active"},
                     order="client_id.asc",
                     limit=200,
@@ -515,6 +528,7 @@ async def sb_get_client_id_for_user(user_id: str, requested_client_id: Optional[
     rows = [r for r in rows if isinstance(r, dict)
             and r.get("status", "active") == "active"
             and r.get("user_id", uid) == uid
+            and _membership_enabled(r)
             and (not req or str(r.get("client_id") or "").strip() == req)]
     if not rows:
         raise PermissionError("Usuário não possui acesso ao cliente solicitado.")
