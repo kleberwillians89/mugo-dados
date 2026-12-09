@@ -752,3 +752,28 @@ begin
  assert not exists(select 1 from public.client_memberships where user_id in ('23232323-2323-4323-8323-232323232323','18181818-1818-4818-8818-181818181818'));
 end $$;
 select 'organization pending identity quarantine assertions passed' as result;
+
+-- Discovery never creates a membership or lists a foreign organization.
+set role service_role;
+do $$
+declare org uuid; other uuid; result jsonb;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ select id into other from public.organizations where name='Outra organização';
+ result:=public.list_organization_management_contexts('15151515-1515-4515-8515-151515151515',array[org,other]);
+ assert jsonb_array_length(result->'organizations')=1;
+ assert result->'organizations'->0->>'organization_id'=org::text;
+ assert result->'organizations'->0->>'role'='organization_admin';
+ result:=public.list_organization_management_contexts('15151515-1515-4515-8515-151515151515',array[other]);
+ assert result->'organizations'='[]'::jsonb;
+ result:=public.list_organization_management_contexts('18181818-1818-4818-8818-181818181818',array[org,other]);
+ assert result->'organizations'='[]'::jsonb;
+ result:=public.list_organization_management_contexts('66666666-6666-4666-8666-666666666666',array[org]);
+ assert jsonb_array_length(result->'organizations')=1;
+ assert result->'organizations'->0->>'role'='platform_admin';
+end $$;
+reset role;
+do $$ begin
+ assert not has_function_privilege('authenticated','public.list_organization_management_contexts(uuid,uuid[])','EXECUTE');
+end $$;
+select 'organization management context discovery assertions passed' as result;

@@ -918,5 +918,24 @@ returns boolean language sql stable security definer set search_path='' as $$
  select exists(select 1 from public.client_memberships m
    where m.client_id=p_client_id::text and m.user_id=auth.uid() and m.organization_origin is null);
 $$;
+-- Discover only the actor's eligible management contexts within the server
+-- pilot scope. Organizations are never returned as operational client IDs.
+create function public.list_organization_management_contexts(p_actor_id uuid,p_allowed_ids uuid[])
+returns jsonb language sql stable security invoker set search_path='' as $$
+ select jsonb_build_object('organizations',coalesce(jsonb_agg(
+   jsonb_build_object('organization_id',o.id,'name',o.name,'role',
+    case when g.is_global then 'platform_admin' else m.role end)
+   order by o.name,o.id),'[]'::jsonb))
+ from public.organizations o
+ cross join lateral (select exists(select 1 from public.platform_admins a where a.user_id=p_actor_id and a.role='platform_admin') as is_global) g
+ left join public.organization_memberships m on m.organization_id=o.id and m.user_id=p_actor_id
+ where o.status='active' and o.id=any(p_allowed_ids)
+  and (g.is_global or (m.status='active' and m.role in ('organization_admin','organization_manager')
+    and not exists(select 1 from public.client_memberships a where a.user_id=p_actor_id
+      and a.role in ('agency_admin','platform_admin','account_manager'))))
+$$;
+revoke all on function public.list_organization_management_contexts(uuid,uuid[]) from public, anon, authenticated, service_role;
+grant execute on function public.list_organization_management_contexts(uuid,uuid[]) to service_role;
+
 notify pgrst, 'reload schema';
 commit;

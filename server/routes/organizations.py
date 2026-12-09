@@ -50,10 +50,23 @@ class ClientChange(BaseModel):
     status: Literal["active", "inactive"]
 
 
+def _pilot_ids() -> set[str]:
+    allowed = set()
+    for value in os.getenv(PILOT_ENV, "").split(","):
+        try:
+            allowed.add(str(UUID(value.strip())))
+        except ValueError:
+            continue
+    return allowed
+
+
 async def pilot_actor(organization_id: UUID, authorization: str | None = Header(default=None)) -> str:
-    allowed = {value.strip() for value in os.getenv(PILOT_ENV, "").split(",") if value.strip()}
-    if str(organization_id) not in allowed:
+    if str(organization_id) not in _pilot_ids():
         raise HTTPException(404, "Recurso indisponível.")
+    return await _verified_actor(authorization)
+
+
+async def _verified_actor(authorization: str | None) -> str:
     # Fresh, verified identity; never require_user_id's development fallback.
     try:
         user = await get_user_from_bearer(authorization)
@@ -95,6 +108,26 @@ async def _call_private(function: str, args: dict) -> dict:
     if not isinstance(result, dict):
         raise HTTPException(503, "Operação organizacional não confirmada.")
     return result
+
+
+@router.get("/mine")
+async def my_management_contexts(authorization: str | None = Header(default=None)):
+    allowed = sorted(_pilot_ids())
+    if not allowed:
+        return {"organizations": []}
+    actor = await _verified_actor(authorization)
+    result = await _call("list_organization_management_contexts", {
+        "p_actor_id": actor, "p_allowed_ids": allowed,
+    })
+    rows = result.get("organizations")
+    if not isinstance(rows, list) or any(
+        not isinstance(row, dict) or row.get("organization_id") not in allowed
+        or row.get("role") not in {"platform_admin","organization_admin","organization_manager"}
+        or not isinstance(row.get("name"), str)
+        for row in rows
+    ):
+        raise HTTPException(503, "Organizações indisponíveis.")
+    return {"organizations": [{"organization_id": row["organization_id"], "name": row["name"], "role": row["role"]} for row in rows]}
 
 
 @router.get("/{organization_id}/overview")

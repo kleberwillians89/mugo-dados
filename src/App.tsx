@@ -12,7 +12,7 @@ import {
   isLocalAuthEnabled,
   supabase,
 } from "./app/supabase";
-import { getMyPendingInvitations, listClients, openPlatformCompany, setApiAccessToken, type ClientMembership, type PendingInvitation, type PlatformCompany } from "./app/api";
+import { type OrganizationContext, getMyPendingInvitations, listClients, openPlatformCompany, setApiAccessToken, type ClientMembership, type PendingInvitation, type PlatformCompany } from "./app/api";
 import {
   getCurrentAppRoute,
   getPublicAppRouteFromPath,
@@ -65,6 +65,7 @@ const MugoIA = lazy(() => import("./pages/MugoIA"));
 const ChatWidget = lazy(() => import("./components/studio/ChatWidget"));
 const Creators = lazy(() => import("./pages/Creators"));
 const Users = lazy(() => import("./pages/Users"));
+const OrganizationWorkspace = lazy(() => import("./pages/OrganizationWorkspace"));
 const Automations = lazy(() => import("./pages/Automations"));
 const ClientTasksPage = lazy(() => import("./pages/Tasks").then((m) => ({ default: m.ClientTasksPage })));
 const Campaigns = lazy(() => import("./pages/Campaigns"));
@@ -299,6 +300,24 @@ function PrivateApp() {
   const [authInitializing, setAuthInitializing] = useState(true);
   const [localMode, setLocalMode] = useState(() => isLocalAuthEnabled());
   const [clients, setClients] = useState<ClientMembership[]>([]);
+  const [management, setManagement] = useState<{userId:string;items:OrganizationContext[];failed?:boolean}|null>(null);
+  const [selectedOrganization,setSelectedOrganization] = useState<{userId:string;id:string}|null>(null);
+  const managementPilot = import.meta.env.VITE_ORGANIZATION_PILOT === "true";
+  const [managementRevision,setManagementRevision]=useState(0);
+  const sessionUserId=session?.user.id||"";
+  const organizations=management?.userId===sessionUserId?management.items:[];
+  const activeOrganization=selectedOrganization?.userId===sessionUserId?organizations.find(o=>o.organization_id===selectedOrganization.id):undefined;
+  const managementReady=management?.userId===sessionUserId;
+  useEffect(()=>{
+    if(!managementPilot||localMode||!sessionUserId)return;
+    let alive=true;
+    const abort=new AbortController();
+    setManagement(null);
+    import("./app/organizations").then(({listOrganizationContexts})=>listOrganizationContexts(sessionUserId,abort.signal))
+      .then(items=>{if(alive)setManagement({userId:sessionUserId,items});})
+      .catch(()=>{if(alive)setManagement({userId:sessionUserId,items:[],failed:true});});
+    return ()=>{alive=false;abort.abort();};
+  },[managementPilot,localMode,sessionUserId,managementRevision]);
   const [platformAdmin, setPlatformAdmin] = useState(false);
   const [agencyAdmin, setAgencyAdmin] = useState(false);
   const [activeClientId, setActiveClientId] = useState("");
@@ -688,6 +707,8 @@ function PrivateApp() {
       setActiveClientId("");
       setTenantReady(false);
         setPendingInvitations([]);
+        setManagement(null);
+        setSelectedOrganization(null);
         invitationPromptDismissedRef.current = false;
         setResolvedUserId(null);
         clearSetupUrlParams();
@@ -762,6 +783,8 @@ function PrivateApp() {
   );
 
   async function handleLogout() {
+    setManagement(null);
+    setSelectedOrganization(null);
     clearTenantBrowserState();
     setActiveConnectionId(null);
     setResolvedUserId(null);
@@ -858,6 +881,7 @@ function PrivateApp() {
     const canonicalId = canonicalizeClientId(clientId);
     const client = clients.find((item) => item.client_id === canonicalId);
     if (!client) return;
+    setSelectedOrganization(null);
     setTenantReady(false);
     markReadStage("tenant_start");
     clearTenantBrowserState({ preserveCaches: true });
@@ -1012,6 +1036,27 @@ function PrivateApp() {
     );
   }
 
+  if (managementPilot && !localMode && sessionUserId && view==="dashboard" && !activeClientId && !managementReady) {
+    return <AppLoading />;
+  }
+  if (managementPilot && !localMode && sessionUserId && view==="dashboard" && !activeClientId && management?.userId===sessionUserId && management.failed) {
+    return <div className="ds-page usersPage"><h1>Organizações indisponíveis</h1><p role="alert">Não foi possível consultar suas autorizações gerenciais.</p><button className="ds-button" onClick={()=>setManagementRevision(r=>r+1)}>Tentar novamente</button><button className="ds-button" onClick={()=>void handleLogout()}>Sair</button></div>;
+  }
+  const organizationContext=activeOrganization || (managementPilot && !activeClientId ? organizations[0] : undefined);
+  if (managementPilot && !localMode && organizationContext) {
+    return <div className="appFrame">
+      <AppNavigation route="users" platformAdmin={false} agencyAdmin={false} teamHere={false}
+        canManageIntegrations={false} onOpen={()=>{}} clients={clients} activeClientId={activeClientId}
+        onClientChange={handleClientChange} onLogout={handleLogout} user={navigationUser} canView={()=>false}
+        organizations={organizations} activeOrganizationId={organizationContext.organization_id}
+        onOrganizationChange={id=>setSelectedOrganization({userId:sessionUserId,id})}
+        onReturnToCompany={activeClientId?()=>setSelectedOrganization(null):undefined}/>
+      <div className="appFrameMain"><Suspense fallback={<PageLoading/>}>
+        <OrganizationWorkspace key={sessionUserId+":"+organizationContext.organization_id+":"+organizationContext.role} organization={organizationContext} userId={sessionUserId}/>
+      </Suspense></div>
+    </div>;
+  }
+
   if (view === "setup") {
     return (
       <DataHealthProvider clientId={activeClientId} enabled={!!activeClientId && !!session}>
@@ -1070,6 +1115,8 @@ function PrivateApp() {
         onLogout={handleLogout}
         user={navigationUser}
         canView={canView}
+        organizations={managementPilot?organizations:undefined}
+        onOrganizationChange={id=>setSelectedOrganization({userId:sessionUserId,id})}
       />
       <div className="appFrameMain">
       {route !== "meta" && route !== "google" ? <DataHealthSummary onReconnect={canManageIntegrations ? () => setView("setup") : undefined} /> : null}

@@ -2448,3 +2448,13 @@ export function prepareGoogleCampaignAction(
     method: "POST", body: JSON.stringify({action, amount_micros: amountMicros, expected_account_id: expectedAccountId}), timeoutMs: 35_000,
   });
 }
+
+// Management contexts are a separate namespace, never injected into
+// operational memberships, tenant caches or X-Client-Id.
+export type OrganizationContext = { organization_id: string; name: string; role: "platform_admin" | "organization_admin" | "organization_manager" };
+export async function readOrganizationSession<T>(userId: string, suffix: string, signal?: AbortSignal): Promise<T> {
+  if (!supabase || !userId || isLocalAuthEnabled()) throw new Error("Sessão expirada.");
+  const { data, error } = await supabase.auth.getSession();
+  if (error || data.session?.user.id !== userId || !data.session.access_token) throw new Error("Sessão alterada.");
+  return executeHttp<T>("/api/organizations" + suffix, { cache: "no-store", signal }, data.session.access_token);
+}

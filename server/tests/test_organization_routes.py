@@ -169,3 +169,18 @@ class OrganizationRouteTests(unittest.TestCase):
         with patch.dict(os.environ, {**base,"ORGANIZATION_OPERATIONAL_PILOT_IDS":ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id":ACTOR})), patch.object(routes, "sb_rpc", AsyncMock(return_value={"status":"revoked"})) as rpc:
             self.assertEqual(self.client.patch(path,json={"action":"revoke","expected_link":TARGET},headers=HEADERS).status_code,200)
             self.assertIsNone(rpc.await_args.args[1]["p_codes"])
+
+    def test_management_discovery_uses_verified_actor_and_server_allowlist(self):
+        with patch.dict(os.environ, {routes.PILOT_ENV: "*"}), patch.object(routes, "get_user_from_bearer", AsyncMock()) as auth, patch.object(routes, "sb_rpc", AsyncMock()) as rpc:
+            self.assertEqual(self.client.get("/api/organizations/mine").json(), {"organizations":[]})
+            auth.assert_not_awaited()
+            rpc.assert_not_awaited()
+        row = {"organization_id":ORG,"name":"Rede","role":"organization_manager"}
+        with patch.dict(os.environ, {routes.PILOT_ENV: ORG+",*"}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id":ACTOR})), patch.object(routes, "sb_rpc", AsyncMock(return_value={"organizations":[row]})) as rpc:
+            response=self.client.get("/api/organizations/mine",headers=HEADERS,params={"actor_id":TARGET,"organization_id":FOREIGN})
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.json(),{"organizations":[row]})
+            self.assertEqual(response.headers["Cache-Control"],"no-store")
+            rpc.assert_awaited_once_with("list_organization_management_contexts",{"p_actor_id":ACTOR,"p_allowed_ids":[ORG]})
+            rpc.return_value={"organizations":[{**row,"organization_id":FOREIGN}]}
+            self.assertEqual(self.client.get("/api/organizations/mine",headers=HEADERS).status_code,503)
