@@ -44,9 +44,13 @@ begin
       where oc.organization_id=o.id and oc.status='active'
     ),'[]'::jsonb))
   into result
-  from public.organizations o join public.organization_memberships m on m.organization_id=o.id
-  where o.id=p_organization_id and o.status='active' and m.user_id=p_actor_id
-    and m.status='active' and m.role in ('organization_admin','organization_manager');
+  from public.organizations o
+  where o.id=p_organization_id and o.status='active' and (
+    exists(select 1 from public.platform_admins a where a.user_id=p_actor_id and a.role='platform_admin')
+    or (exists(select 1 from public.organization_memberships m where m.organization_id=o.id and m.user_id=p_actor_id
+         and m.status='active' and m.role in ('organization_admin','organization_manager'))
+        and not exists(select 1 from public.client_memberships a where a.user_id=p_actor_id
+          and a.role in ('agency_admin','platform_admin','account_manager'))));
   if result is null then
     raise exception 'organization_overview_denied' using errcode='42501';
   end if;
@@ -226,5 +230,31 @@ revoke all on function public.create_organization(uuid,text,uuid),
 grant execute on function public.create_organization(uuid,text,uuid),
  public.change_organization_member(uuid,uuid,uuid,bigint,text,text),
  public.change_organization_client(uuid,uuid,text,bigint,text) to service_role;
+-- Administrative read model. No directory outside this organization.
+create function public.read_organization_roster(p_org uuid,p_actor_id uuid)
+returns jsonb language plpgsql stable security invoker set search_path='' as $$
+declare payload jsonb;
+begin
+ select jsonb_build_object('organization_id',o.id,'name',o.name,
+   'members',coalesce((select jsonb_agg(jsonb_build_object(
+     'user_id',m.user_id,'role',m.role,'status',m.status,'version',m.version) order by m.user_id)
+     from public.organization_memberships m where m.organization_id=o.id),'[]'::jsonb),
+   'clients',coalesce((select jsonb_agg(jsonb_build_object(
+     'client_id',c.id,'name',c.name,'status',oc.status,'version',oc.version) order by c.name,c.id)
+     from public.organization_clients oc join public.clients c on c.id=oc.client_id
+     where oc.organization_id=o.id and (oc.status='active'
+       or exists(select 1 from public.platform_admins a where a.user_id=p_actor_id and a.role='platform_admin'))),'[]'::jsonb))
+ into payload from public.organizations o
+ where o.id=p_org and o.status='active' and (
+   exists(select 1 from public.platform_admins a where a.user_id=p_actor_id and a.role='platform_admin')
+   or (exists(select 1 from public.organization_memberships a where a.organization_id=o.id and a.user_id=p_actor_id and a.role='organization_admin' and a.status='active')
+      and not exists(select 1 from public.client_memberships a where a.user_id=p_actor_id and a.role in ('agency_admin','platform_admin','account_manager'))));
+ if payload is null then raise exception 'organization_denied' using errcode='42501'; end if;
+ return payload;
+end;
+$$;
+revoke all on function public.read_organization_roster(uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.read_organization_roster(uuid,uuid) to service_role;
+
 notify pgrst, 'reload schema';
 commit;

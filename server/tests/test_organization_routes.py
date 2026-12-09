@@ -1,0 +1,77 @@
+"""The new pilot cannot widen legacy tenant authorization or trust browser identity."""
+import os
+import unittest
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from unittest.mock import AsyncMock, patch
+
+import httpx
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from routes import organizations as routes
+
+ORG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+FOREIGN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+ACTOR = "11111111-1111-4111-8111-111111111111"
+TARGET = "22222222-2222-4222-8222-222222222222"
+URL = "/api/organizations/" + ORG
+BODY = {"expected_version": 2, "role": "organization_manager", "status": "active"}
+HEADERS = {"Authorization": "Bearer fixture", "X-Client-Id": "foreign-company"}
+
+
+class OrganizationRouteTests(unittest.TestCase):
+    def setUp(self):
+        app = FastAPI()
+        app.include_router(routes.router)
+        self.client = TestClient(app)
+
+    def test_default_off_and_exact_allowlist(self):
+        for allow in ("", "*", FOREIGN, ORG + "x"):
+            with patch.dict(os.environ, {routes.PILOT_ENV: allow}), patch.object(routes, "get_user_from_bearer", AsyncMock()) as auth, patch.object(routes, "sb_rpc", AsyncMock()) as rpc:
+                self.assertEqual(self.client.get(URL + "/overview", headers=HEADERS).status_code, 404)
+                auth.assert_not_awaited()
+                rpc.assert_not_awaited()
+
+    def test_strict_verified_identity_and_auth_failure(self):
+        for result, error, status in ((None, None, 401), ({"id": "bad"}, None, 401), (None, RuntimeError("private data"), 503)):
+            with patch.dict(os.environ, {routes.PILOT_ENV: ORG, "ALLOW_NO_AUTH": "1", "ALLOW_UNVERIFIED_JWT_DEV": "1"}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value=result, side_effect=error)), patch.object(routes, "sb_rpc", AsyncMock()) as rpc:
+                response = self.client.get(URL + "/roster", headers=HEADERS)
+                self.assertEqual(response.status_code, status)
+                self.assertNotIn("private data", response.text)
+                rpc.assert_not_awaited()
+
+    def test_rpc_actor_bound_to_verified_identity(self):
+        with patch.dict(os.environ, {routes.PILOT_ENV: ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id": ACTOR})), patch.object(routes, "sb_rpc", AsyncMock(return_value={"ok": True})) as rpc:
+            self.assertEqual(self.client.get(URL + "/overview", headers=HEADERS).status_code, 200)
+            rpc.assert_awaited_once_with("read_organization_overview_scope", {"p_organization_id": ORG, "p_actor_id": ACTOR})
+            rpc.reset_mock()
+            self.assertEqual(self.client.get(URL + "/roster", headers=HEADERS).status_code, 200)
+            rpc.assert_awaited_once_with("read_organization_roster", {"p_org": ORG, "p_actor_id": ACTOR})
+            rpc.reset_mock()
+            self.assertEqual(self.client.patch(URL + "/members/" + TARGET, json=BODY, headers=HEADERS).status_code, 200)
+            rpc.assert_awaited_once_with("change_organization_member", {"p_org": ORG, "p_actor_id": ACTOR, "p_target_id": TARGET, "p_expected_version": 2, "p_role": "organization_manager", "p_status": "active"})
+            rpc.reset_mock()
+            self.assertEqual(self.client.patch(URL + "/clients/shop1", json={"expected_version": 1, "status": "inactive"}, headers=HEADERS).status_code, 200)
+            rpc.assert_awaited_once_with("change_organization_client", {"p_org": ORG, "p_actor_id": ACTOR, "p_client_id": "shop1", "p_expected_version": 1, "p_status": "inactive"})
+
+    def test_spoofing_and_invalid_roles_denied_before_rpc(self):
+        with patch.dict(os.environ, {routes.PILOT_ENV: ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id": ACTOR})), patch.object(routes, "sb_rpc", AsyncMock()) as rpc:
+            for body in ({**BODY, "p_actor_id": TARGET}, {**BODY, "organization_id": FOREIGN}, {**BODY, "role": "agency_admin"}, {**BODY, "expected_version": "2"}, {**BODY, "expected_version": True}, {**BODY, "expected_version": -1}):
+                self.assertEqual(self.client.patch(URL + "/members/" + TARGET, headers=HEADERS, json=body).status_code, 422)
+            self.assertEqual(self.client.patch("/api/organizations/" + FOREIGN + "/members/" + TARGET, headers=HEADERS, json=BODY).status_code, 404)
+            rpc.assert_not_awaited()
+
+    def test_rpc_errors_fail_closed_and_do_not_leak_details(self):
+        request = httpx.Request("POST", "https://example.invalid")
+        for code, status in (("42501",403), ("40001",409), ("55P03",409), ("23505",409), ("23503",409), ("22023",422), ("PGRST202",503)):
+            error = httpx.HTTPStatusError("internal error", request=request, response=httpx.Response(400, request=request, json={"code":code,"message":"private table detail"}))
+            with patch.dict(os.environ, {routes.PILOT_ENV: ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id": ACTOR})), patch.object(routes, "sb_rpc", AsyncMock(side_effect=error)) as rpc:
+                response = self.client.patch(URL + "/members/" + TARGET, headers=HEADERS, json=BODY)
+                self.assertEqual(response.status_code, status)
+                self.assertNotIn("private table detail", response.text)
+                rpc.assert_awaited_once()
+        for result in (None, [], "unexpected"):
+            with patch.dict(os.environ, {routes.PILOT_ENV: ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id": ACTOR})), patch.object(routes, "sb_rpc", AsyncMock(return_value=result)):
+                self.assertEqual(self.client.get(URL + "/roster", headers=HEADERS).status_code,503)

@@ -13,6 +13,7 @@ grant select on public.clients to service_role,migrator;
 create table public.client_memberships(user_id uuid,client_id text,role text,status text);
 create table public.platform_admins(user_id uuid primary key,role text not null);
 grant select,update on public.platform_admins,public.client_memberships to migrator;
+grant select on public.platform_admins,public.client_memberships to service_role;
 grant references on auth.users,public.clients to migrator;
 insert into auth.users values ('11111111-1111-4111-8111-111111111111'),('22222222-2222-4222-8222-222222222222'),('33333333-3333-4333-8333-333333333333'),('44444444-4444-4444-8444-444444444444'),('55555555-5555-4555-8555-555555555555');
 insert into public.clients(id,name) select x,x from unnest(array['shop1','shop2','shop3','shop4','foreign','legacy']) x;
@@ -224,3 +225,25 @@ reset role;
 drop trigger fixture_reject_org_audit on public.organization_audit_events;
 drop function public.fixture_reject_org_audit();
 select 'organization audit rollback assertions passed' as result;
+
+set role service_role;
+do $$
+declare org uuid; payload jsonb; actor uuid;
+begin
+ select id into org from public.organizations where name='Carteira sintética';
+ payload:=public.read_organization_roster(org,'66666666-6666-4666-8666-666666666666');
+ assert jsonb_array_length(payload->'members')=2;
+ assert jsonb_array_length(payload->'clients')=1;
+ assert payload->'clients'->0->>'client_id'='legacy';
+ assert jsonb_array_length(public.read_organization_roster(org,'88888888-8888-4888-8888-888888888888')->'clients')=0;
+ assert jsonb_array_length(public.read_organization_roster(org,'88888888-8888-4888-8888-888888888888')->'members')=2;
+ assert jsonb_array_length(public.read_organization_overview_scope(org,'66666666-6666-4666-8666-666666666666')->'clients')=0;
+ foreach actor in array array['77777777-7777-4777-8777-777777777777','55555555-5555-4555-8555-555555555555','44444444-4444-4444-8444-444444444444']::uuid[] loop
+  begin perform public.read_organization_roster(org,actor); raise exception 'unauthorized roster'; exception when insufficient_privilege then null; end;
+ end loop;
+end $$;
+reset role;
+do $$ begin
+ assert not has_function_privilege('authenticated','public.read_organization_roster(uuid,uuid)','EXECUTE');
+end $$;
+select 'organization roster assertions passed' as result;
