@@ -74,7 +74,7 @@ create table public.organization_audit_events (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete restrict,
   actor_user_id uuid not null,
-  event_type text not null check (event_type in ('created','member_changed','client_changed')),
+  event_type text not null check (event_type in ('created','member_changed','client_changed','invitation_created','invitation_revoked','invitation_accepted')),
   target_id text not null,
   before_state jsonb,
   after_state jsonb not null,
@@ -230,12 +230,152 @@ revoke all on function public.create_organization(uuid,text,uuid),
 grant execute on function public.create_organization(uuid,text,uuid),
  public.change_organization_member(uuid,uuid,uuid,bigint,text,text),
  public.change_organization_client(uuid,uuid,text,bigint,text) to service_role;
+-- Consent-based organizational enrollment. No Auth account lookup, creation,
+-- password reset, metadata changes, or operational tenant membership writes.
+create table public.organization_invitations (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete restrict,
+  email text not null check (email=lower(btrim(email)) and char_length(email) between 3 and 254),
+  token_hash text not null unique check (token_hash ~ '^[0-9a-f]{64}$'),
+  invited_by uuid not null,
+  inviter_version bigint,
+  status text not null default 'pending' check (status in ('pending','accepted','revoked')),
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now(),
+  accepted_by uuid,
+  check ((status='accepted')=(accepted_by is not null))
+);
+create unique index organization_invites_one_pending_email
+  on public.organization_invitations(organization_id,email) where status='pending';
+alter table public.organization_invitations enable row level security;
+revoke all on public.organization_invitations from public,anon,authenticated,service_role;
+grant select(id,organization_id,email,status,expires_at,created_at) on public.organization_invitations to service_role;
+
+create function mugo_organization_private.invite_member(p_org uuid,p_actor_id uuid,p_email text,p_token_hash text)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+  invite public.organization_invitations%rowtype;
+  marker bigint;
+  email_value text:=lower(btrim(p_email));
+begin
+ if p_org is null or p_actor_id is null or email_value is null or char_length(email_value)>254
+   or email_value !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'
+   or p_token_hash is null or p_token_hash !~ '^[0-9a-f]{64}$'
+ then raise exception 'organization_invalid' using errcode='22023'; end if;
+ lock table public.platform_admins,public.client_memberships in share mode nowait;
+ perform 1 from public.organizations where id=p_org and status='active' for update nowait;
+ if not found then raise exception 'organization_denied' using errcode='42501'; end if;
+ if not mugo_organization_private.is_global(p_actor_id) then
+   if mugo_organization_private.is_internal(p_actor_id) then raise exception 'organization_denied' using errcode='42501'; end if;
+   select version into marker from public.organization_memberships where organization_id=p_org and user_id=p_actor_id
+     and status='active' and role='organization_admin';
+   if not found then raise exception 'organization_denied' using errcode='42501'; end if;
+ end if;
+ -- Never query Auth by email or reveal whether the account already exists.
+ -- Pending invitations must be explicitly revoked before a replacement.
+ insert into public.organization_invitations(organization_id,email,token_hash,invited_by,inviter_version,expires_at)
+   values(p_org,email_value,p_token_hash,p_actor_id,marker,clock_timestamp()+interval '72 hours') returning * into invite;
+ insert into public.organization_audit_events(organization_id,actor_user_id,event_type,target_id,after_state)
+   values(p_org,p_actor_id,'invitation_created',invite.id::text,jsonb_build_object('status','pending','expires_at',invite.expires_at));
+ return jsonb_build_object('invitation_id',invite.id,'status','pending','expires_at',invite.expires_at);
+end;
+$$;
+
+create function mugo_organization_private.revoke_invitation(p_org uuid,p_actor_id uuid,p_invitation_id uuid)
+returns jsonb language plpgsql security definer set search_path='' as $$
+begin
+ lock table public.platform_admins,public.client_memberships in share mode nowait;
+ perform 1 from public.organizations where id=p_org and status='active' for update nowait;
+ if not found then raise exception 'organization_denied' using errcode='42501'; end if;
+ if not mugo_organization_private.is_global(p_actor_id) and
+    (mugo_organization_private.is_internal(p_actor_id) or not exists(
+      select 1 from public.organization_memberships where organization_id=p_org and user_id=p_actor_id
+        and role='organization_admin' and status='active'))
+ then raise exception 'organization_denied' using errcode='42501'; end if;
+ -- The ID alone conveys no authority.
+ update public.organization_invitations set status='revoked'
+   where id=p_invitation_id and organization_id=p_org and status='pending';
+ if not found then raise exception 'organization_denied' using errcode='42501'; end if;
+ insert into public.organization_audit_events(organization_id,actor_user_id,event_type,target_id,before_state,after_state)
+   values(p_org,p_actor_id,'invitation_revoked',p_invitation_id::text,'{"status":"pending"}','{"status":"revoked"}');
+ return jsonb_build_object('invitation_id',p_invitation_id,'status','revoked');
+end;
+$$;
+
+create function mugo_organization_private.accept_invitation(p_org uuid,p_actor_id uuid,p_invitation_id uuid,p_token_hash text)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+ invite public.organization_invitations%rowtype;
+ verified_email text;
+begin
+ lock table public.platform_admins,public.client_memberships in share mode nowait;
+ perform 1 from public.organizations where id=p_org and status='active' for update nowait;
+ if not found then raise exception 'organization_denied' using errcode='42501'; end if;
+ select * into invite from public.organization_invitations where id=p_invitation_id and organization_id=p_org
+   and status='pending' and expires_at>clock_timestamp() and token_hash=p_token_hash;
+ if not found or mugo_organization_private.is_internal(p_actor_id)
+ then raise exception 'organization_denied' using errcode='42501'; end if;
+ -- A changed or revoked inviter cannot confer authority via an old link.
+ if invite.inviter_version is null then
+   if not mugo_organization_private.is_global(invite.invited_by) then raise exception 'organization_denied' using errcode='42501'; end if;
+ elsif mugo_organization_private.is_internal(invite.invited_by) or not exists(
+   select 1 from public.organization_memberships where organization_id=p_org and user_id=invite.invited_by
+     and status='active' and role='organization_admin' and version=invite.inviter_version)
+ then raise exception 'organization_denied' using errcode='42501'; end if;
+ -- Verify the current confirmed email of the authenticated account, not JWT
+ -- metadata, an email supplied by the browser, or an Auth directory search.
+ select lower(btrim(email)) into verified_email from auth.users
+   where id=p_actor_id and email_confirmed_at is not null
+     and (banned_until is null or banned_until<=clock_timestamp()) for share nowait;
+ if verified_email is distinct from invite.email then raise exception 'organization_denied' using errcode='42501'; end if;
+ if exists(select 1 from public.organization_memberships where organization_id=p_org and user_id=p_actor_id)
+ then raise exception 'organization_denied' using errcode='42501'; end if;
+ -- Invites confer only the lowest organizational role, never a tenant role.
+ insert into public.organization_memberships(organization_id,user_id,role,status)
+   values(p_org,p_actor_id,'organization_member','active');
+ update public.organization_invitations set status='accepted',accepted_by=p_actor_id where id=p_invitation_id;
+ insert into public.organization_audit_events(organization_id,actor_user_id,event_type,target_id,before_state,after_state)
+   values(p_org,p_actor_id,'invitation_accepted',p_invitation_id::text,'{"status":"pending"}',
+     jsonb_build_object('status','accepted','user_id',p_actor_id,'role','organization_member'));
+ return jsonb_build_object('organization_id',p_org,'user_id',p_actor_id,'role','organization_member','status','active','version',1);
+end;
+$$;
+
+revoke all on function mugo_organization_private.invite_member(uuid,uuid,text,text),
+ mugo_organization_private.revoke_invitation(uuid,uuid,uuid),
+ mugo_organization_private.accept_invitation(uuid,uuid,uuid,text) from public,anon,authenticated,service_role;
+grant execute on function mugo_organization_private.invite_member(uuid,uuid,text,text),
+ mugo_organization_private.revoke_invitation(uuid,uuid,uuid),
+ mugo_organization_private.accept_invitation(uuid,uuid,uuid,text) to service_role;
+
+create function public.create_organization_invitation(p_org uuid,p_actor_id uuid,p_email text,p_token_hash text)
+returns jsonb language sql security invoker set search_path='' as $$
+ select mugo_organization_private.invite_member(p_org,p_actor_id,p_email,p_token_hash)
+$$;
+create function public.revoke_organization_invitation(p_org uuid,p_actor_id uuid,p_invitation_id uuid)
+returns jsonb language sql security invoker set search_path='' as $$
+ select mugo_organization_private.revoke_invitation(p_org,p_actor_id,p_invitation_id)
+$$;
+create function public.accept_organization_invitation(p_org uuid,p_actor_id uuid,p_invitation_id uuid,p_token_hash text)
+returns jsonb language sql security invoker set search_path='' as $$
+ select mugo_organization_private.accept_invitation(p_org,p_actor_id,p_invitation_id,p_token_hash)
+$$;
+revoke all on function public.create_organization_invitation(uuid,uuid,text,text),
+ public.revoke_organization_invitation(uuid,uuid,uuid),
+ public.accept_organization_invitation(uuid,uuid,uuid,text) from public,anon,authenticated,service_role;
+grant execute on function public.create_organization_invitation(uuid,uuid,text,text),
+ public.revoke_organization_invitation(uuid,uuid,uuid),
+ public.accept_organization_invitation(uuid,uuid,uuid,text) to service_role;
+
 -- Administrative read model. No directory outside this organization.
 create function public.read_organization_roster(p_org uuid,p_actor_id uuid)
 returns jsonb language plpgsql stable security invoker set search_path='' as $$
 declare payload jsonb;
 begin
  select jsonb_build_object('organization_id',o.id,'name',o.name,
+   'invitations',coalesce((select jsonb_agg(jsonb_build_object('invitation_id',i.id,'email',i.email,
+     'status',i.status,'expires_at',i.expires_at) order by i.created_at desc)
+     from public.organization_invitations i where i.organization_id=o.id and i.status='pending'),'[]'::jsonb),
    'members',coalesce((select jsonb_agg(jsonb_build_object(
      'user_id',m.user_id,'role',m.role,'status',m.status,'version',m.version) order by m.user_id)
      from public.organization_memberships m where m.organization_id=o.id),'[]'::jsonb),

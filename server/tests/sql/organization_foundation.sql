@@ -7,7 +7,8 @@ create schema auth;
 grant usage on schema auth,public to migrator,service_role,authenticated,anon;
 grant create on schema public to migrator;
 grant create on database postgres to migrator;
-create table auth.users(id uuid primary key);
+create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz);
+grant select,update on auth.users to migrator;
 create table public.clients(id text primary key,name text not null,status text not null default 'active');
 grant select on public.clients to service_role,migrator;
 create table public.client_memberships(user_id uuid,client_id text,role text,status text);
@@ -15,10 +16,10 @@ create table public.platform_admins(user_id uuid primary key,role text not null)
 grant select,update on public.platform_admins,public.client_memberships to migrator;
 grant select on public.platform_admins,public.client_memberships to service_role;
 grant references on auth.users,public.clients to migrator;
-insert into auth.users values ('11111111-1111-4111-8111-111111111111'),('22222222-2222-4222-8222-222222222222'),('33333333-3333-4333-8333-333333333333'),('44444444-4444-4444-8444-444444444444'),('55555555-5555-4555-8555-555555555555');
+insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111'),('22222222-2222-4222-8222-222222222222'),('33333333-3333-4333-8333-333333333333'),('44444444-4444-4444-8444-444444444444'),('55555555-5555-4555-8555-555555555555');
 insert into public.clients(id,name) select x,x from unnest(array['shop1','shop2','shop3','shop4','foreign','legacy']) x;
 insert into public.client_memberships values ('11111111-1111-4111-8111-111111111111','legacy','viewer','active'),('44444444-4444-4444-8444-444444444444','shop1','client_admin','active'),('33333333-3333-4333-8333-333333333333','shop2','viewer','active');
-insert into auth.users values ('66666666-6666-4666-8666-666666666666'),('77777777-7777-4777-8777-777777777777'),('88888888-8888-4888-8888-888888888888');
+insert into auth.users(id) values ('66666666-6666-4666-8666-666666666666'),('77777777-7777-4777-8777-777777777777'),('88888888-8888-4888-8888-888888888888');
 insert into public.platform_admins values ('66666666-6666-4666-8666-666666666666','platform_admin');
 set role migrator;
 alter default privileges in schema public grant all on tables to anon,authenticated,service_role;
@@ -247,3 +248,99 @@ do $$ begin
  assert not has_function_privilege('authenticated','public.read_organization_roster(uuid,uuid)','EXECUTE');
 end $$;
 select 'organization roster assertions passed' as result;
+
+-- Invites are deliberately a separate fixture; existing concurrency assertions
+-- depend on the earlier org's member and audit versions.
+insert into auth.users(id,email,email_confirmed_at) values
+ ('10101010-1010-4010-8010-101010101010','invite-admin@example.test',now()),
+ ('12121212-1212-4212-8212-121212121212','invitee@example.test',now()),
+ ('13131313-1313-4313-8313-131313131313','other@example.test',now()),
+ ('14141414-1414-4414-8414-141414141414','unconfirmed@example.test',null),
+ ('15151515-1515-4515-8515-151515151515','second-admin@example.test',now()),
+ ('16161616-1616-4616-8616-161616161616','banned@example.test',now()),
+ ('17171717-1717-4717-8717-171717171717','internal@example.test',now());
+update auth.users set banned_until=now()+interval '1 day' where email='banned@example.test';
+insert into public.client_memberships values ('17171717-1717-4717-8717-171717171717','legacy','agency_admin','inactive');
+set role service_role;
+do $$
+declare
+ root uuid:='66666666-6666-4666-8666-666666666666';
+ admin uuid:='10101010-1010-4010-8010-101010101010';
+ invitee uuid:='12121212-1212-4212-8212-121212121212';
+ other uuid:='13131313-1313-4313-8313-131313131313';
+ unconfirmed uuid:='14141414-1414-4414-8414-141414141414';
+ second_admin uuid:='15151515-1515-4515-8515-151515151515';
+ banned uuid:='16161616-1616-4616-8616-161616161616';
+ internal_user uuid:='17171717-1717-4717-8717-171717171717';
+ org uuid; another_org uuid; invitation uuid; pending uuid; result jsonb;
+begin
+ org:=(public.create_organization(root,'Invite fixture',admin)->>'organization_id')::uuid;
+ another_org:=(public.create_organization(root,'Other invite fixture',second_admin)->>'organization_id')::uuid;
+ begin perform public.create_organization_invitation(org,other,'someone@example.test',repeat('a',64)); raise exception 'unauthorized invite allowed'; exception when insufficient_privilege then null; end;
+ result:=public.create_organization_invitation(org,admin,'INVITEE@example.test',repeat('a',64));
+ invitation:=(result->>'invitation_id')::uuid;
+ assert result->>'status'='pending' and not result ? 'token_hash';
+ assert (select count(*)=1 from public.organization_memberships where organization_id=org);
+ assert public.read_organization_roster(org,admin)->'invitations'->0->>'email'='invitee@example.test';
+ assert not (public.read_organization_roster(org,admin)->'invitations'->0 ? 'token_hash');
+ assert jsonb_array_length(public.read_organization_roster(another_org,second_admin)->'invitations')=0;
+ begin perform public.create_organization_invitation(org,admin,'invitee@example.test',repeat('b',64)); raise exception 'duplicate invite allowed'; exception when unique_violation then null; end;
+ begin perform public.accept_organization_invitation(org,invitee,invitation,repeat('b',64)); raise exception 'wrong secret allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.accept_organization_invitation(org,other,invitation,repeat('a',64)); raise exception 'wrong email allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.accept_organization_invitation(another_org,invitee,invitation,repeat('a',64)); raise exception 'wrong org allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.revoke_organization_invitation(another_org,second_admin,invitation); raise exception 'cross org revocation allowed'; exception when insufficient_privilege then null; end;
+ result:=public.accept_organization_invitation(org,invitee,invitation,repeat('a',64));
+ assert result->>'role'='organization_member';
+ assert result->>'user_id'=invitee::text;
+ assert jsonb_array_length(public.read_organization_roster(org,admin)->'invitations')=0;
+ begin perform public.accept_organization_invitation(org,invitee,invitation,repeat('a',64)); raise exception 'replay allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.read_organization_overview_scope(org,invitee); raise exception 'invite granted overview'; exception when insufficient_privilege then null; end;
+ pending:=(public.create_organization_invitation(org,admin,'other@example.test',repeat('b',64))->>'invitation_id')::uuid;
+ perform public.revoke_organization_invitation(org,admin,pending);
+ begin perform public.accept_organization_invitation(org,other,pending,repeat('b',64)); raise exception 'revoked invite allowed'; exception when insufficient_privilege then null; end;
+ pending:=(public.create_organization_invitation(org,admin,'unconfirmed@example.test',repeat('c',64))->>'invitation_id')::uuid;
+ begin perform public.accept_organization_invitation(org,unconfirmed,pending,repeat('c',64)); raise exception 'unconfirmed email allowed'; exception when insufficient_privilege then null; end;
+ pending:=(public.create_organization_invitation(org,admin,'banned@example.test',repeat('d',64))->>'invitation_id')::uuid;
+ begin perform public.accept_organization_invitation(org,banned,pending,repeat('d',64)); raise exception 'banned identity allowed'; exception when insufficient_privilege then null; end;
+ pending:=(public.create_organization_invitation(org,admin,'internal@example.test',repeat('e',64))->>'invitation_id')::uuid;
+ begin perform public.accept_organization_invitation(org,internal_user,pending,repeat('e',64)); raise exception 'internal identity allowed'; exception when insufficient_privilege then null; end;
+ perform public.change_organization_member(org,admin,invitee,1,'organization_member','inactive');
+ pending:=(public.create_organization_invitation(org,admin,'invitee@example.test',repeat('f',64))->>'invitation_id')::uuid;
+ begin perform public.accept_organization_invitation(org,invitee,pending,repeat('f',64)); raise exception 'revoked member resurrected'; exception when insufficient_privilege then null; end;
+ pending:=(public.create_organization_invitation(org,admin,'other@example.test',repeat('1',64))->>'invitation_id')::uuid;
+ perform public.change_organization_member(org,root,second_admin,0,'organization_admin','active');
+ perform public.change_organization_member(org,second_admin,admin,1,'organization_member','active');
+ begin perform public.accept_organization_invitation(org,other,pending,repeat('1',64)); raise exception 'old inviter authority allowed'; exception when insufficient_privilege then null; end;
+ assert (select count(*)=3 from public.organization_memberships where organization_id=org);
+ begin perform token_hash from public.organization_invitations; raise exception 'token hashes readable'; exception when insufficient_privilege then null; end;
+ begin update public.organization_invitations set status='revoked'; raise exception 'direct invitation write allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+do $$ begin
+ assert (select count(*)=4 from public.client_memberships);
+ assert not has_function_privilege('authenticated','public.accept_organization_invitation(uuid,uuid,uuid,text)','EXECUTE');
+ assert not has_function_privilege('anon','public.create_organization_invitation(uuid,uuid,text,text)','EXECUTE');
+ assert not exists(select 1 from public.organization_audit_events where after_state::text like '%token_hash%' or after_state::text like '%@example.test%');
+end $$;
+select 'organization invitation assertions passed' as result;
+
+-- Expired pending tokens are rejected and may be revoked for replacement.
+set role service_role;
+select public.create_organization_invitation(
+ (select id from public.organizations where name='Other invite fixture'),
+ '15151515-1515-4515-8515-151515151515','other@example.test',repeat('2',64));
+reset role;
+update public.organization_invitations set expires_at=clock_timestamp()-interval '1 second'
+ where organization_id=(select id from public.organizations where name='Other invite fixture');
+set role service_role;
+do $$
+declare org uuid; invite_id uuid;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ select id into invite_id from public.organization_invitations where organization_id=org and status='pending';
+ begin perform public.accept_organization_invitation(org,'13131313-1313-4313-8313-131313131313',invite_id,repeat('2',64)); raise exception 'expired invitation allowed'; exception when insufficient_privilege then null; end;
+ perform public.revoke_organization_invitation(org,'15151515-1515-4515-8515-151515151515',invite_id);
+ perform public.create_organization_invitation(org,'15151515-1515-4515-8515-151515151515','other@example.test',repeat('3',64));
+end $$;
+reset role;
+select 'organization invitation expiry assertions passed' as result;

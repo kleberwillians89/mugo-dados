@@ -1,18 +1,38 @@
 """Dormant organization administration API. Not an operational tenant resolver."""
 from __future__ import annotations
 
+import hashlib
 import os
+import secrets
 from typing import Literal
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
 from services.auth import get_user_from_bearer
-from services.ig_supabase import sb_rpc
+from services.ig_supabase import sb_rpc, mcp_safe_errors
 
-router = APIRouter(prefix="/api/organizations", tags=["organizations"])
+class OrganizationRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def handle(request):
+            try:
+                response = await handler(request)
+            except RequestValidationError:
+                # Never echo invitation secrets or identity fields in validation errors.
+                raise HTTPException(422, "Confira os dados enviados.") from None
+            response.headers["Cache-Control"] = "no-store"
+            return response
+
+        return handle
+
+
+router = APIRouter(prefix="/api/organizations", tags=["organizations"], route_class=OrganizationRoute)
 # Deliberately no wildcard, global enable switch or fallback to X-Client-Id.
 PILOT_ENV = "ORGANIZATION_ADMIN_PILOT_IDS"
 
@@ -48,6 +68,14 @@ async def pilot_actor(organization_id: UUID, authorization: str | None = Header(
 
 
 async def _call(function: str, args: dict) -> dict:
+    privacy = mcp_safe_errors.set(True)
+    try:
+        return await _call_private(function, args)
+    finally:
+        mcp_safe_errors.reset(privacy)
+
+
+async def _call_private(function: str, args: dict) -> dict:
     try:
         result = await sb_rpc(function, args)
     except httpx.HTTPStatusError as exc:
@@ -98,4 +126,46 @@ async def change_client(organization_id: UUID, client_id: str, body: ClientChang
     return await _call("change_organization_client", {
         "p_org": str(organization_id), "p_actor_id": actor, "p_client_id": client_id,
         "p_expected_version": body.expected_version, "p_status": body.status,
+    })
+
+
+class InvitationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+class InvitationAccept(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    token: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+@router.post("/{organization_id}/invitations", status_code=201)
+async def create_invitation(organization_id: UUID, body: InvitationCreate,
+                            actor: str = Depends(pilot_actor)):
+    token = secrets.token_urlsafe(32)
+    result = await _call("create_organization_invitation", {
+        "p_org": str(organization_id), "p_actor_id": actor,
+        "p_email": body.email.strip().lower(),
+        "p_token_hash": hashlib.sha256(token.encode("ascii")).hexdigest(),
+    })
+    # Return only the one-time secret. Never persist, log or place it in a URL.
+    return {**result, "token": token}
+
+
+@router.post("/{organization_id}/invitations/{invitation_id}/accept")
+async def accept_invitation(organization_id: UUID, invitation_id: UUID, body: InvitationAccept,
+                            actor: str = Depends(pilot_actor)):
+    return await _call("accept_organization_invitation", {
+        "p_org": str(organization_id), "p_actor_id": actor,
+        "p_invitation_id": str(invitation_id),
+        "p_token_hash": hashlib.sha256(body.token.encode("ascii")).hexdigest(),
+    })
+
+
+@router.delete("/{organization_id}/invitations/{invitation_id}")
+async def revoke_invitation(organization_id: UUID, invitation_id: UUID,
+                            actor: str = Depends(pilot_actor)):
+    return await _call("revoke_organization_invitation", {
+        "p_org": str(organization_id), "p_actor_id": actor,
+        "p_invitation_id": str(invitation_id),
     })

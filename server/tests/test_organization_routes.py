@@ -75,3 +75,53 @@ class OrganizationRouteTests(unittest.TestCase):
         for result in (None, [], "unexpected"):
             with patch.dict(os.environ, {routes.PILOT_ENV: ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id": ACTOR})), patch.object(routes, "sb_rpc", AsyncMock(return_value=result)):
                 self.assertEqual(self.client.get(URL + "/roster", headers=HEADERS).status_code,503)
+
+    def test_invitation_secret_is_hashed_and_not_returned_in_roster(self):
+        import hashlib
+        secret = "a" * 43
+        invitation = "33333333-3333-4333-8333-333333333333"
+        expected_hash = hashlib.sha256(secret.encode("ascii")).hexdigest()
+        with patch.dict(os.environ, {routes.PILOT_ENV: ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id": ACTOR})), patch.object(routes.secrets, "token_urlsafe", return_value=secret), patch.object(routes, "sb_rpc", AsyncMock(return_value={"invitation_id": invitation, "status": "pending"})) as rpc:
+            response = self.client.post(URL + "/invitations", json={"email": "Person@Example.test"}, headers=HEADERS)
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(response.json()["token"], secret)
+            rpc.assert_awaited_once_with("create_organization_invitation", {"p_org": ORG, "p_actor_id": ACTOR, "p_email": "person@example.test", "p_token_hash": expected_hash})
+            self.assertNotIn(secret, str(rpc.await_args))
+            rpc.reset_mock()
+            rpc.return_value = {"role":"organization_member", "user_id":ACTOR}
+            response = self.client.post(URL + "/invitations/" + invitation + "/accept", json={"token": secret}, headers=HEADERS)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn(secret, response.text)
+            rpc.assert_awaited_once_with("accept_organization_invitation", {"p_org": ORG, "p_actor_id": ACTOR, "p_invitation_id": invitation, "p_token_hash": expected_hash})
+            rpc.reset_mock()
+            self.assertEqual(self.client.delete(URL + "/invitations/" + invitation, headers=HEADERS).status_code, 200)
+            rpc.assert_awaited_once_with("revoke_organization_invitation", {"p_org": ORG, "p_actor_id": ACTOR, "p_invitation_id": invitation})
+
+    def test_invalid_invitation_fields_never_echo_secret(self):
+        invitation = "33333333-3333-4333-8333-333333333333"
+        secret = "private-fixture-secret"
+        with patch.dict(os.environ, {routes.PILOT_ENV: ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id": ACTOR})), patch.object(routes, "sb_rpc", AsyncMock()) as rpc:
+            for path, body in (
+                ("/invitations", {"email":"person@example.test", "role":"organization_admin"}),
+                ("/invitations", {"email":"invalid"}),
+                ("/invitations", {"email":"person@example.test", "actor_id":TARGET}),
+                ("/invitations/" + invitation + "/accept", {"token":secret}),
+                ("/invitations/" + invitation + "/accept", {"token":"a"*43, "email":"someone@example.test"}),
+            ):
+                response = self.client.post(URL + path, json=body, headers=HEADERS)
+                self.assertEqual(response.status_code, 422)
+                self.assertNotIn(secret, response.text)
+                self.assertNotIn("someone@example.test", response.text)
+            rpc.assert_not_awaited()
+
+    def test_rpc_transport_suppresses_sensitive_error_body(self):
+        async def check_privacy(*args):
+            self.assertTrue(routes.mcp_safe_errors.get())
+            raise RuntimeError("private fixture")
+
+        with patch.dict(os.environ, {routes.PILOT_ENV: ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id": ACTOR})), patch.object(routes, "sb_rpc", AsyncMock(side_effect=check_privacy)):
+            response = self.client.post(URL + "/invitations", json={"email":"person@example.test"}, headers=HEADERS)
+            self.assertEqual(response.status_code, 503)
+            self.assertNotIn("private fixture", response.text)
+        self.assertFalse(routes.mcp_safe_errors.get())
