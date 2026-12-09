@@ -13,6 +13,7 @@
 | 000185 | 20270201001300 | Arquivo do Kanban | #643 | 000178 | Integrada localmente; aplicação pendente |
 | 000186–000189 | A atribuir por arquivo | LinkedIn e Pinterest | A atribuir | Declarar na reserva individual | Faixa preferencial |
 | 000190 em diante | A atribuir por arquivo | Próximas funcionalidades | A atribuir | Declarar na reserva individual | Faixa planejada |
+| 000228 | 20270202003400 | organization_foundation | feat/organization-foundation | clients, auth.users | Reservada em draft; não aplicada |
 
 ## Coordenação entre Claude e Codex
 

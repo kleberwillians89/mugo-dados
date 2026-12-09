@@ -1,0 +1,31 @@
+name: Organization foundation (isolated PostgreSQL)
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/*_000228_*'
+      - 'server/tests/sql/organization_foundation.sql'
+      - '.github/workflows/organization-foundation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  organization-foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: fixture
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_foundation.sql
