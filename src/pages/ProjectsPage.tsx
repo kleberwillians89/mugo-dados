@@ -14,6 +14,7 @@ import Shell from "../components/Shell";
 import IntelInsightsPanel from "../components/intel/IntelInsightsPanel";
 import EventRadar from "../components/projects/EventRadar";
 import { EventSuppliers, SupplierBook } from "../components/projects/Suppliers";
+import { usePublishOpenItem } from "../components/mugoIA/openItem";
 import PageHeader from "../components/data/PageHeader";
 import "../styles/studio.css";
 import "../styles/process-entry.css";
@@ -72,6 +73,7 @@ export default function ProjectsPage({ kind, canGenerateIntel = false, goals = n
   }, []) as Run;
   const replace = (p: Project) => setProjects((list) => [p, ...list.filter((x) => x.id !== p.id)]);
   const current = useMemo(() => projects.find((p) => p.id === openId) || null, [projects, openId]);
+  usePublishOpenItem(kind, current?.id, current?.title);
 
   async function move(p: Project, status: ProjectStatus) {
     if(editPending || busy) return;

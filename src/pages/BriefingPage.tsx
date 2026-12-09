@@ -7,6 +7,7 @@ import { BRIEFING_ROLES, type BriefingRole } from "../app/studio";
 import { approveBrief, briefTask, createBrief, forwardBriefToRedacao, listBriefs, regenerateBrief, sendBrief, updateBrief,
   type Brief, type BriefDestination, type BriefPatch } from "../app/briefs";
 import Shell from "../components/Shell";
+import { usePublishOpenItem } from "../components/mugoIA/openItem";
 import PageHeader from "../components/data/PageHeader";
 import SocialTaskActions from "../components/studio/SocialTaskActions";
 import "../styles/studio.css";
@@ -69,6 +70,7 @@ export default function BriefingPage() {
   }
 
   const current = useMemo(() => briefs.find((b) => b.id === openId) || null, [briefs, openId]);
+  usePublishOpenItem("briefing", current?.id, current?.brief.title);
 
   return <Shell title="Briefing" variant="editorial"><div className="ds-page studioPage briefPage mugoBrand">
     <PageHeader company={getActiveClientName() || "empresa"} title="Briefing" />

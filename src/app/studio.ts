@@ -516,7 +516,7 @@ export type MugoIAAction = { tipo: "email" | "campanha_meta" | "briefing" | "wha
   criado?: { id: string; name?: string; route: AppRoute; label: string; status?: string; fotos?: number; espacos?: number } };
 export type MugoIAMeta = { attachments?: string[]; on_topic?: boolean; sources?: string[]; new_facts?: string[]; follow_ups?: string[]; coverage?: MugoIACoverage; web_sources?: MugoIAWebSource[]; web_status?: string; acao?: MugoIAAction; acoes?: MugoIAAction[] };
 export type MugoIAMessage = { id: string | null; role: "user" | "assistant"; content: string; created_at?: string; meta?: MugoIAMeta };
-export type MugoIAAnswer = { ok: true; id: string | null; user_message_id?: string; answer: string } & Required<Pick<MugoIAMeta, "on_topic" | "sources" | "new_facts" | "follow_ups">> & { coverage: MugoIACoverage; web_sources?: MugoIAWebSource[]; web_status?: string; acao?: MugoIAAction; acoes?: MugoIAAction[] };
+export type MugoIAAnswer = { ok: true; id: string | null; user_message_id?: string; conversation_id?: string; item?: { title: string } | null; answer: string } & Required<Pick<MugoIAMeta, "on_topic" | "sources" | "new_facts" | "follow_ups">> & { coverage: MugoIACoverage; web_sources?: MugoIAWebSource[]; web_status?: string; acao?: MugoIAAction; acoes?: MugoIAAction[] };
 /** Peças de uma resposta (pacote novo ou a proposta única das respostas antigas). */
 export function mugoIAActions(meta?: MugoIAMeta): MugoIAAction[] {
   return meta?.acoes?.length ? meta.acoes : meta?.acao ? [meta.acao] : [];
@@ -552,12 +552,21 @@ export function getMugoIA(conversationId: string, offset = 0) {
   return http<{ messages: MugoIAMessage[]; has_more: boolean }>(base(`/mugo-ia?${params}`), { cache: "no-store" });
 }
 
-export function askMugoIA(question: string, screen?: string, options?: { conversationId: string; attachments?: MugoIAAttachment[] }) {
+/** O que está aberto na tela: só tipo e id; o backend lê o conteúdo com a permissão da própria tela. */
+export type MugoIAItem = { type: "briefing" | "planejamento" | "evento"; id: string };
+
+export function askMugoIA(question: string, screen?: string, options?: { conversationId?: string; attachments?: MugoIAAttachment[]; item?: MugoIAItem | null }) {
   return http<MugoIAAnswer>(base("/mugo-ia"), {
     method: "POST",
-    body: JSON.stringify({ question, screen, conversation_id: options?.conversationId, attachments: options?.attachments }),
+    body: JSON.stringify({ question, screen, conversation_id: options?.conversationId, attachments: options?.attachments, item: options?.item || undefined }),
     timeoutMs: options?.attachments?.length ? 330_000 : 210_000,
   });
+}
+
+/** A conversa desta tela (e do item aberto): a mesma pessoa continua de onde parou. */
+export function getMugoIAForScreen(screen: string, item?: MugoIAItem | null) {
+  const params = new URLSearchParams({ screen, ...(item ? { item_type: item.type, item_id: item.id } : {}) });
+  return http<{ messages: MugoIAMessage[]; has_more: boolean; conversation_id?: string }>(base(`/mugo-ia?${params}`), { cache: "no-store" });
 }
 
 export function downloadMugoIAAttachment(messageId: string, index: number) {

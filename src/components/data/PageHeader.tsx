@@ -31,7 +31,7 @@ type Props = {
 export default function PageHeader({ title, subnav, dateline, controls, panel, controlsNote, back = true }: Props) {
   // Páginas públicas (link de aprovação do cliente) não têm Mugoverso para onde voltar.
   const showBack = back && typeof window !== "undefined" && !window.location.pathname.startsWith("/aprovar/");
-  // Telas de criação: a Mugô IA fica à mão no cabeçalho (o App diz qual tela é e se a pessoa pode usá-la).
+  // Todas as telas: a Mugô IA fica à mão no cabeçalho (o App diz qual tela é e se a pessoa pode usá-la).
   const assist = useContext(MugoIAAssistContext);
   const hasAssist = !!assist && !!ASSIST_SCREENS[assist.screen];
   return (
