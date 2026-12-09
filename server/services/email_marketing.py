@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import html as html_lib
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -96,8 +97,33 @@ def clean_settings(patch: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _require_owned_links(client_id: str, values: Iterable[Any]) -> None:
+    """Check literal managed URLs in structured fields or emitted HTML.
+
+    External URLs remain supported. Not a general HTML sanitizer or a
+    proof of ownership for arbitrary external hosts.
+    """
+    from .storage_identity import media_reference_allowed
+    for value in values:
+        text = html_lib.unescape(str(value or ""))
+        for match in re.finditer(r"""(?:https?://|(?<!:)//)[^\s<>"'()]+""", text, flags=re.I):
+            url = match.group(0)
+            if url.startswith("//"):
+                url = "https:" + url
+            if not media_reference_allowed(url, client_id):
+                raise EmailError("INVALID_MEDIA", "Arquivo fora do armazenamento autorizado desta empresa.")
+
+
+def _check_campaign_media(client_id: str, campaign: Dict[str, Any], settings: Dict[str, Any]) -> None:
+    urls = [settings.get("logo_url"), settings.get("store_url"), campaign.get("custom_html")]
+    for block in email_builder.normalize_design(campaign.get("design"))["blocks"]:
+        urls.extend((block.get("url"), block.get("href")))
+    _require_owned_links(client_id, urls)
+
+
 async def save_settings(client_id: str, patch: Dict[str, Any], *, user_id: Optional[str]) -> Dict[str, Any]:
     row = {"client_id": client_id, **clean_settings(patch), "updated_by": user_id, "updated_at": _now().isoformat()}
+    _check_campaign_media(client_id, {}, row)
     await sb_upsert(SETTINGS, [row], on_conflict="client_id")
     return await get_settings(client_id)
 
@@ -475,6 +501,7 @@ def public_campaign(campaign: Dict[str, Any]) -> Dict[str, Any]:
 
 async def save_campaign(client_id: str, body: Dict[str, Any], *, user_id: Optional[str], campaign_id: Optional[str] = None) -> Dict[str, Any]:
     patch = clean_campaign(body)
+    _check_campaign_media(client_id, patch, {})
     stamp = _now().isoformat()
     if campaign_id:
         current = await get_campaign(client_id, campaign_id)
@@ -519,6 +546,7 @@ def render_campaign(campaign: Dict[str, Any], settings: Dict[str, Any], contact:
     html, text = email_builder.render(campaign.get("design"), settings, variables, preheader=campaign.get("preheader") or "",
                                       custom_html=campaign.get("custom_html"))
     subject = email_builder.fill(_text(campaign.get("subject"), 200), variables) or _text(campaign.get("name"), 120)
+    _require_owned_links(client_id, (html,))
     return subject, html, text
 
 
@@ -567,6 +595,10 @@ async def campaign_preflight(client_id: str, campaign_id: str) -> Dict[str, Any]
     settings = await get_settings(client_id)
     blockers: List[str] = []
     warnings: List[str] = []
+    try:
+        _check_campaign_media(client_id, campaign, settings)
+    except EmailError as exc:
+        blockers.append(exc.message)
     if not approval_valid(campaign, settings):
         blockers.append("A versão atual precisa de Aprovação Interna.")
     if not _text(campaign.get("subject")):
@@ -595,6 +627,7 @@ async def schedule(client_id: str, campaign_id: str, when: Optional[str], expect
     settings = await get_settings(client_id)
     if not approval_valid(campaign, settings):
         raise EmailError("APPROVAL_REQUIRED", "A versão atual precisa de Aprovação Interna.", 409)
+    _check_campaign_media(client_id, campaign, settings)
     sender(settings)
     # Não agenda uma campanha vazia; a lista é reavaliada no job de envio.
     size = (await audience_preview(client_id, campaign.get("audience") or {}))["count"]
@@ -674,6 +707,7 @@ async def invalidate_dispatch(client_id: str, campaign: Dict[str, Any]) -> None:
 async def _process_campaign(campaign: Dict[str, Any], client_id: str) -> Dict[str, Any]:
     cid, campaign_id = client_id, campaign["id"]
     settings = await get_settings(cid)
+    _check_campaign_media(cid, campaign, settings)
     if not campaign.get("legacy_dispatch") and not approval_valid(campaign, settings):
         await invalidate_dispatch(cid, campaign)
         return {"sent": 0}

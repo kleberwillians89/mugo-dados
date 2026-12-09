@@ -172,6 +172,12 @@ async def _template(client_id: str, name: str, language: str) -> Dict[str, Any]:
     return match
 
 
+def _check_media(client_id: str, url: Optional[str]) -> None:
+    from .storage_identity import media_reference_allowed
+    if url and not media_reference_allowed(url, client_id):
+        raise BulkSendError("Arquivo fora do armazenamento autorizado desta empresa.")
+
+
 def _check_template(template: Dict[str, Any], header_media_url: Optional[str]) -> None:
     if int(template.get("variables") or 0) > 1:
         raise BulkSendError("O disparo em massa aceita modelos com até 1 variável ({{1}} vira o primeiro nome). "
@@ -186,6 +192,7 @@ async def send_test(client_id: str, *, phone: str, template_name: str, language:
                     header_media_url: Optional[str], recipient_name: Optional[str] = None) -> bool:
     from .whatsapp_native import WhatsAppNativeError, send_template
 
+    _check_media(client_id, header_media_url)
     digits = normalize_phone(phone)
     if not digits:
         raise BulkSendError("Informe um número válido com DDD ou com DDI e +.")
@@ -254,6 +261,7 @@ async def start(client_id: str, draft_id: str, scheduled_at: Optional[str] = Non
     """Põe a campanha na fila (agora ou na data agendada). Quem envia é o job ``whatsapp-bulk-due``."""
     from .whatsapp_native import _active_number, WhatsAppNativeError
     draft = await _draft(client_id, draft_id)
+    _check_media(client_id, draft.get("header_media_url"))
     status = draft.get("status") or "draft"
     if status == "sent":
         raise BulkSendError("Esta campanha já foi enviada para todos.")
@@ -310,6 +318,7 @@ async def process_due(now: Optional[datetime] = None) -> Dict[str, Any]:
             continue  # outra execução pegou antes
         client_id = draft["client_id"]
         try:
+            _check_media(client_id, draft.get("header_media_url"))
             template = await _template(client_id, draft["template_name"], draft["language"])
             _check_template(template, draft.get("header_media_url"))
             people = await recipients(client_id, draft.get("audience_provider") or "all", draft.get("audience_selection"))
@@ -344,6 +353,7 @@ async def _previous_template_phones(client_id: str, draft: Dict[str, Any], keys:
 async def run(client_id: str, draft: Dict[str, Any], people: List[Dict[str, str]], variables: int,
               header: Optional[Dict[str, str]] = None) -> Dict[str, int]:
     from .whatsapp_native import WhatsAppNativeError, send_template
+    _check_media(client_id, (header or {}).get("link"))
     draft_id = str(draft["id"])
     try:
         done_rows = await _pages(SENDS, "phone_hash,phone_key,status", {

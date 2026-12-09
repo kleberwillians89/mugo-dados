@@ -145,6 +145,16 @@ def ad_units(ad: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [first, *(ad.get("extra_ads") or [])]
 
 
+def _require_owned_media(client_id: str, ad: Dict[str, Any]) -> None:
+    """Reject managed media from another tenant, before provider work."""
+    from .storage_identity import media_reference_allowed
+    for unit in ad_units(ad):
+        urls = [unit.get("image_url"), unit.get("video_url")]
+        urls.extend(card.get("image_url") for card in unit.get("cards") or [])
+        if any(url and not media_reference_allowed(url, client_id) for url in urls):
+            raise StudioError("AD_NOT_READY", "Arquivo fora do armazenamento autorizado desta empresa.")
+
+
 def unit_key(unit: Dict[str, Any]) -> str:
     """Identidade de um anúncio pela arte (para retomar certo mesmo se a ordem mudar ou um anúncio sair)."""
     if unit["format"] == "carousel":
@@ -439,6 +449,7 @@ async def save_draft(client_id: str, draft_id: str, data: Dict[str, Any]) -> Dic
     payload = clean_payload(data)
     if payload["ad"]["calendar_item_id"] and not payload["ad"]["image_url"]:
         payload["ad"]["image_url"] = await _calendar_art(client_id, payload["ad"]["calendar_item_id"])
+    _require_owned_media(client_id, payload["ad"])
     from .media_proposals import draft_filters
     rows = await sb_update(TABLE, filters=draft_filters(client_id, draft_id, row),
                            patch={"payload": payload, "status": "rascunho", "error": None, "updated_at": _now()})
@@ -482,6 +493,7 @@ async def duplicate_draft(client_id: str, draft_id: str, user_id: str, *, into_c
     else:
         name = _text(new_payload["name"] + " · cópia", LIMITS["name"])
     new_payload["name"] = name
+    _require_owned_media(client_id, new_payload["ad"])
     inserted = await sb_insert(TABLE, {
         "client_id": client_id,
         "month": original.get("month"),
@@ -1173,6 +1185,7 @@ async def edit_live_single_image(client_id: str, draft_id: str, updated_ad: Dict
     candidate["media_type"] = "image"
     candidate["instagram_post_id"] = None
     normalized = clean_payload({**payload, "ad": candidate})["ad"]
+    _require_owned_media(client_id, normalized)
     if not normalized.get("image_url") or not normalized.get("primary_text") or not normalized.get("link"):
         raise StudioError("AD_NOT_READY", "Informe imagem, texto principal e link de destino.")
     if normalized.get("cta") not in CTAS:
@@ -1998,6 +2011,7 @@ async def publish(client_id: str, draft_id: str, *, proposal_version: str | None
     if row.get("status") == "publicada":
         raise StudioError("AD_ALREADY_PUBLISHED")
     payload = clean_payload(row.get("payload") or {})
+    _require_owned_media(client_id, payload["ad"])
     missing = readiness(payload)
     if missing:
         raise StudioError("AD_NOT_READY", "Falta: " + "; ".join(missing))
