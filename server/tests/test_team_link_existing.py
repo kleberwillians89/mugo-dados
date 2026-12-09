@@ -60,6 +60,7 @@ class Harness(unittest.IsolatedAsyncioTestCase):
 
         with ExitStack() as stack:
             stack.enter_context(patch.object(team_admin, "_admin_request", self.admin_request))
+            stack.enter_context(patch("services.member_departments.global_department_admin", AsyncMock(side_effect=lambda uid: uid == TEAM["user_id"])))
             stack.enter_context(patch.object(team_admin, "_members", members))
             stack.enter_context(patch.object(team_admin, "_internal_team_user_ids", internal_ids))
             stack.enter_context(patch.object(team_admin, "_membership", membership))

@@ -383,11 +383,23 @@ async def remove_member(*, client_id: str, actor: Dict[str, Any], user_id: str) 
 
 # ------------------------------------------------------------------ vincular conta que já existe (equipe Mugô)
 
+async def _require_global_directory(actor: Dict[str, Any]) -> None:
+    """A linked account manager is not a global directory administrator."""
+    from .member_departments import global_department_admin
+    if not actor.get("team") or not actor.get("user_id"):
+        raise AccessError("TEAM_LINK_NOT_ALLOWED", "Só a administração global da Mugô vincula contas existentes.", status_code=403)
+    try:
+        allowed = await global_department_admin(actor["user_id"])
+    except Exception:
+        raise AccessError("TEAM_DIRECTORY_UNAVAILABLE", "Não foi possível verificar a autorização global.", status_code=503) from None
+    if not allowed:
+        raise AccessError("TEAM_LINK_NOT_ALLOWED", "Só a administração global da Mugô vincula contas existentes.", status_code=403)
+
+
 async def search_linkable(*, client_id: str, actor: Dict[str, Any], query: Any) -> Dict[str, Any]:
     """Contas já cadastradas que ainda não estão nesta empresa. Só a equipe Mugô consulta: o admin de um cliente
     nunca vê a lista geral de contas. Devolve no máximo 20, sem dado sensível."""
-    if not actor["team"]:
-        raise AccessError("TEAM_LINK_NOT_ALLOWED", "Só a equipe Mugô vincula contas que já existem.", status_code=403)
+    await _require_global_directory(actor)
     term = _text(query).lower()
     if len(term) < 2:
         return {"ok": True, "items": []}
@@ -419,8 +431,7 @@ async def link_existing(*, client_id: str, actor: Dict[str, Any], user_id: Any, 
       responsáveis e trabalha aqui; o papel global continua exatamente como estava.
     - Conta de cliente (de outra empresa): entra com o perfil escolhido, com as mesmas travas de concessão.
     """
-    if not actor["team"]:
-        raise AccessError("TEAM_LINK_NOT_ALLOWED", "Só a equipe Mugô vincula contas que já existem.", status_code=403)
+    await _require_global_directory(actor)
     uid = _text(user_id)
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", uid):
         raise AccessError("ACCESS_NOT_FOUND", "Conta não encontrada.", status_code=404)

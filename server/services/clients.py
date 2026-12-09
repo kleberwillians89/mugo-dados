@@ -12,7 +12,8 @@ from .client_lifecycle import is_operational
 async def list_clients_for_user(user_id: str, *, limit: int | None = None, fresh: bool = False) -> Dict[str, Any]:
     started = time.perf_counter()
     limit = max(1, min(100, int(limit))) if limit is not None else None
-    memberships = await sb_get_client_memberships(user_id, include_clients=False)
+    memberships = [r for r in await sb_get_client_memberships(user_id, include_clients=False)
+                   if r.get("status", "active") == "active" and r.get("user_id", user_id) == user_id]
 
     is_agency_admin = any(str(row.get("role") or "").strip() == "agency_admin" for row in memberships)
     from .platform_admin import is_platform_admin

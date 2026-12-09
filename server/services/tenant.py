@@ -46,7 +46,7 @@ async def _has_agency_admin_membership(user_id: str) -> bool:
     acessar empresas autorizadas, diferente de client_admin/viewer.
     """
     memberships = await sb_get_client_memberships(user_id)
-    return any(str(row.get("role") or "").strip() == "agency_admin" for row in memberships)
+    return any(str(row.get("role") or "").strip() == "agency_admin" and row.get("status", "active") == "active" for row in memberships)
 
 
 @measured("tenant", memo=True)
@@ -163,7 +163,7 @@ _REQUEST_CLIENT: ContextVar[Optional[str]] = ContextVar("mugo_request_client", d
 
 async def _client_role(user_id: str, client_id: str) -> str:
     memberships = await sb_get_client_memberships(user_id)
-    row = next((r for r in memberships if str(r.get("client_id") or "").strip() == client_id), None)
+    row = next((r for r in memberships if str(r.get("client_id") or "").strip() == client_id and r.get("status", "active") == "active"), None)
     return str((row or {}).get("role") or "").strip()
 
 

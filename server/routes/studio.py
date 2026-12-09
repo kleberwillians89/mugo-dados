@@ -2423,7 +2423,7 @@ async def upload_mugo_ia_attachment_part(client_id: str, upload_id: UUID, body: 
                                          part: Annotated[int, Path(ge=0, lt=50)],
                                          authorization: str | None = Header(default=None)):
     from services.mugo_ia import stage_attachment_part
-    cid = await require_client_read(client_id, authorization)
+    cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
     uid = await require_user_id(authorization)
     try:
         await stage_attachment_part(cid, uid, str(upload_id), part, body.data)
