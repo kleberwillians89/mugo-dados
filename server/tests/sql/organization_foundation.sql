@@ -11,10 +11,12 @@ create table auth.users(id uuid primary key,email text,email_confirmed_at timest
 grant select,update on auth.users to migrator;
 create table public.clients(id text primary key,name text not null,status text not null default 'active');
 grant select on public.clients to service_role,migrator;
-create table public.client_memberships(user_id uuid,client_id text,role text,status text,unique(user_id,client_id));
+grant update on public.clients to migrator;
+create table public.client_memberships(user_id uuid,client_id text,role text,status text,id uuid primary key default gen_random_uuid(),permission_preset text,view_all boolean not null default false,access_total boolean not null default false,updated_at timestamptz default now(),username text,unique(user_id,client_id));
 create table public.platform_admins(user_id uuid primary key,role text not null);
-create table public.client_member_permissions(user_id uuid,client_id text,permission_code text);
-create table public.tenant_commercial_modules(client_id text primary key,operation_mode text,version bigint);
+create table public.client_member_permissions(user_id uuid,client_id text,permission_code text,granted boolean not null default true,primary key(client_id,user_id,permission_code));
+create table public.tenant_commercial_modules(client_id text primary key,operation_mode text,version bigint,module_keys jsonb not null default '[]'::jsonb);
+create table public.user_invitations(email text,client_id text,accepted_at timestamptz,revoked_at timestamptz,expires_at timestamptz);
 grant select on public.tenant_commercial_modules,public.client_member_permissions to service_role;
 grant select,update on public.client_member_permissions to migrator;
 grant select,update on public.platform_admins,public.client_memberships to migrator;
@@ -25,7 +27,18 @@ insert into public.clients(id,name) select x,x from unnest(array['shop1','shop2'
 insert into public.client_memberships values ('11111111-1111-4111-8111-111111111111','legacy','viewer','active'),('44444444-4444-4444-8444-444444444444','shop1','client_admin','active'),('33333333-3333-4333-8333-333333333333','shop2','viewer','active');
 insert into auth.users(id) values ('66666666-6666-4666-8666-666666666666'),('77777777-7777-4777-8777-777777777777'),('88888888-8888-4888-8888-888888888888');
 insert into public.platform_admins values ('66666666-6666-4666-8666-666666666666','platform_admin');
+alter table public.client_memberships owner to migrator;
+alter table public.client_member_permissions owner to migrator;
+alter table public.tenant_commercial_modules owner to migrator;
+alter table public.user_invitations owner to migrator;
+grant select,insert,update,delete on public.client_memberships,public.client_member_permissions,public.tenant_commercial_modules,public.user_invitations to service_role;
 set role migrator;
+\ir ../../../supabase/migrations/20270202001200_000206_independent_delegation_atomic.sql
+\ir ../../../supabase/migrations/20270202001300_000207_independent_member_lifecycle.sql
+\ir ../../../supabase/migrations/20270202001400_000208_independent_member_create.sql
+\ir ../../../supabase/migrations/20270202001500_000209_independent_local_admin.sql
+\ir ../../../supabase/migrations/20270202001600_000210_independent_admin_permissions.sql
+\ir ../../../supabase/migrations/20270202001700_000211_independent_legacy_fence.sql
 alter default privileges in schema public grant all on tables to anon,authenticated,service_role;
 \ir ../../../supabase/migrations/20270202003400_000228_organization_foundation.sql
 do $$ begin
@@ -476,3 +489,173 @@ do $$ begin
  assert not has_function_privilege('anon','public.read_organization_operational_state(uuid,uuid,uuid)','EXECUTE');
 end $$;
 select 'organization operational-state assertions passed' as result;
+
+-- Real canonical writer with the actual 000211 independent write fence.
+-- The organization owns only the newly created membership UUID, never an
+-- existing direct membership or existing overrides.
+insert into auth.users(id,email,email_confirmed_at) values
+ ('19191919-1919-4919-8919-191919191919','operational@example.test',now()),
+ ('20202020-2020-4020-8020-202020202020','operational2@example.test',now()),
+ ('21212121-2121-4121-8121-212121212121','latent@example.test',now());
+insert into public.organization_memberships(organization_id,user_id,role)
+ select id,u,'organization_member' from public.organizations cross join
+ (values ('19191919-1919-4919-8919-191919191919'::uuid),('20202020-2020-4020-8020-202020202020'::uuid),('21212121-2121-4121-8121-212121212121'::uuid),('44444444-4444-4444-8444-444444444444'::uuid)) as users(u)
+ where name='Other invite fixture';
+-- The existing fence requires a real local admin before activation.
+insert into public.client_memberships(user_id,client_id,role,status,permission_preset,view_all,access_total)
+ values('44444444-4444-4444-8444-444444444444','org-unit-e','client_admin','active','administrador',true,true);
+update public.tenant_commercial_modules set module_keys='["meta","social_media","reports"]' where client_id='org-unit-e';
+insert into public.client_member_permissions(user_id,client_id,permission_code,granted) values('21212121-2121-4121-8121-212121212121','org-unit-e','meta.view',true);
+update public.tenant_commercial_modules set membership_guard_enabled=true where client_id='org-unit-e';
+insert into public.client_memberships(user_id,client_id,role,status)
+ values('19191919-1919-4919-8919-191919191919','foreign','viewer','active');
+set role service_role;
+do $$
+declare
+ org uuid; admin uuid:='15151515-1515-4515-8515-151515151515';
+ target uuid:='19191919-1919-4919-8919-191919191919';
+ target2 uuid:='20202020-2020-4020-8020-202020202020';
+ local_admin uuid:='44444444-4444-4444-8444-444444444444';
+ root uuid:='66666666-6666-4666-8666-666666666666';
+ link uuid; link2 uuid; result jsonb; snapshot jsonb;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ begin perform public.change_organization_operational_access(org,target,target2,'org-unit-e',1,1,4,null,array['meta.view']); raise exception 'employee grant accepted'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_operational_access(org,admin,target,'foreign',1,1,1,null,array['meta.view']); raise exception 'foreign grant accepted'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_operational_access(org,admin,target,'org-unit-d',1,1,1,null,array['meta.view']); raise exception 'unfenced grant accepted'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,3,null,array['meta.view']); raise exception 'stale contract accepted'; exception when serialization_failure then null; end;
+ begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['google.view']); raise exception 'uncontracted grant accepted'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['team.edit']); raise exception 'admin grant accepted'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['social_report.generate']); raise exception 'paid grant accepted'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['calendar.view']); raise exception 'implicit approval grant accepted'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_operational_access(org,admin,'18181818-1818-4818-8818-181818181818','org-unit-e',1,1,4,null,array['meta.view']); raise exception 'pending account granted'; exception when insufficient_privilege then null; end;
+ result:=public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['meta.view','social_media.view','social_media.edit']);
+ link:=(result->>'membership_id')::uuid;
+ assert result->>'status'='active';
+ assert (select status='active' and role='viewer' and not view_all and not access_total and permission_preset='personalizado'
+  from public.client_memberships where id=link);
+ assert (select count(*)=3 from public.client_member_permissions where client_id='org-unit-e' and user_id=target and granted);
+ assert (select membership_id=link from public.organization_operational_links where client_id='org-unit-e' and user_id=target);
+ assert (select x->>'access_origin'='organization' and x->>'state'='organization_managed'
+  from jsonb_array_elements(public.read_organization_operational_state(org,admin,target)->'clients') x where x->>'client_id'='org-unit-e');
+ begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,null,array['meta.view']); raise exception 'duplicate grant accepted'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_operational_access(org,admin,local_admin,'org-unit-e',1,1,4,null,array['meta.view']); raise exception 'direct membership adopted'; exception when insufficient_privilege then null; end;
+ begin update public.client_memberships set role='client_admin' where id=link; raise exception 'legacy role elevation allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_operational_access(org,admin,'21212121-2121-4121-8121-212121212121','org-unit-e',1,1,4,null,array['meta.view']); raise exception 'latent override adopted'; exception when insufficient_privilege then null; end;
+ -- Even a previously approved independent writer may not alter this grant.
+ snapshot:=public.read_independent_delegation_state('org-unit-e',local_admin,target);
+ begin perform public.save_independent_delegation('org-unit-e',local_admin,target,snapshot,array['meta.view']); raise exception 'independent writer overwrote owned grant'; exception when insufficient_privilege then null; end;
+ begin update public.tenant_commercial_modules set membership_guard_enabled=false where client_id='org-unit-e'; raise exception 'fence disabled with active grant'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',null,null,null,gen_random_uuid(),null); raise exception 'wrong membership revoked'; exception when insufficient_privilege then null; end;
+ -- Editing retains the same canonical ID and rejects stale selections.
+ result:=public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,link,array['meta.view'],array['meta.view','social_media.view','social_media.edit']);
+ assert (result->>'membership_id')::uuid=link;
+ assert (select count(*)=1 from public.client_member_permissions where client_id='org-unit-e' and user_id=target and granted);
+ assert (select x->'organization_codes'='["meta.view"]'::jsonb from jsonb_array_elements(public.read_organization_operational_state(org,admin,target)->'clients') x where x->>'client_id'='org-unit-e');
+ begin perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,1,4,link,array['meta.view'],array['meta.view','social_media.view']); raise exception 'stale rights edit accepted'; exception when serialization_failure then null; end;
+ assert (select count(*)=1 from public.organization_audit_events where organization_id=org and event_type='operational_changed');
+ -- Member deactivation revokes exactly the organization-owned canonical row.
+ perform public.change_organization_member(org,admin,target,1,'organization_member','inactive');
+ assert not exists(select 1 from public.client_memberships where id=link);
+ assert not exists(select 1 from public.client_member_permissions where client_id='org-unit-e' and user_id=target);
+ assert not exists(select 1 from public.organization_operational_links where client_id='org-unit-e' and user_id=target);
+ assert exists(select 1 from public.client_memberships where client_id='foreign' and user_id=target and status='active');
+ result:=public.change_organization_operational_access(org,admin,target2,'org-unit-e',1,1,4,null,array['meta.view']);
+ link2:=(result->>'membership_id')::uuid;
+ -- Explicit revocation, then grant again with a new immutable UUID.
+ perform public.change_organization_operational_access(org,admin,target2,'org-unit-e',null,null,null,link2,null);
+ assert not exists(select 1 from public.client_memberships where id=link2);
+ result:=public.change_organization_operational_access(org,admin,target2,'org-unit-e',1,1,4,null,array['meta.view']);
+ assert (result->>'membership_id')::uuid<>link2;
+ -- Detaching the client revokes only organization-origin grants.
+ perform public.change_organization_client(org,root,'org-unit-e',1,'inactive');
+ assert not exists(select 1 from public.organization_operational_links where client_id='org-unit-e');
+ assert not exists(select 1 from public.client_memberships where client_id='org-unit-e' and user_id=target2);
+ assert exists(select 1 from public.client_memberships where client_id='org-unit-e' and user_id=local_admin and access_total);
+ assert (select count(*)=3 from public.organization_audit_events where organization_id=org and event_type='operational_granted');
+ assert (select count(*)=3 from public.organization_audit_events where organization_id=org and event_type='operational_revoked');
+ assert not exists(select 1 from mugo_admin_private.membership_writer_scope);
+end $$;
+reset role;
+do $$ begin
+ assert not exists(select 1 from mugo_organization_private.operational_writer_scope);
+ assert not has_function_privilege('authenticated','public.change_organization_operational_access(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[])','EXECUTE');
+ assert not has_table_privilege('service_role','public.organization_operational_links','INSERT');
+end $$;
+select 'organization canonical grant/revoke assertions passed' as result;
+
+-- Late failure must roll back the canonical membership, overrides, markers and
+-- provenance, and failed bulk revocation must keep both member and access.
+update public.organization_clients set status='active',version=version+1
+ where organization_id=(select id from public.organizations where name='Other invite fixture') and client_id='org-unit-e';
+create function public.fixture_reject_owned_audit() returns trigger language plpgsql as $$
+begin
+ if new.event_type in ('operational_granted','operational_revoked') then
+  raise exception 'fixture owned audit failure' using errcode='P0001';
+ end if;
+ return new;
+end;
+$$;
+create trigger fixture_reject_owned_audit before insert on public.organization_audit_events
+ for each row execute function public.fixture_reject_owned_audit();
+set role service_role;
+do $$
+declare org uuid; admin uuid:='15151515-1515-4515-8515-151515151515'; target uuid:='20202020-2020-4020-8020-202020202020';
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ begin
+  perform public.change_organization_operational_access(org,admin,target,'org-unit-e',1,3,4,null,array['meta.view']);
+  raise exception 'audit failure did not block grant' using errcode='XX000';
+ exception when raise_exception then assert sqlerrm='fixture owned audit failure'; end;
+ assert not exists(select 1 from public.organization_operational_links where user_id=target);
+ assert not exists(select 1 from public.client_memberships where client_id='org-unit-e' and user_id=target);
+ assert not exists(select 1 from public.client_member_permissions where client_id='org-unit-e' and user_id=target);
+end $$;
+reset role;
+drop trigger fixture_reject_owned_audit on public.organization_audit_events;
+set role service_role;
+select public.change_organization_operational_access(
+ (select id from public.organizations where name='Other invite fixture'),
+ '15151515-1515-4515-8515-151515151515','20202020-2020-4020-8020-202020202020',
+ 'org-unit-e',1,3,4,null,array['meta.view']);
+reset role;
+create trigger fixture_reject_owned_audit before insert on public.organization_audit_events
+ for each row execute function public.fixture_reject_owned_audit();
+set role service_role;
+do $$
+declare org uuid; admin uuid:='15151515-1515-4515-8515-151515151515'; target uuid:='20202020-2020-4020-8020-202020202020';
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ begin
+  perform public.change_organization_member(org,admin,target,1,'organization_member','inactive');
+  raise exception 'audit failure did not block deactivation' using errcode='XX000';
+ exception when raise_exception then assert sqlerrm='fixture owned audit failure'; end;
+ assert (select status='active' and version=1 from public.organization_memberships where organization_id=org and user_id=target);
+ assert exists(select 1 from public.organization_operational_links where organization_id=org and user_id=target);
+ assert exists(select 1 from public.client_memberships where client_id='org-unit-e' and user_id=target and status='active');
+ assert exists(select 1 from public.client_member_permissions where client_id='org-unit-e' and user_id=target and permission_code='meta.view');
+end $$;
+reset role;
+drop trigger fixture_reject_owned_audit on public.organization_audit_events;
+drop function public.fixture_reject_owned_audit();
+-- Direct lifecycle writes cannot commit with orphaned managed access.
+do $$
+begin
+ begin
+  update public.organizations set status='inactive' where name='Other invite fixture';
+  set constraints all immediate;
+  raise exception 'orphan grant survived org deactivation';
+ exception when insufficient_privilege then null; end;
+ assert (select status='active' from public.organizations where name='Other invite fixture');
+end $$;
+set role service_role;
+select public.change_organization_member(
+ (select id from public.organizations where name='Other invite fixture'),
+ '15151515-1515-4515-8515-151515151515','20202020-2020-4020-8020-202020202020',1,'organization_member','inactive');
+reset role;
+do $$ begin
+ assert not exists(select 1 from public.organization_operational_links);
+ assert not exists(select 1 from mugo_organization_private.operational_writer_scope);
+ assert exists(select 1 from public.organization_audit_events where event_type='operational_revoked' and before_state->'codes'='["meta.view"]'::jsonb);
+end $$;
+select 'organization operational rollback and lifecycle assertions passed' as result;

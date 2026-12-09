@@ -138,3 +138,34 @@ class OrganizationRouteTests(unittest.TestCase):
             rpc.reset_mock()
             self.assertEqual(self.client.patch(path, headers=HEADERS, json={"access_total":True}).status_code, 405)
             rpc.assert_not_awaited()
+
+    def test_operational_writer_requires_separate_pilot_and_commercial_scope(self):
+        path = URL + "/members/" + TARGET + "/companies/shop1/access"
+        body = {"action":"grant", "expected_member_version":1,
+                "expected_association_version":2, "expected_contract_version":3,
+                "codes":["meta.view"]}
+        base = {routes.PILOT_ENV: ORG, "ORGANIZATION_OPERATIONAL_PILOT_IDS":"",
+                "COMMERCIAL_ENFORCEMENT_TENANTS":""}
+        with patch.dict(os.environ, base), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id":ACTOR})), patch.object(routes, "sb_rpc", AsyncMock()) as rpc:
+            self.assertEqual(self.client.patch(path, json=body, headers=HEADERS).status_code,404)
+            rpc.assert_not_awaited()
+        with patch.dict(os.environ, {**base,"ORGANIZATION_OPERATIONAL_PILOT_IDS":ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id":ACTOR})), patch.object(routes, "sb_rpc", AsyncMock()) as rpc:
+            self.assertEqual(self.client.patch(path, json=body, headers=HEADERS).status_code,403)
+            rpc.assert_not_awaited()
+        with patch.dict(os.environ, {**base,"ORGANIZATION_OPERATIONAL_PILOT_IDS":ORG,"COMMERCIAL_ENFORCEMENT_TENANTS":"shop1"}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id":ACTOR})), patch.object(routes, "sb_rpc", AsyncMock(return_value={"status":"active"})) as rpc:
+            self.assertEqual(self.client.patch(path,json=body,headers=HEADERS).status_code,200)
+            rpc.assert_awaited_once_with("change_organization_operational_access",{
+                "p_org":ORG,"p_actor":ACTOR,"p_target":TARGET,"p_client":"shop1",
+                "p_member_version":1,"p_client_version":2,"p_contract_version":3,
+                "p_expected_link":None,"p_codes":["meta.view"],"p_expected_codes":None})
+            rpc.reset_mock()
+            self.assertEqual(self.client.patch(path,json={**body,"actor_id":TARGET},headers=HEADERS).status_code,422)
+            self.assertEqual(self.client.patch(path,json={**body,"action":"edit","expected_link":TARGET},headers=HEADERS).status_code,422)
+            rpc.assert_not_awaited()
+            edited={**body,"action":"edit","expected_link":TARGET,"expected_codes":["google.view"]}
+            self.assertEqual(self.client.patch(path,json=edited,headers=HEADERS).status_code,200)
+            self.assertEqual(rpc.await_args.args[1]["p_expected_codes"],["google.view"])
+        # Withdrawal must not depend on the commercial grant switch.
+        with patch.dict(os.environ, {**base,"ORGANIZATION_OPERATIONAL_PILOT_IDS":ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id":ACTOR})), patch.object(routes, "sb_rpc", AsyncMock(return_value={"status":"revoked"})) as rpc:
+            self.assertEqual(self.client.patch(path,json={"action":"revoke","expected_link":TARGET},headers=HEADERS).status_code,200)
+            self.assertIsNone(rpc.await_args.args[1]["p_codes"])

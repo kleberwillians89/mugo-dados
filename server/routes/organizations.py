@@ -180,3 +180,52 @@ async def operational_state(organization_id: UUID, user_id: UUID,
         "p_org": str(organization_id), "p_actor_id": actor,
         "p_target_id": str(user_id),
     })
+
+
+class OperationalChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    action: Literal["grant", "edit", "revoke"]
+    expected_member_version: int | None = Field(default=None, ge=1, le=9007199254740991)
+    expected_association_version: int | None = Field(default=None, ge=1, le=9007199254740991)
+    expected_contract_version: int | None = Field(default=None, ge=1, le=9007199254740991)
+    expected_link: str | None = Field(default=None, max_length=36)
+    codes: list[str] | None = Field(default=None, max_length=40)
+    expected_codes: list[str] | None = Field(default=None, max_length=40)
+
+
+@router.patch("/{organization_id}/members/{user_id}/companies/{client_id}/access")
+async def change_operational_access(organization_id: UUID, user_id: UUID, client_id: str,
+                                    body: OperationalChange, actor: str = Depends(pilot_actor)):
+    from services.commercial_access import pilot_selected
+    from services.team_access import invalidate
+
+    # Explicit secondary allowlist; the organization pilot alone cannot grant
+    # operational access. Keep both allowlists empty before full homologation.
+    selected = {value.strip() for value in os.getenv("ORGANIZATION_OPERATIONAL_PILOT_IDS", "").split(",")}
+    if str(organization_id) not in selected:
+        raise HTTPException(404, "Recurso indisponível.")
+    try:
+        link = str(UUID(body.expected_link)) if body.expected_link is not None else None
+    except (ValueError, TypeError):
+        raise HTTPException(422, "Confira o vínculo informado.") from None
+    if body.action == "revoke":
+        if link is None or body.codes is not None or body.expected_codes is not None:
+            raise HTTPException(422, "Revogação inválida.")
+    else:
+        if not pilot_selected(client_id):
+            raise HTTPException(403, "Empresa ainda não habilitada para concessão operacional.")
+        if (body.expected_member_version is None or body.expected_association_version is None
+                or body.expected_contract_version is None or not body.codes
+                or (body.action == "grant" and (link is not None or body.expected_codes is not None))
+                or (body.action == "edit" and (link is None or not body.expected_codes))):
+            raise HTTPException(422, "Atualize o Cadastro antes de alterar os acessos.")
+    try:
+        return await _call("change_organization_operational_access", {
+            "p_org": str(organization_id), "p_actor": actor, "p_target": str(user_id),
+            "p_client": client_id, "p_member_version": body.expected_member_version,
+            "p_client_version": body.expected_association_version,
+            "p_contract_version": body.expected_contract_version,
+            "p_expected_link": link, "p_codes": body.codes, "p_expected_codes": body.expected_codes,
+        })
+    finally:
+        invalidate(client_id, str(user_id))

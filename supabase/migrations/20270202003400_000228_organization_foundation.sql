@@ -74,7 +74,7 @@ create table public.organization_audit_events (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete restrict,
   actor_user_id uuid not null,
-  event_type text not null check (event_type in ('created','member_changed','client_changed','invitation_created','invitation_revoked','invitation_accepted','provision_reserved','provision_linked')),
+  event_type text not null check (event_type in ('created','member_changed','client_changed','invitation_created','invitation_revoked','invitation_accepted','provision_reserved','provision_linked','operational_granted','operational_revoked','operational_changed')),
   target_id text not null,
   before_state jsonb,
   after_state jsonb not null,
@@ -481,6 +481,303 @@ $$;
 revoke all on function public.read_organization_roster(uuid,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.read_organization_roster(uuid,uuid) to service_role;
 
+-- Provenance only. Effective rights remain in the canonical membership and
+-- permission tables. A direct membership is never converted into an owned one.
+create table public.organization_operational_links (
+ organization_id uuid not null,
+ client_id text not null,
+ user_id uuid not null,
+ membership_id uuid not null unique references public.client_memberships(id) deferrable initially deferred,
+ created_at timestamptz not null default now(),
+ primary key(client_id,user_id),
+ foreign key(organization_id,user_id) references public.organization_memberships(organization_id,user_id) on delete restrict,
+ foreign key(organization_id,client_id) references public.organization_clients(organization_id,client_id) on delete restrict
+);
+alter table public.organization_operational_links enable row level security;
+revoke all on public.organization_operational_links from public, anon, authenticated, service_role;
+grant select on public.organization_operational_links to service_role;
+create table mugo_organization_private.operational_writer_scope (
+ backend_pid integer not null, transaction_id xid8 not null,
+ client_id text not null, user_id uuid not null,
+ previous_codes jsonb not null default '[]'::jsonb,
+ primary key(backend_pid,transaction_id,client_id,user_id)
+);
+alter table mugo_organization_private.operational_writer_scope enable row level security;
+revoke all on mugo_organization_private.operational_writer_scope from public, anon, authenticated, service_role;
+
+-- Preserve the independent fence. Its existing reviewed writers must not
+-- overwrite an organization-owned grant, even with their own valid marker.
+create function mugo_organization_private.guard_owned_operational_write()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare old_owned boolean:=false; new_owned boolean:=false; cid text; uid uuid;
+begin
+ if tg_op<>'INSERT' then
+  old_owned:=exists(select 1 from public.organization_operational_links where client_id=old.client_id and user_id=old.user_id);
+  cid:=old.client_id; uid:=old.user_id;
+ end if;
+ if tg_op<>'DELETE' then
+  new_owned:=exists(select 1 from public.organization_operational_links where client_id=new.client_id and user_id=new.user_id);
+  cid:=new.client_id; uid:=new.user_id;
+ end if;
+ if old_owned or new_owned then
+  if tg_op='UPDATE' and (old.client_id is distinct from new.client_id or old.user_id is distinct from new.user_id)
+  then raise exception 'organization_owned_access' using errcode='42501'; end if;
+  if not exists(select 1 from mugo_organization_private.operational_writer_scope
+    where backend_pid=pg_backend_pid() and transaction_id=pg_current_xact_id_if_assigned()
+      and client_id=cid and user_id=uid)
+  then raise exception 'organization_owned_access' using errcode='42501'; end if;
+ end if;
+ if tg_op='DELETE' then return old; end if;
+ return new;
+end;
+$$;
+revoke all on function mugo_organization_private.guard_owned_operational_write() from public, anon, authenticated, service_role;
+create trigger organization_owned_membership_guard before insert or update or delete on public.client_memberships
+ for each row execute function mugo_organization_private.guard_owned_operational_write();
+create trigger organization_owned_permission_guard before insert or update or delete on public.client_member_permissions
+ for each row execute function mugo_organization_private.guard_owned_operational_write();
+
+-- The contract fence cannot be switched off while a managed grant exists.
+create function mugo_organization_private.guard_owned_contract()
+returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if exists(select 1 from public.organization_operational_links where client_id=old.client_id) then
+  if tg_op='DELETE' then raise exception 'organization_owned_access' using errcode='42501'; end if;
+  if new.operation_mode is distinct from 'independent' or new.membership_guard_enabled is not true
+  then raise exception 'organization_owned_access' using errcode='42501'; end if;
+ end if;
+ if tg_op='DELETE' then return old; end if;
+ return new;
+end;
+$$;
+revoke all on function mugo_organization_private.guard_owned_contract() from public, anon, authenticated, service_role;
+create trigger organization_owned_contract_guard before update or delete on public.tenant_commercial_modules
+ for each row execute function mugo_organization_private.guard_owned_contract();
+
+-- Deferred check permits an atomic lifecycle command to revoke its grants in
+-- the same transaction, but prevents orphaned operational authority at commit.
+create function mugo_organization_private.check_owned_lifecycle()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare oid uuid;
+begin
+ if tg_table_name='organizations' then oid:=new.id; else oid:=new.organization_id; end if;
+ if exists(select 1 from public.organization_operational_links l
+   join public.organizations o on o.id=l.organization_id
+   join public.organization_clients c on c.organization_id=l.organization_id and c.client_id=l.client_id
+   join public.organization_memberships m on m.organization_id=l.organization_id and m.user_id=l.user_id
+   where l.organization_id=oid and (o.status<>'active' or c.status<>'active' or m.status<>'active'))
+ then raise exception 'organization_owned_access' using errcode='42501'; end if;
+ return null;
+end;
+$$;
+revoke all on function mugo_organization_private.check_owned_lifecycle() from public, anon, authenticated, service_role;
+create constraint trigger organization_owned_org_lifecycle after update on public.organizations
+ deferrable initially deferred for each row execute function mugo_organization_private.check_owned_lifecycle();
+create constraint trigger organization_owned_client_lifecycle after update on public.organization_clients
+ deferrable initially deferred for each row execute function mugo_organization_private.check_owned_lifecycle();
+create constraint trigger organization_owned_member_lifecycle after update on public.organization_memberships
+ deferrable initially deferred for each row execute function mugo_organization_private.check_owned_lifecycle();
+
+-- A deliberately narrow reviewed grant set. No local admin, opt-in paid
+-- generation, mixed-source or integration rights in this initial writer.
+create function mugo_organization_private.validate_operational_codes(p_codes text[],p_modules jsonb)
+returns void language plpgsql immutable security invoker set search_path='' as $$
+declare code text; required text[];
+begin
+ if p_codes is null or cardinality(p_codes)<1 or cardinality(p_codes)>40 or
+    cardinality(p_codes)<>(select count(distinct c) from unnest(p_codes)c) or jsonb_typeof(p_modules) is distinct from 'array'
+ then raise exception 'organization_invalid' using errcode='22023'; end if;
+ foreach code in array p_codes loop
+  required:=case code
+   when 'tasks.view' then array[]::text[] when 'tasks.edit' then array[]::text[] when 'tasks.all' then array[]::text[]
+   when 'tasks.approve' then array['social_media']
+   when 'calendar.view' then array['social_media'] when 'calendar.edit' then array['social_media']
+   when 'final_approval.view' then array['social_media'] when 'final_approval.edit' then array['social_media']
+   when 'social_media.view' then array['social_media'] when 'social_media.edit' then array['social_media']
+   when 'meta.view' then array['meta'] when 'google.view' then array['google'] when 'ecommerce.view' then array['ecommerce']
+   when 'customers.view' then array['crm','email_marketing'] when 'origins.view' then array['crm','whatsapp']
+   when 'media.view' then array['media'] when 'media.edit' then array['media']
+   when 'social_report.view' then array['reports'] when 'social_report.edit' then array['reports']
+   when 'clipping.view' then array['clipping','benchmark'] when 'clipping.edit' then array['clipping','benchmark']
+   when 'creators.view' then array['creators'] when 'creators.edit' then array['creators']
+   when 'engagement.view' then array['engagement'] when 'engagement.edit' then array['engagement']
+   else null end;
+  if required is null or (cardinality(required)>0 and not (p_modules ?| required))
+  then raise exception 'organization_denied' using errcode='42501'; end if;
+  if (code like '%.edit' or code in ('tasks.all','tasks.approve')) and not (split_part(code,'.',1)||'.view'=any(p_codes))
+  then raise exception 'organization_denied' using errcode='42501'; end if;
+ end loop;
+ if 'calendar.view'=any(p_codes) and not array['final_approval.view','final_approval.edit']<@p_codes
+ then raise exception 'organization_denied' using errcode='42501'; end if;
+end;
+$$;
+revoke all on function mugo_organization_private.validate_operational_codes(text[],jsonb) from public, anon, authenticated, service_role;
+
+-- Private preparation locks the same tenant and authority tables as the
+-- existing independent writer, plus the organization. The caller is the
+-- trusted server with the verified actor; never accept actor from browser.
+create function mugo_organization_private.prepare_operational_write(
+ p_org uuid,p_actor uuid,p_target uuid,p_client text,p_member_version bigint,p_client_version bigint,p_contract_version bigint,
+ p_expected_link uuid,p_codes text[],p_expected_codes text[])
+returns uuid language plpgsql security definer set search_path='' as $$
+declare oid uuid; target_version bigint; assoc_version bigint; contract public.tenant_commercial_modules%rowtype; owned public.organization_operational_links%rowtype;
+begin
+ if p_org is null or p_actor is null or p_target is null or p_actor=p_target or p_client is null
+ then raise exception 'organization_invalid' using errcode='22023'; end if;
+ if not pg_try_advisory_xact_lock(hashtextextended(p_client,2081))
+ then raise exception 'organization_conflict' using errcode='40001'; end if;
+ lock table public.platform_admins in share mode nowait;
+ lock table public.client_memberships,public.client_member_permissions in share row exclusive mode nowait;
+ lock table public.tenant_commercial_modules in share mode nowait;
+ perform 1 from public.organizations where id=p_org and status='active' for update nowait;
+ if not found then raise exception 'organization_denied' using errcode='42501'; end if;
+ if not mugo_organization_private.is_global(p_actor) and
+   (mugo_organization_private.is_internal(p_actor) or not exists(select 1 from public.organization_memberships
+      where organization_id=p_org and user_id=p_actor and role='organization_admin' and status='active'))
+ then raise exception 'organization_denied' using errcode='42501'; end if;
+ select * into contract from public.tenant_commercial_modules where client_id=p_client;
+ if contract.operation_mode is distinct from 'independent' or contract.membership_guard_enabled is not true
+ then raise exception 'organization_denied' using errcode='42501'; end if;
+ select * into owned from public.organization_operational_links where client_id=p_client and user_id=p_target;
+ if p_expected_link is not null then
+  if owned.organization_id is distinct from p_org or owned.membership_id is distinct from p_expected_link
+   or not exists(select 1 from public.client_memberships where id=p_expected_link and client_id=p_client and user_id=p_target and role='viewer' and status='active' and not access_total and not view_all and permission_preset='personalizado')
+  then raise exception 'organization_denied' using errcode='42501'; end if;
+  oid:=p_expected_link;
+ end if;
+ if p_codes is not null then
+  if mugo_organization_private.is_internal(p_target)
+    or exists(select 1 from public.organization_provisioning where target_user_id=p_target)
+  then raise exception 'organization_denied' using errcode='42501'; end if;
+  perform 1 from public.clients where id=p_client and status='active' for share nowait;
+  if not found then raise exception 'organization_denied' using errcode='42501'; end if;
+  select version into target_version from public.organization_memberships where organization_id=p_org and user_id=p_target and status='active';
+  select version into assoc_version from public.organization_clients where organization_id=p_org and client_id=p_client and status='active';
+  if target_version is null or assoc_version is null then raise exception 'organization_denied' using errcode='42501'; end if;
+  if p_member_version is distinct from target_version or p_client_version is distinct from assoc_version or p_contract_version is distinct from contract.version
+  then raise exception 'organization_conflict' using errcode='40001'; end if;
+  perform mugo_organization_private.validate_operational_codes(p_codes,contract.module_keys);
+  if p_expected_link is null then
+   if p_expected_codes is not null or owned.membership_id is not null
+     or exists(select 1 from public.client_memberships where client_id=p_client and user_id=p_target)
+     or exists(select 1 from public.client_member_permissions where client_id=p_client and user_id=p_target)
+   then raise exception 'organization_denied' using errcode='42501'; end if;
+   oid:=gen_random_uuid();
+   insert into public.organization_operational_links(organization_id,client_id,user_id,membership_id) values(p_org,p_client,p_target,oid);
+  else
+   -- Edit preserves the immutable membership UUID, department assignments,
+   -- and all direct links. Compare the complete previously displayed rights.
+   if p_expected_codes is null or cardinality(p_expected_codes)<>(select count(distinct c) from unnest(p_expected_codes)c)
+    or (select coalesce(array_agg(permission_code order by permission_code),array[]::text[]) from public.client_member_permissions
+      where client_id=p_client and user_id=p_target and granted) is distinct from
+      (select coalesce(array_agg(c order by c),array[]::text[]) from unnest(p_expected_codes)c)
+    or exists(select 1 from public.client_member_permissions where client_id=p_client and user_id=p_target and not granted)
+   then raise exception 'organization_conflict' using errcode='40001'; end if;
+  end if;
+ elsif p_expected_link is null or p_expected_codes is not null then
+  raise exception 'organization_invalid' using errcode='22023';
+ end if;
+ insert into mugo_organization_private.operational_writer_scope(backend_pid,transaction_id,client_id,user_id,previous_codes)
+ values(pg_backend_pid(),pg_current_xact_id(),p_client,p_target,
+   (select coalesce(jsonb_agg(permission_code order by permission_code),'[]'::jsonb)
+    from public.client_member_permissions where client_id=p_client and user_id=p_target and granted));
+ return oid;
+end;
+$$;
+
+create function mugo_organization_private.finish_operational_write(
+ p_org uuid,p_actor uuid,p_target uuid,p_client text,p_link uuid,p_codes text[])
+returns void language plpgsql security definer set search_path='' as $$
+declare previous jsonb;
+begin
+ delete from mugo_organization_private.operational_writer_scope where backend_pid=pg_backend_pid()
+   and transaction_id=pg_current_xact_id() and client_id=p_client and user_id=p_target returning previous_codes into previous;
+ if not found then raise exception 'organization_denied' using errcode='42501'; end if;
+ if p_codes is null then
+  if exists(select 1 from public.client_memberships where id=p_link or (client_id=p_client and user_id=p_target))
+    or exists(select 1 from public.client_member_permissions where client_id=p_client and user_id=p_target)
+  then raise exception 'organization_conflict' using errcode='40001'; end if;
+  delete from public.organization_operational_links where organization_id=p_org and client_id=p_client and user_id=p_target and membership_id=p_link;
+  if not found then raise exception 'organization_conflict' using errcode='40001'; end if;
+ else
+  if not exists(select 1 from public.client_memberships where id=p_link and client_id=p_client and user_id=p_target
+        and role='viewer' and status='active' and permission_preset='personalizado' and not view_all and not access_total)
+   or (select coalesce(array_agg(permission_code order by permission_code),array[]::text[]) from public.client_member_permissions where client_id=p_client and user_id=p_target and granted)
+      is distinct from (select array_agg(c order by c) from unnest(p_codes)c)
+  then raise exception 'organization_conflict' using errcode='40001'; end if;
+ end if;
+ insert into public.organization_audit_events(organization_id,actor_user_id,event_type,target_id,before_state,after_state)
+ values(p_org,p_actor,case when p_codes is null then 'operational_revoked' when previous='[]'::jsonb then 'operational_granted' else 'operational_changed' end,p_target::text,
+   jsonb_build_object('client_id',p_client,'membership_id',p_link,'codes',previous),
+   jsonb_build_object('client_id',p_client,'membership_id',p_link,'codes',coalesce(to_jsonb(p_codes),'[]'::jsonb)));
+end;
+$$;
+revoke all on function mugo_organization_private.prepare_operational_write(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[]),
+ mugo_organization_private.finish_operational_write(uuid,uuid,uuid,text,uuid,text[]) from public, anon, authenticated, service_role;
+grant execute on function mugo_organization_private.prepare_operational_write(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[]),
+ mugo_organization_private.finish_operational_write(uuid,uuid,uuid,text,uuid,text[]) to service_role;
+
+-- SECURITY INVOKER deliberately retains the original independent service-role
+-- marker and its protections. No second effective permission store.
+create function public.change_organization_operational_access(
+ p_org uuid,p_actor uuid,p_target uuid,p_client text,p_member_version bigint,p_client_version bigint,p_contract_version bigint,
+ p_expected_link uuid,p_codes text[],p_expected_codes text[] default null)
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare link uuid;
+begin
+ link:=mugo_organization_private.prepare_operational_write(p_org,p_actor,p_target,p_client,p_member_version,p_client_version,p_contract_version,p_expected_link,p_codes,p_expected_codes);
+ perform mugo_admin_private.begin_membership_write(p_client,p_target);
+ if p_expected_link is null then
+  insert into public.client_memberships(id,user_id,client_id,role,status,permission_preset,view_all,access_total)
+    values(link,p_target,p_client,'viewer','active','personalizado',false,false);
+  insert into public.client_member_permissions(client_id,user_id,permission_code,granted)
+    select p_client,p_target,c,true from unnest(p_codes)c;
+ elsif p_codes is not null then
+  delete from public.client_member_permissions where client_id=p_client and user_id=p_target;
+  insert into public.client_member_permissions(client_id,user_id,permission_code,granted)
+    select p_client,p_target,c,true from unnest(p_codes)c;
+ else
+  delete from public.client_member_permissions where client_id=p_client and user_id=p_target;
+  delete from public.client_memberships where id=link and client_id=p_client and user_id=p_target;
+ end if;
+ perform mugo_admin_private.end_membership_write(p_client,p_target);
+ perform mugo_organization_private.finish_operational_write(p_org,p_actor,p_target,p_client,link,p_codes);
+ return jsonb_build_object('client_id',p_client,'user_id',p_target,'membership_id',link,'status',
+   case when p_codes is not null then 'active' else 'revoked' end);
+end;
+$$;
+revoke all on function public.change_organization_operational_access(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[]) from public, anon, authenticated, service_role;
+grant execute on function public.change_organization_operational_access(uuid,uuid,uuid,text,bigint,bigint,bigint,uuid,text[],text[]) to service_role;
+
+-- Lifecycle operations revoke only links owned by this organization. Any
+-- failure rolls back the lifecycle update and every canonical revocation.
+create or replace function public.change_organization_member(p_org uuid,p_actor_id uuid,p_target_id uuid,p_expected_version bigint,p_role text,p_status text)
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare result jsonb; link record;
+begin
+ result:=mugo_organization_private.change_member(p_org,p_actor_id,p_target_id,p_expected_version,p_role,p_status);
+ if p_status='inactive' then
+  for link in select * from public.organization_operational_links where organization_id=p_org and user_id=p_target_id order by client_id loop
+   perform public.change_organization_operational_access(p_org,p_actor_id,p_target_id,link.client_id,null,null,null,link.membership_id,null);
+  end loop;
+ end if;
+ return result;
+end;
+$$;
+create or replace function public.change_organization_client(p_org uuid,p_actor_id uuid,p_client_id text,p_expected_version bigint,p_status text)
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare result jsonb; link record;
+begin
+ result:=mugo_organization_private.change_client(p_org,p_actor_id,p_client_id,p_expected_version,p_status);
+ if p_status='inactive' then
+  for link in select * from public.organization_operational_links where organization_id=p_org and client_id=p_client_id order by user_id loop
+   perform public.change_organization_operational_access(p_org,p_actor_id,link.user_id,p_client_id,null,null,null,link.membership_id,null);
+  end loop;
+ end if;
+ return result;
+end;
+$$;
+
 -- Read-only preparation for Cadastro. No membership is created, inherited,
 -- replaced, activated, or revoked here. Existing direct grants are protected.
 create function public.read_organization_operational_state(p_org uuid,p_actor_id uuid,p_target_id uuid)
@@ -495,11 +792,16 @@ begin
        'client_id',c.id,'name',c.name,'client_status',c.status,
        'association_version',oc.version,
        'access_origin',case
+         when own.membership_id=m.id then 'organization'
          when m.user_id is not null then 'existing_direct'
          when exists(select 1 from public.client_member_permissions p where p.client_id=c.id and p.user_id=t.user_id) then 'latent_permissions'
          else 'none' end,
-       'membership_status',m.status,
-       'contract_configured',cm.client_id is not null,
+       'membership_status',m.status,'organization_link_id',own.membership_id,
+       'organization_codes',case when own.membership_id=m.id then
+         (select coalesce(jsonb_agg(p.permission_code order by p.permission_code),'[]'::jsonb)
+          from public.client_member_permissions p where p.client_id=c.id and p.user_id=t.user_id and p.granted)
+         else null end,
+       'contract_configured',cm.client_id is not null,'membership_guard_enabled',cm.membership_guard_enabled,
        'operation_mode',cm.operation_mode,
        'contract_version',cm.version,
        'state',case
@@ -507,6 +809,7 @@ begin
            then 'member_not_ready'
          when p_actor_id=p_target_id then 'self_protected'
          when c.status<>'active' then 'company_not_active'
+         when own.membership_id=m.id then 'organization_managed'
          when m.user_id is not null then 'direct_access_protected'
          when exists(select 1 from public.client_member_permissions p where p.client_id=c.id and p.user_id=t.user_id) then 'latent_permissions_protected'
          when cm.client_id is null then 'contract_review_required'
@@ -515,6 +818,7 @@ begin
      from public.organization_clients oc
      join public.clients c on c.id=oc.client_id
      left join public.client_memberships m on m.client_id=c.id and m.user_id=t.user_id
+     left join public.organization_operational_links own on own.organization_id=o.id and own.client_id=c.id and own.user_id=t.user_id
      left join public.tenant_commercial_modules cm on cm.client_id=c.id
      where oc.organization_id=o.id and oc.status='active'
    ),'[]'::jsonb))
