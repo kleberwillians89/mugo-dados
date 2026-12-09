@@ -1,5 +1,5 @@
 import { ArrowRight, ArrowUpRight, BookmarkCheck, Building2, Compass, Search, TrendingUp } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import { getPathForRoute, openAppRoute, type AppRoute } from "../app/routes";
 import { PLANNING_TOOL_INFO } from "../app/planningTools";
@@ -14,6 +14,8 @@ import Shell from "../components/Shell";
 import IntelInsightsPanel from "../components/intel/IntelInsightsPanel";
 import EventRadar from "../components/projects/EventRadar";
 import { EventSuppliers, SupplierBook } from "../components/projects/Suppliers";
+import { MugoIAInline } from "../components/mugoIA/MugoIAAssist";
+import { MugoIAAssistContext } from "../components/mugoIA/assist";
 import { useItemChanged, usePublishOpenItem } from "../components/mugoIA/openItem";
 import PageHeader from "../components/data/PageHeader";
 import "../styles/studio.css";
@@ -244,6 +246,9 @@ function ProjectDetail({ kind, project, formats, busy, run, onChange, onDeleted,
     const r = await run("gen", () => generateProject(kind, project.id, { use_chat: useChat, instruction: redo.trim() || undefined }), "A IA não conseguiu gerar agora. Tente de novo.");
     if (r) { onChange(r.project); setRedo(""); }
   }
+  // Copiloto = a Mugô IA. O antigo fica só para quem não tem acesso a ela.
+  const hasMugoIA = useContext(MugoIAAssistContext) !== null;
+
   async function toBrief() {
     if(pending || (kind==="planejamento" && !responsible)) return;
     const r = await run("brief", () => kind === "planejamento" ? projectToBrief(kind, project.id, {assignee_user_id: responsible, review_due_date: reviewDue || null}) : projectToBrief(kind, project.id), "Não foi possível mandar para o Briefing.");
@@ -305,7 +310,11 @@ function ProjectDetail({ kind, project, formats, busy, run, onChange, onDeleted,
             {busy === "brief" ? "Montando o briefing…" : briefId ? (kind==="planejamento"?"Atualizar envio / atribuir conferência":"Mandar de novo") : "Mandar para o Briefing"}</button>
         </div> : null}
       </div>
-      <Copilot kind={kind} project={project} busy={busy} run={run} onChange={onChange} onApply={() => void generate(true)} />
+      {hasMugoIA ? <div className="projMugoIA">
+        <MugoIAInline />
+        {project.chat?.length ? <details className="projOldChat"><summary>Conversa antiga do copiloto</summary>
+          <div className="projChat">{project.chat.map((m, n) => <p key={n} className={`projMsg is-${m.role}`}>{m.content}</p>)}</div></details> : null}
+      </div> : <Copilot kind={kind} project={project} busy={busy} run={run} onChange={onChange} onApply={() => void generate(true)} />}
     </div>
     </div>
     <button type="button" className="ds-link briefArchive" disabled={busy !== null || pending} onClick={async () => {

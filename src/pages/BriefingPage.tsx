@@ -1,5 +1,5 @@
 import { uiMessage as message } from "../app/uiMessage";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import { listAssignees, type Person } from "../app/crm";
 import { getPathForRoute, type AppRoute } from "../app/routes";
@@ -7,6 +7,8 @@ import { BRIEFING_ROLES, type BriefingRole } from "../app/studio";
 import { approveBrief, briefTask, createBrief, forwardBriefToRedacao, listBriefs, regenerateBrief, sendBrief, updateBrief,
   type Brief, type BriefDestination, type BriefPatch } from "../app/briefs";
 import Shell from "../components/Shell";
+import { MugoIAInline } from "../components/mugoIA/MugoIAAssist";
+import { MugoIAAssistContext } from "../components/mugoIA/assist";
 import { useItemChanged, usePublishOpenItem } from "../components/mugoIA/openItem";
 import PageHeader from "../components/data/PageHeader";
 import SocialTaskActions from "../components/studio/SocialTaskActions";
@@ -30,6 +32,7 @@ const fmtDate = (iso?: string | null) => (iso ? new Date(`${iso.slice(0, 10)}T12
  */
 export default function BriefingPage() {
   const clientId = getActiveClientId();
+  const hasMugoIA = useContext(MugoIAAssistContext) !== null;
   const [briefs, setBriefs] = useState<Brief[]>([]);
   const [team, setTeam] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -89,7 +92,7 @@ export default function BriefingPage() {
     </section>
     {error ? <div className="ds-notice is-negative" role="alert"><p className="ds-noticeTitle">{error}</p>{!briefs.length ? <button type="button" className="ds-button" disabled={loading} onClick={() => void load()}>Tentar novamente</button> : null}</div> : null}
 
-    <div className="briefLayout">
+    <div className={`briefLayout${hasMugoIA ? " has-mia" : ""}`}>
       <aside className="briefList" aria-label="Briefings">
         {loading && !briefs.length ? <p className="libHint">Carregando…</p> : null}
         {!loading && !briefs.length ? <p className="libHint">Nenhum pedido ainda.</p> : null}
@@ -102,7 +105,8 @@ export default function BriefingPage() {
       </aside>
       {current ? (team
         ? <TeamBrief key={current.id} brief={current} people={people} busy={busy} run={run} onChange={replace} />
-        : <ClientBrief brief={current} />) : null}
+        : <ClientBrief brief={current} />) : hasMugoIA ? <p className="libHint">{briefs.length ? "Escolha um briefing na lista." : "Escreva o pedido acima ou peça à Mugô IA."}</p> : null}
+      <MugoIAInline />
     </div>
   </div></Shell>;
 }

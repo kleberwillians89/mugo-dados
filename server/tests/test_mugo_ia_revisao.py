@@ -127,6 +127,31 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.status_code, 403)
 
 
+class ResilienceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_database_hiccup_never_loses_the_answer(self):
+        llm = AsyncMock(return_value={"answer": "ok", "on_topic": True, "sources": [], "used_chunks": [], "new_facts": [], "follow_ups": [], "acoes": []})
+        for fails, saved in ((1, True), (2, False)):
+            with patch.object(mi, "history", AsyncMock(side_effect=RuntimeError)), patch.object(mi, "gather_context", AsyncMock(return_value={"package": {}, "live": {}, "gaps": []})), \
+                    patch("services.brand_knowledge.search_chunks", AsyncMock(return_value=[])), patch.object(mi, "_client_name", AsyncMock(return_value="Roove")), \
+                    patch.object(mi, "_doc_names", AsyncMock(return_value={})), patch("services.mugo_ia_web.research", AsyncMock(return_value={"status": "not_needed"})), \
+                    patch("services.market_research.get", AsyncMock(return_value={})), patch("services.mugo_ia_reads.operational_context", AsyncMock(return_value=[])), \
+                    patch("services.studio_engines.throttle"), patch("services.studio_llm.llm_json", llm), patch.object(mi.asyncio, "sleep", AsyncMock()), \
+                    patch.object(mi, "sb_insert_many", AsyncMock(side_effect=[RuntimeError] * fails + [None])):
+                out = await mi.ask("roove", "u1", "oi", team=True, screen="clipping")
+            self.assertEqual((out["answer"], out["saved"], out["id"] is not None), ("ok", saved, saved))
+
+    async def test_open_panel_spends_nothing(self):
+        app = FastAPI()
+        app.include_router(routes.router)
+        with patch.multiple(routes, require_client_read=AsyncMock(return_value="r"), require_user_id=AsyncMock(return_value="u"), is_agency_user=AsyncMock(return_value=True)), \
+                patch.object(mi, "history", AsyncMock(return_value=[])), patch("services.market_research.warm") as warm, patch("services.library_knowledge.schedule") as schedule:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+                await client.get("/api/clients/r/studio/mugo-ia?screen=briefing")
+                warm.assert_not_called(); schedule.assert_not_called()
+                await client.get("/api/clients/r/studio/mugo-ia")
+                warm.assert_called_once()
+
+
 class StreamTests(unittest.IsolatedAsyncioTestCase):
     def feed(self, answer, terms=(), size=3):
         out = []

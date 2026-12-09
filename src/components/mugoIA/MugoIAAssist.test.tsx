@@ -8,6 +8,7 @@ vi.mock("../../app/studio", async (original) => ({ ...(await original<typeof imp
 import { readFileSync } from "node:fs";
 import type { AppRoute } from "../../app/routes";
 import PageHeader from "../data/PageHeader";
+import { MugoIAInline } from "./MugoIAAssist";
 import { ASSIST_SCREENS, MugoIAAssistContext, assistScreen } from "./assist";
 import { usePublishOpenItem } from "./openItem";
 
@@ -65,7 +66,7 @@ describe("Mugô IA nas telas de criação", () => {
     await click("Pedir à Mugô IA");
     expect(api.getMugoIAForScreen).toHaveBeenLastCalledWith("planning", { type: "planejamento", id: "p1" });
     expect(document.body.textContent).toContain("Falando sobre: Plano p1");
-    await click("O que falta aqui");
+    await click("O que podemos melhorar");
     expect(api.askMugoIA.mock.calls[0][2]).toEqual({ conversationId: undefined, item: { type: "planejamento", id: "p1" } });
     await show("p2");
     expect(document.body.textContent).not.toContain("Falta a verba.");
@@ -86,5 +87,25 @@ describe("Mugô IA nas telas de criação", () => {
     expect(document.body.textContent).not.toContain("Olá de ontem");
     await click("Vamos bater a meta");
     expect(api.askMugoIA.mock.calls[0][2].conversationId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("ao lado do plano já vem aberta, e o botão leva até ela em vez de abrir outra", async () => {
+    function Page() { usePublishOpenItem("briefing", "b1", "Verão"); return <><PageHeader title="Briefing" /><MugoIAInline /></>; }
+    await act(async () => root.render(<MugoIAAssistContext.Provider value={{ screen: "briefing", canCreate: true }}><Page /></MugoIAAssistContext.Provider>));
+    expect(host.querySelector(".miaInline")?.textContent).toContain("Sobre: Verão");
+    expect(host.textContent).toContain("O que falta para o time executar?");
+    expect(api.askMugoIA).not.toHaveBeenCalled();
+    await click("Pedir à Mugô IA");
+    expect(document.querySelector(".miaDockPanel")).toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.miaInput).toBe("");
+  });
+
+  it("o painel lateral abre sem travar a tela e fecha", async () => {
+    await act(async () => root.render(<MugoIAAssistContext.Provider value={{ screen: "goals", canCreate: true }}><PageHeader title="Metas" /></MugoIAAssistContext.Provider>));
+    await click("Pedir à Mugô IA");
+    expect(document.querySelector(".miaDockPanel")?.getAttribute("aria-modal")).toBeNull();
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Fechar a Mugô IA"]')!.click());
+    expect(document.querySelector(".miaDockPanel")).toBeNull();
+    expect(document.documentElement.classList.contains("is-mia-docked")).toBe(false);
   });
 });
