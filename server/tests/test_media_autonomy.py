@@ -98,12 +98,31 @@ class MediaMonitoringTests(unittest.TestCase):
         self.assertEqual(evaluate("OUTCOME_LEADS", baseline, {"spend": 50, "cost_per_lead": 30})["classification"], "piorou")
 
 
+class PlanGoalTests(unittest.TestCase):
+    def test_monthly_clicks_require_observations_from_all_planned_channels(self):
+        from services.media_objectives import approved_goal_progress
+        plan = {"objective_parameters": {"target_clicks": 1000}, "allocation": {"meta": 250, "google_ads": 150}}
+        tracking = {"through": "2026-12-08", "channels": [{"channel": "meta", "clicks": 300}]}
+        self.assertIsNone(approved_goal_progress(plan, tracking)[0]["actual"])
+        tracking["channels"].append({"channel": "google_ads", "clicks": 120})
+        self.assertEqual(approved_goal_progress(plan, tracking), [
+            {"metric": "clicks", "target": 1000, "actual": 420, "through": "2026-12-08"},
+        ])
+
+    def test_unavailable_roas_does_not_look_like_zero(self):
+        from services.media_objectives import campaign_goal_reference
+        plan = {"objective": "vendas", "objective_parameters": {"target_roas": 4}}
+        sales = {"objective": "OUTCOME_SALES", "metrics": {"roas": 0}}
+        self.assertEqual(campaign_goal_reference(plan, sales), {"metric": "roas", "target": 4, "actual": None})
+        self.assertIsNone(campaign_goal_reference(plan, {**sales, "objective": "OUTCOME_TRAFFIC"}))
+
+
 class MediaConsolidationTests(unittest.IsolatedAsyncioTestCase):
     async def test_muse_and_mugo_preserve_provider_boundaries(self):
         from services import media_analysis, media_evidence, media_history, media_plan, meta_muse, studio_llm
 
         meta = {
-            "campaigns": [{"id": "123", "status": "ACTIVE", "metrics": {"spend": 100}}],
+            "campaigns": [{"id": "123", "status": "ACTIVE", "objective": "OUTCOME_SALES", "metrics": {"spend": 100, "roas": 2.8}}],
             "context": {"account_id": "act_a", "read_at": "2026-12-08T12:00:00Z"},
             "date_range": {"since": "2026-12-01", "until": "2026-12-07"},
         }
@@ -112,17 +131,20 @@ class MediaConsolidationTests(unittest.IsolatedAsyncioTestCase):
             "estrategia": "Validar o retorno por canal", "diagnostico": "Examinar atribuição",
             "evidencias": ["Dados de contas distintas"], "acoes": [], "divergencias": ["Revisar conversões"],
             "limitacoes": [], "recommendations": [
+                {"campaign_id": "123", "action": "Testar título", "operation": "review", "reason": "fixture", "risk": "fixture"},
                 {"campaign_id": "other", "action": "test", "operation": "pause", "reason": "fixture", "risk": "fixture"},
                 {"campaign_id": "google:456", "action": "Investigar conversões", "operation": "pause",
                  "reason": "fixture", "risk": "fixture"},
             ],
         }
+        tracking = {"plan": {"status": "aprovado", "objective": "vendas",
+                             "assumptions": {"objective_parameters": {"target_roas": 4}}}}
         with patch.object(meta_muse, "campaign_context", AsyncMock(return_value=meta)), \
              patch.object(meta_muse, "analyze_campaigns", AsyncMock(return_value="Leitura técnica")) as muse, \
              patch.object(media_evidence, "google_evidence", AsyncMock(return_value=google)), \
              patch.object(media_evidence, "meta_native_evidence", AsyncMock(return_value={})), \
              patch.object(media_evidence, "strategic_evidence", AsyncMock(return_value={})), \
-             patch.object(media_plan, "plan_vs_actual", AsyncMock(return_value={})), \
+             patch.object(media_plan, "plan_vs_actual", AsyncMock(return_value=tracking)), \
              patch.object(media_history, "learning_context", AsyncMock(return_value=[])), \
              patch.object(media_history, "recent_decisions", AsyncMock(return_value=[])), \
              patch.object(media_history, "optimization_context", AsyncMock(return_value=[])), \
@@ -131,10 +153,14 @@ class MediaConsolidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["providers"], ["Muse", "Mugô IA"])
         self.assertEqual(report["snapshot"]["muse_diagnosis"], "Leitura técnica")
         self.assertIn("Revisar conversões", report["analysis"])
-        self.assertEqual(len(report["recommendations"]), 1)
-        self.assertEqual(report["recommendations"][0]["campaign_id"], "456")
-        self.assertEqual(report["recommendations"][0]["source"], "google_ads")
-        self.assertEqual(report["recommendations"][0]["operation"], "review")
+        self.assertEqual(len(report["recommendations"]), 2)
+        self.assertEqual(report["recommendations"][0]["goal_reference"],
+                         {"metric": "roas", "target": 4, "actual": 2.8, "period": meta["date_range"]})
+        self.assertEqual(report["recommendations"][1]["campaign_id"], "456")
+        self.assertEqual(report["recommendations"][1]["source"], "google_ads")
+        self.assertEqual(report["recommendations"][1]["operation"], "review")
+        self.assertIsNone(report["recommendations"][1]["goal_reference"])
+        self.assertEqual(muse.await_args.kwargs["context"]["planning"]["objective_parameters"], {"target_roas": 4})
         self.assertEqual(muse.await_args.kwargs["context"]["google_campaigns"], google["campaigns"])
         self.assertNotIn("account_id", muse.await_args.kwargs["context"])
 

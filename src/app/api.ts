@@ -2375,6 +2375,7 @@ export type MediaIntelligence = {
         meta?: { status: string; native_status?: string; native_recommendations?: Record<string, string>[] };
       };
       failures?: string[];
+      plan_goals?: { metric: "clicks"; target: number; actual: number | null; through: string }[];
     };
   }; at: string; days: number }[];
   status: "idle" | "queued" | "running" | "completed" | "failed";
@@ -2402,6 +2403,7 @@ export type MediaRecommendation = {
     priority?: number;
     problem?: string;
     expected_impact?: string;
+    goal_reference?: { metric: "roas" | "cpc"; target: number; actual: number | null; period?: { since: string; until: string } } | null;
   };
 };
 

@@ -94,7 +94,8 @@ async def _actual(client_id: str, start: str, end: str) -> Dict[str, Dict[str, A
     out = {}
     for channel, reader in READERS.items():
         try:
-            out[channel] = totals((await reader(client_id, start, end))["daily"])
+            daily = (await reader(client_id, start, end))["daily"]
+            out[channel] = {**totals(daily), "observed_days": len(daily)}
         except Exception as exc:
             print(f"[media][actual] canal={channel} erro={exc.__class__.__name__}")
             out[channel] = totals([])
@@ -132,6 +133,7 @@ async def plan_vs_actual(client_id: str, month: str) -> Dict[str, Any]:
             "pace": _ratio(projected, planned_spend) if planned_spend else None,
             "conversions": real.get("conversions"), "revenue": real.get("revenue"), "cpa": real.get("cpa"), "roas": real.get("roas"),
             "target_cpa": target_cpa, "target_roas": target_roas,
+            "clicks": real.get("clicks") if real.get("observed_days") else None,
         })
     return {"month": target.isoformat(), "plan": plan, "elapsed_days": elapsed, "days_in_month": days_total,
             "through": end.isoformat(), "channels": rows}

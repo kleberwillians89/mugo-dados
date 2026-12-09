@@ -277,6 +277,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
   const roles = new Map((narrative?.channel_roles || []).map((r) => [r.channel, r]));
   const activeDiagnosis = (strategy?.diagnosis || []).filter((d) => d.confidence === "boa" || d.confidence === "baixa");
   const plan = tracking?.plan;
+  const planTargets = plan?.assumptions?.objective_parameters ?? plan?.strategy?.objective_parameters;
   const simpleView = useMemo(() => strategy ? buildSimpleMediaView(strategy, campaigns) : null, [strategy, campaigns]);
 
   const planning = canManage && tab === "planejamento";
@@ -384,6 +385,22 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     {canManage ? <MediaGoals onOpenPlanning={() => { requestGoalsSection(); navigateToAppRoute("planning"); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} /> : null}
     <div className="mediaAnalysisHead"><h2>Plano de mídia do mês</h2>
       <p>Defina a meta, distribua a verba por canal e aprove o plano do mês.</p></div>
+    {plan && experienceMode === "simple" ? <section className="ds-section" aria-label="Metas e verba do plano">
+      <div className="mediaAnalysisHead"><h3>{plan.status === "aprovado" ? "Metas do plano aprovado" : "Metas do rascunho"}</h3>
+        <button type="button" className="ds-button is-primary" onClick={() => setExperienceMode("technical")}>Editar plano</button>
+      </div>
+      <dl className="mediaSimpleMetrics">
+        {OBJECTIVE_PARAMETER_FIELDS[plan.objective].map(field => {
+          const value = planTargets?.[field.key];
+          return value !== undefined ? <div className="mediaSimpleMetric" key={field.key}>
+            <dt>{field.label}</dt><dd>{field.hint.startsWith("R$") ? money(value) : value.toLocaleString("pt-BR")}</dd>
+          </div> : null;
+        })}
+        {Object.entries(CHANNELS).map(([channel, label]) => <div className="mediaSimpleMetric" key={channel}>
+          <dt>{label}</dt><dd>{money(plan.allocation?.[channel as Channel] ?? 0)}</dd>
+        </div>)}
+      </dl>
+    </section> : null}
     <div className="mediaExperienceSwitch" role="group" aria-label="Modo de visualização">
       <button type="button" className={`mediaExperienceButton is-simple ${experienceMode === "simple" ? "is-active" : ""}`}
         aria-pressed={experienceMode === "simple"} onClick={() => setExperienceMode("simple")}><strong>Visão executiva</strong><small>Resultados e prioridades</small></button>
