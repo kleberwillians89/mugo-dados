@@ -1,14 +1,8 @@
-"""A IA lê a Biblioteca: todo documento enviado para a Biblioteca da marca vira Conhecimento da marca.
+"""Index Library documents as contextual references, not validated memory.
 
-Antes, a Biblioteca só guardava o arquivo e a IA via o nome dele. Agora, PDF, Word, PowerPoint, planilha e texto
-enviados à Biblioteca são lidos (o texto extraído vai para ``brand_documents``/``brand_chunks`` pelo mesmo
-``brand_knowledge.learn`` do Contexto da Marca), sem ninguém precisar enviar duas vezes.
-
-- Roda sozinho depois de cada envio para a Biblioteca e ao abrir o Contexto da Marca (``sync``).
-- Não repete: um arquivo conta como lido se já existe documento do Conhecimento com o mesmo nome, ou se o próprio
-  arquivo é o original guardado pelo Conhecimento (nota "Conhecimento da marca · doc:").
-- Só baixa arquivos da pasta desta empresa no Storage (nunca um link qualquer).
-- PDF sem texto (escaneado) é lido pelas páginas com IA, até o limite do OCR.
+Retain the existing extraction, OCR, deduplication and automatic ingestion.
+The reference status is deliberately terminal for automatic consolidation and
+retry. Human review/import is the existing path to promote useful information.
 """
 from __future__ import annotations
 
@@ -28,7 +22,7 @@ DOC_TYPES = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
 }
 CATEGORY_KIND = {"produto": "produto", "logo": "institucional", "documento": "institucional"}
-BATCH = 4            # por rodada (cada documento é uma chamada de IA)
+BATCH = 4            # por rodada (OCR somente quando necessário)
 _RUNNING: set[str] = set()
 _FAILED: set[str] = set()   # não insiste no mesmo arquivo ruim (nem paga OCR de novo) enquanto o servidor estiver no ar
 
@@ -106,7 +100,7 @@ REASONS = {"DOC_TOO_LARGE": "maior que 10 MB", "DOC_EMPTY": "sem texto para ler"
 
 
 async def learn_one(client_id: str, item: Dict[str, Any], *, user_id: Optional[str]) -> Dict[str, Any]:
-    from .brand_knowledge import DOCUMENTS, MAX_BYTES, _clean_name, learn
+    from .brand_knowledge import DOCUMENTS, MAX_BYTES, _clean_name, save_source
     name = file_name(item)
     if int(item.get("size_bytes") or 0) > MAX_BYTES:
         return {"name": name, "status": "pulado", "reason": REASONS["DOC_TOO_LARGE"]}
@@ -116,8 +110,11 @@ async def learn_one(client_id: str, item: Dict[str, Any], *, user_id: Optional[s
             return {"name": name, "status": "pulado", "reason": "documento excluído"}
         raw = await _download(client_id, str(item.get("url") or ""), MAX_BYTES)
         text = await _text(client_id, name, raw)
-        result = await learn(client_id, file_name=name, kind=CATEGORY_KIND.get(str(item.get("category") or ""), "outro"),
-                             text=text, user_id=user_id)
+        # Save directly as reference, never as pending: a restart or the
+        # automatic retry job must not turn a Library file into brand rules.
+        doc = await save_source(client_id, name=_clean_name(name),
+                                kind=CATEGORY_KIND.get(str(item.get("category") or ""), "outro"),
+                                text=text, user_id=user_id, status="referencia")
     except StudioError as exc:
         _FAILED.add(str(item.get("id")))
         return {"name": name, "status": "pulado", "reason": REASONS.get(exc.code, exc.code)}
@@ -125,8 +122,7 @@ async def learn_one(client_id: str, item: Dict[str, Any], *, user_id: Optional[s
         _FAILED.add(str(item.get("id")))
         print(f"[library_knowledge] client_id={client_id} item={item.get('id')} error_type={exc.__class__.__name__}")
         return {"name": name, "status": "pulado", "reason": "falha ao ler"}
-    doc = result.get("document") or {}
-    return {"name": name, "status": doc.get("status") or "aprendido", "document_id": doc.get("id")}
+    return {"name": name, "status": "referencia", "document_id": doc.get("id")}
 
 
 async def sync(client_id: str, *, user_id: Optional[str] = None, batch: int = BATCH) -> Dict[str, Any]:

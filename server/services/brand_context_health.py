@@ -77,7 +77,7 @@ def evaluate(*, profile: Dict[str, Any], profile_saved: bool, business: Dict[str
 
     if library_pending:
         items.append(_item("biblioteca", "atencao", f"{library_pending} documento(s) da Biblioteca que a IA ainda não leu",
-                           "Ela lê sozinha ao abrir esta tela e a cada envio. PDF escaneado é lido pelas páginas.", docs_tab, 2))
+                           "A leitura prepara referências para importação e revisão; não altera a memória. PDF escaneado é lido pelas páginas.", docs_tab, 2))
 
     if not knowledge.strip():
         items.append(_item("memoria", "falta", "A memória da marca está vazia", "Ela vai em todos os prompts. Envie um documento ou ensine um texto.", docs_tab, 2))
