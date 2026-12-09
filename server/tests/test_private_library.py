@@ -1,5 +1,6 @@
 """Private PDFs use the existing library flow and tenant-scoped Storage."""
 import unittest
+import os
 from contextlib import ExitStack
 from unittest.mock import AsyncMock, patch
 
@@ -47,6 +48,48 @@ class PrivateStorageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/object/public/ig-media/",image["public_url"])
         self.assertIn("/object/public/ig-media/",other["public_url"])
         self.assertEqual(len(calls),4)
+
+    async def test_default_private_pdf_for_each_valid_tenant_and_explicit_rollback(self):
+        calls=[]
+        def handler(req):
+            calls.append(req)
+            path=req.url.path.split("/upload/sign/",1)[1]
+            return httpx.Response(200,json={"url":f"/object/upload/sign/{path}?token=upload-fixture"})
+        with self.transport(handler), patch.dict(os.environ, {}):
+            os.environ.pop("PRIVATE_LIBRARY_PDF_TENANTS", None)
+            for cid in (CID, "fictional-b"):
+                target=await lib.upload_target(cid,"application/pdf")
+                self.assertIsNotNone(pl.private_path(target["public_url"],cid))
+                self.assertIn("/object/upload/sign/studio-assets/",target["upload_url"])
+            self.assertIn("/object/public/ig-media/",(await lib.upload_target(CID,"image/jpeg"))["public_url"])
+            self.assertIn("/object/public/ig-media/",(await lib.upload_target(CID,"video/mp4"))["public_url"])
+            self.assertIn("/object/public/ig-media/",(await lib.upload_target(CID,"application/zip"))["public_url"])
+            with patch.dict(os.environ,{"PRIVATE_LIBRARY_PDF_TENANTS":""}):
+                self.assertIn("/object/public/ig-media/",(await lib.upload_target(CID,"application/pdf"))["public_url"])
+            with patch.dict(os.environ,{"PRIVATE_LIBRARY_PDF_TENANTS":"*"}):
+                self.assertTrue(pl.upload_enabled("fictional-b","APPLICATION/PDF"))
+                self.assertFalse(pl.upload_enabled("../other","application/pdf"))
+            self.assertEqual(len(calls),6)
+
+    async def test_default_public_pdf_registration_rejected_even_without_mime(self):
+        with patch.dict(os.environ, {}), patch.object(lib,"sb_insert",AsyncMock()) as insert:
+            os.environ.pop("PRIVATE_LIBRARY_PDF_TENANTS",None)
+            for mime in ("application/pdf",None,"image/jpeg"):
+                with self.assertRaises(StudioError):
+                    await lib.add_item(CID,{"kind":"arquivo","url":PUBLIC,"mime_type":mime},user_id=UID,author="Fixture",side="cliente")
+            insert.assert_not_awaited()
+
+    async def test_private_upload_failure_never_falls_back_to_public(self):
+        seen=[]
+        def handler(req):
+            seen.append(req.url.path)
+            return httpx.Response(503)
+        with self.transport(handler), patch.dict(os.environ, {}):
+            os.environ.pop("PRIVATE_LIBRARY_PDF_TENANTS",None)
+            with self.assertRaises(StudioError):
+                await lib.upload_target(CID,"application/pdf")
+        self.assertEqual(len(seen),1)
+        self.assertIn("/object/upload/sign/studio-assets/",seen[0])
 
     async def test_signs_only_exact_owned_reference_and_never_follows_redirects(self):
         seen=[]

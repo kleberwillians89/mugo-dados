@@ -101,7 +101,10 @@ async def add_item(client_id: str, data: Dict[str, Any], *, user_id: str, author
             private_download = await private_library.sign_read(client_id, url)
         elif not _own_file(url, client_id):
             raise StudioError("LIBRARY_URL_INVALID", "Arquivo fora da Biblioteca desta empresa.")
-        elif private_library.upload_enabled(client_id, mime):
+        elif (private_library.upload_enabled(client_id, mime)
+              or (url.lower().endswith(".pdf") and private_library.upload_enabled(client_id, private_library.MIME))):
+            # Reject public PDF references even if the registration omitted
+            # or misstated MIME. Do not change external links or other types.
             raise StudioError("LIBRARY_URL_INVALID", "Envie o PDF pelo armazenamento protegido.")
     elif (private_library.is_private_reference(url) or private_library.is_private_signed_link(url)
           or not media_reference_allowed(url, client_id)):
