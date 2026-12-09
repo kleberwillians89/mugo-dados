@@ -32,6 +32,7 @@ ALLOWED_MODELS: Dict[str, Dict[str, int]] = {
 OPERATION_LIMITS = {
     "default": 8192,
     "chat": 4096,
+    "mugo_ia": 14000,
     "summary": 4096,
     "strategic_report": 8192,  # Explicit editorial report, not other summaries.
     "calendar": 8192,
