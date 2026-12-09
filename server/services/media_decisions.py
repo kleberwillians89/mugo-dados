@@ -85,8 +85,13 @@ def _matches(actual: dict, expected: dict) -> bool:
     return all(str(actual.get(k)) == str(v) for k, v in expected.items())
 
 
-async def prepare_google(client_id: str, campaign_id: str, action: str, amount_micros: int | None) -> dict:
+async def prepare_google(
+    client_id: str, campaign_id: str, action: str, amount_micros: int | None, *,
+    expected_account_id: str | None = None,
+) -> dict:
     account_id, campaign = await google.get_campaign(client_id, campaign_id)
+    if expected_account_id is not None and account_id != expected_account_id:
+        raise HTTPException(409, "A conta Google Ads selecionada mudou. Reabra a campanha.")
     current = campaign["status"]
     if current not in {"ENABLED", "PAUSED"}:
         raise HTTPException(409, "A campanha foi removida ou está indisponível.")

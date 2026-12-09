@@ -1213,12 +1213,13 @@ async def api_google_management_proposal(
     client_id: str, campaign_id: str,
     action: Literal["pause", "activate", "budget"] = Body(embed=True),
     amount_micros: int | None = Body(default=None, embed=True, gt=0, le=1_000_000_000_000),
+    expected_account_id: str | None = Body(default=None, embed=True, pattern=r"^[0-9]+$"),
     authorization: str | None = Header(default=None),
 ):
     from services.media_decisions import prepare_google
     cid = await require_client_role(client_id, authorization, allowed_roles=("agency_admin",))
     await require_user_id(authorization)
-    return await prepare_google(cid, campaign_id, action, amount_micros)
+    return await prepare_google(cid, campaign_id, action, amount_micros, expected_account_id=expected_account_id)
 
 
 @app.get("/api/campaigns/muse-history")

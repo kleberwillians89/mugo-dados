@@ -154,6 +154,14 @@ class GoogleManagementTests(unittest.IsolatedAsyncioTestCase):
             await google.apply("a", "123", "456", campaign, {"status": "PAUSED"})
         self.assertEqual([call.kwargs["json"]["validateOnly"] for call in post.await_args_list], [True, False])
 
+    async def test_google_preparation_rejects_changed_account(self):
+        with patch.object(decisions.google, "get_campaign", AsyncMock(return_value=("999", {}))), \
+             patch.object(decisions, "sb_insert", AsyncMock()) as insert:
+            with self.assertRaises(HTTPException) as caught:
+                await decisions.prepare_google("a", "456", "pause", None, expected_account_id="123")
+        self.assertEqual(caught.exception.status_code, 409)
+        insert.assert_not_awaited()
+
     async def test_shared_google_budget_rejected_before_preparing(self):
         campaign = {"status": "ENABLED", "budget_shared": True}
         with patch.object(decisions.google, "get_campaign", AsyncMock(return_value=("123", campaign))), \

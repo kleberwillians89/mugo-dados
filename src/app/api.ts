@@ -2390,6 +2390,7 @@ export function requestMediaIntelligence(clientId: string, days: number, refresh
 
 export type MediaRecommendation = {
   id: string;
+  account_id: string;
   platform: "meta" | "google_ads";
   campaign_id: string;
   status: string;
@@ -2430,15 +2431,15 @@ export type GoogleCampaignAction = "pause" | "activate" | "budget";
 export type GoogleManagedDecision = {id: string; campaign_id: string; status: string};
 
 export function getGoogleManagedCampaigns(clientId: string, signal?: AbortSignal): Promise<{
-  campaigns: GoogleManagedCampaign[]; decisions: GoogleManagedDecision[];
+  account_id: string; campaigns: GoogleManagedCampaign[]; decisions: GoogleManagedDecision[];
 }> {
   return http("/api/campaigns/google-management?" + new URLSearchParams({client_id: clientId}), {signal});
 }
 
 export function prepareGoogleCampaignAction(
-  clientId: string, campaignId: string, action: GoogleCampaignAction, amountMicros?: number,
+  clientId: string, campaignId: string, action: GoogleCampaignAction, amountMicros?: number, expectedAccountId?: string,
 ): Promise<{id: string; before: Record<string, string>; after: Record<string, string>}> {
   return http(`/api/campaigns/google-management/${encodeURIComponent(campaignId)}/proposal?` + new URLSearchParams({client_id: clientId}), {
-    method: "POST", body: JSON.stringify({action, amount_micros: amountMicros}), timeoutMs: 35_000,
+    method: "POST", body: JSON.stringify({action, amount_micros: amountMicros, expected_account_id: expectedAccountId}), timeoutMs: 35_000,
   });
 }
