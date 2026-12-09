@@ -16,7 +16,7 @@ import httpx
 
 from .ig_supabase import sb_delete, sb_insert, sb_select
 from .studio_calendar import ITEMS_TABLE, StudioError
-from .storage_identity import own_object_url, tenant_segment
+from .storage_identity import own_object_url, tenant_segment, media_reference_allowed
 from . import private_library
 
 TABLE = "studio_library"
@@ -103,7 +103,8 @@ async def add_item(client_id: str, data: Dict[str, Any], *, user_id: str, author
             raise StudioError("LIBRARY_URL_INVALID", "Arquivo fora da Biblioteca desta empresa.")
         elif private_library.upload_enabled(client_id, mime):
             raise StudioError("LIBRARY_URL_INVALID", "Envie o PDF pelo armazenamento protegido.")
-    elif private_library.is_private_reference(url) or private_library.is_private_signed_link(url):
+    elif (private_library.is_private_reference(url) or private_library.is_private_signed_link(url)
+          or not media_reference_allowed(url, client_id)):
         raise StudioError("LIBRARY_URL_INVALID")
     category = data.get("category") if data.get("category") in CATEGORIES else "outro"
     title = " ".join(str(data.get("title") or "").split())[:200] or url.rsplit("/", 1)[-1][:200] or "Sem título"

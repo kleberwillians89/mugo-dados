@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from .ig_supabase import _request, sb_insert, sb_select
 from .studio_calendar import StudioError
-from .storage_identity import own_object_url, tenant_segment
+from .storage_identity import own_object_url, tenant_segment, media_reference_allowed
 
 TABLE = "studio_references"
 MAX_NOTE = 500
@@ -45,6 +45,8 @@ async def add_reference(client_id: str, *, url: str, note: Optional[str], kind: 
     if kind not in ("link", "arte"):
         raise StudioError("REFERENCE_URL_INVALID")
     url = clean_url(url)
+    if not media_reference_allowed(url, client_id):
+        raise StudioError("REFERENCE_URL_INVALID")
     if kind == "arte" and not own_object_url(url, client_id, prefix="studio-refs"):
         raise StudioError("REFERENCE_URL_INVALID")  # arte só do Storage desta empresa
     text = re.sub(r"\s+", " ", str(note or "")).strip()[:MAX_NOTE] or None

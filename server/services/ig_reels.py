@@ -31,7 +31,7 @@ def _text(value: Any, limit: int) -> Optional[str]:
     return text[:limit] if text else None
 
 
-def clean_reels_options(value: Any) -> Dict[str, Any]:
+def clean_reels_options(value: Any, *, client_id: Optional[str] = None) -> Dict[str, Any]:
     """Normaliza o que veio da tela. Campo desconhecido é ignorado; link de capa inválido é recusado."""
     if not isinstance(value, dict):
         return {}
@@ -49,6 +49,10 @@ def clean_reels_options(value: Any) -> Dict[str, Any]:
     if cover:
         if not re.match(r"^https://\S+$", cover):
             raise StudioError("REELS_COVER_INVALID")
+        if client_id is not None:
+            from .storage_identity import media_reference_allowed
+            if not media_reference_allowed(cover, client_id):
+                raise StudioError("REELS_COVER_INVALID")
         out["cover_url"] = cover
     if isinstance(value.get("share_to_feed"), bool):
         out["share_to_feed"] = value["share_to_feed"]
