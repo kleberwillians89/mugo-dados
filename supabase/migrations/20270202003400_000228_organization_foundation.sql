@@ -109,7 +109,7 @@ begin
   then raise exception 'organization_invalid' using errcode='22023'; end if;
   lock table public.platform_admins,public.client_memberships in share mode nowait;
   if not mugo_organization_private.is_global(p_actor_id) or mugo_organization_private.is_internal(p_initial_admin)
-    or exists(select 1 from public.organization_provisioning where target_user_id=p_initial_admin)
+    or mugo_organization_private.is_pending_identity(p_initial_admin)
   then raise exception 'organization_denied' using errcode='42501'; end if;
   insert into public.organizations(name) values(btrim(p_name)) returning id into oid;
   insert into public.organization_memberships(organization_id,user_id,role,status)
@@ -149,7 +149,7 @@ begin
   then raise exception 'organization_conflict' using errcode='40001'; end if;
   if (old_row.user_id is null and p_status<>'active') or
      (p_status='active' and (mugo_organization_private.is_internal(p_target_id)
-       or exists(select 1 from public.organization_provisioning where target_user_id=p_target_id)))
+       or mugo_organization_private.is_pending_identity(p_target_id)))
   then raise exception 'organization_denied' using errcode='42501'; end if;
   if old_row.status='active' and old_row.role='organization_admin' and (p_status<>'active' or p_role<>'organization_admin')
      and not exists(select 1 from public.organization_memberships where organization_id=p_org and user_id<>p_target_id
@@ -391,6 +391,48 @@ alter table public.organization_provisioning enable row level security;
 revoke all on public.organization_provisioning from public, anon, authenticated, service_role;
 grant select on public.organization_provisioning to service_role;
 
+-- Pending identities must not acquire operational or global authority through
+-- an older Cadastro writer while Auth provisioning is still incomplete.
+create function mugo_organization_private.is_pending_identity(p_user_id uuid)
+returns boolean language sql stable security invoker set search_path='' as $$
+ select exists(select 1 from public.organization_provisioning p where p.target_user_id=p_user_id)
+   or exists(select 1 from auth.users u join public.organization_provisioning p
+        on p.login=split_part(lower(u.email),'@',1)
+      where u.id=p_user_id and lower(u.email)=p.login||'@acesso.mugo.ag')
+$$;
+revoke all on function mugo_organization_private.is_pending_identity(uuid) from public, anon, authenticated, service_role;
+
+create function mugo_organization_private.guard_pending_identity_write()
+returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if mugo_organization_private.is_pending_identity(new.user_id) then
+   raise exception 'organization_first_access_pending' using errcode='42501';
+ end if;
+ return new;
+end;
+$$;
+revoke all on function mugo_organization_private.guard_pending_identity_write() from public, anon, authenticated, service_role;
+create trigger organization_pending_membership_guard before insert or update on public.client_memberships
+ for each row execute function mugo_organization_private.guard_pending_identity_write();
+create trigger organization_pending_permission_guard before insert or update on public.client_member_permissions
+ for each row execute function mugo_organization_private.guard_pending_identity_write();
+create trigger organization_pending_platform_guard before insert or update on public.platform_admins
+ for each row execute function mugo_organization_private.guard_pending_identity_write();
+
+-- Preserve the immutable reserved login even between a successful Auth create
+-- and the later linking RPC. No password hash or credential is read or stored.
+create function mugo_organization_private.guard_pending_email()
+returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if old.email is distinct from new.email and mugo_organization_private.is_pending_identity(old.id)
+ then raise exception 'organization_first_access_pending' using errcode='42501'; end if;
+ return new;
+end;
+$$;
+revoke all on function mugo_organization_private.guard_pending_email() from public, anon, authenticated, service_role;
+create trigger organization_pending_email_guard before update of email on auth.users
+ for each row execute function mugo_organization_private.guard_pending_email();
+
 create function mugo_organization_private.provision_member(p_org uuid,p_actor_id uuid,p_request_id uuid,p_login text,p_target_id uuid)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare attempt public.organization_provisioning%rowtype; marker bigint; actual_email text;
@@ -414,6 +456,10 @@ begin
        then raise exception 'organization_denied' using errcode='42501'; end if;
      return jsonb_build_object('request_id',p_request_id,'login',attempt.login,'status',attempt.status,'new_reservation',false);
    end if;
+   if exists(select 1 from auth.users where lower(email)=p_login||'@acesso.mugo.ag')
+      or exists(select 1 from public.user_invitations where lower(email)=p_login||'@acesso.mugo.ag'
+        and accepted_at is null and revoked_at is null and expires_at>clock_timestamp())
+   then raise exception 'organization_conflict' using errcode='40001'; end if;
    insert into public.organization_provisioning(request_id,organization_id,actor_user_id,actor_version,login)
       values(p_request_id,p_org,p_actor_id,marker,p_login);
    insert into public.organization_audit_events(organization_id,actor_user_id,event_type,target_id,after_state)
@@ -665,7 +711,7 @@ begin
  end if;
  if p_codes is not null then
   if mugo_organization_private.is_internal(p_target)
-    or exists(select 1 from public.organization_provisioning where target_user_id=p_target)
+    or mugo_organization_private.is_pending_identity(p_target)
   then raise exception 'organization_denied' using errcode='42501'; end if;
   perform 1 from public.clients where id=p_client and status='active' for share nowait;
   if not found then raise exception 'organization_denied' using errcode='42501'; end if;

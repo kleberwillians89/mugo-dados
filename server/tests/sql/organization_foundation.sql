@@ -9,7 +9,7 @@ create function auth.uid() returns uuid language sql stable as $$ select nullif(
 grant create on schema public to migrator;
 grant create on database postgres to migrator;
 create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,last_sign_in_at timestamptz,created_at timestamptz default clock_timestamp());
-grant select,update on auth.users to migrator;
+grant select,update,trigger on auth.users to migrator;
 create table public.clients(id text primary key,name text not null,status text not null default 'active');
 grant select on public.clients to service_role,migrator;
 grant update on public.clients to migrator;
@@ -28,11 +28,12 @@ insert into public.clients(id,name) select x,x from unnest(array['shop1','shop2'
 insert into public.client_memberships values ('11111111-1111-4111-8111-111111111111','legacy','viewer','active'),('44444444-4444-4444-8444-444444444444','shop1','client_admin','active'),('33333333-3333-4333-8333-333333333333','shop2','viewer','active');
 insert into auth.users(id) values ('66666666-6666-4666-8666-666666666666'),('77777777-7777-4777-8777-777777777777'),('88888888-8888-4888-8888-888888888888');
 insert into public.platform_admins values ('66666666-6666-4666-8666-666666666666','platform_admin');
+alter table public.platform_admins owner to migrator;
 alter table public.client_memberships owner to migrator;
 alter table public.client_member_permissions owner to migrator;
 alter table public.tenant_commercial_modules owner to migrator;
 alter table public.user_invitations owner to migrator;
-grant select,insert,update,delete on public.client_memberships,public.client_member_permissions,public.tenant_commercial_modules,public.user_invitations to service_role;
+grant select,insert,update,delete on public.client_memberships,public.client_member_permissions,public.tenant_commercial_modules,public.user_invitations,public.platform_admins to service_role;
 set role migrator;
 create function public.is_client_member(p_client_id text)
 returns boolean language sql stable security definer set search_path=public as $$
@@ -637,6 +638,29 @@ select public.change_organization_operational_access(
  '15151515-1515-4515-8515-151515151515','20202020-2020-4020-8020-202020202020',
  'org-unit-e',1,3,4,null,array['meta.view']);
 reset role;
+-- Exercise the actual RLS execution context (not just a service-role helper call).
+create table public.fixture_tenant_resource(client_id text not null, value text);
+insert into public.fixture_tenant_resource values ('org-unit-e','managed resource'),('foreign','direct resource');
+alter table public.fixture_tenant_resource enable row level security;
+revoke all on public.fixture_tenant_resource from public, anon, authenticated, service_role;
+grant select on public.fixture_tenant_resource to authenticated;
+create policy fixture_member_select on public.fixture_tenant_resource for select to authenticated
+ using(public.is_client_member(client_id));
+set role authenticated;
+select set_config('fixture.user_id','20202020-2020-4020-8020-202020202020',false);
+do $$ begin
+ assert (select count(*)=0 from public.fixture_tenant_resource);
+end $$;
+select set_config('fixture.user_id','19191919-1919-4919-8919-191919191919',false);
+do $$ begin
+ assert (select array_agg(value) from public.fixture_tenant_resource)=array['direct resource'];
+end $$;
+select set_config('fixture.user_id','44444444-4444-4444-8444-444444444444',false);
+do $$ begin
+ assert (select array_agg(value) from public.fixture_tenant_resource)=array['managed resource'];
+end $$;
+reset role;
+drop table public.fixture_tenant_resource;
 create trigger fixture_reject_owned_audit before insert on public.organization_audit_events
  for each row execute function public.fixture_reject_owned_audit();
 set role service_role;
@@ -677,3 +701,54 @@ do $$ begin
  assert exists(select 1 from public.organization_audit_events where event_type='operational_revoked' and before_state->'codes'='["meta.view"]'::jsonb);
 end $$;
 select 'organization operational rollback and lifecycle assertions passed' as result;
+
+-- An Auth create may succeed even if its response never arrives. Until the
+-- linking/first-access flow is complete, no legacy writer may grant authority.
+set role service_role;
+do $$
+declare org uuid;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ perform public.provision_organization_member(org,'15151515-1515-4515-8515-151515151515',
+   'cccccccc-3333-4333-8333-cccccccccccc','mgi-pending-abcdef123456',null);
+ begin
+  perform public.provision_organization_member(org,'15151515-1515-4515-8515-151515151515',
+   'cccccccc-4444-4444-8444-cccccccccccc','mgi-demo-abcdef123456',null);
+  raise exception 'existing reserved login reused';
+ exception when serialization_failure or unique_violation then null; end;
+end $$;
+reset role;
+insert into auth.users(id,email,email_confirmed_at) values
+ ('23232323-2323-4323-8323-232323232323','mgi-pending-abcdef123456@acesso.mugo.ag',now());
+set role service_role;
+do $$
+declare pending uuid:='23232323-2323-4323-8323-232323232323'; linked uuid:='18181818-1818-4818-8818-181818181818'; org uuid; u uuid;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ foreach u in array array[pending,linked] loop
+  begin insert into public.client_memberships(user_id,client_id,role,status) values(u,'foreign','agency_admin','active');
+   raise exception 'pending legacy membership accepted'; exception when insufficient_privilege then null; end;
+  begin insert into public.client_member_permissions(user_id,client_id,permission_code,granted) values(u,'foreign','team.edit',true);
+   raise exception 'pending legacy permission accepted'; exception when insufficient_privilege then null; end;
+  begin insert into public.platform_admins(user_id,role) values(u,'platform_admin');
+   raise exception 'pending platform role accepted'; exception when insufficient_privilege then null; end;
+  begin perform public.create_organization('66666666-6666-4666-8666-666666666666','Pending authority',u);
+   raise exception 'pending initial administrator accepted'; exception when insufficient_privilege then null; end;
+  begin perform public.change_organization_member(org,'66666666-6666-4666-8666-666666666666',u,
+   case when u=linked then 1 else 0 end,'organization_member','active');
+   raise exception 'pending membership activated'; exception when insufficient_privilege then null; end;
+ end loop;
+ -- An unrelated direct identity remains unaffected.
+ update public.client_memberships set status='active' where client_id='foreign' and user_id='19191919-1919-4919-8919-191919191919';
+ assert found;
+end $$;
+reset role;
+do $$
+begin
+ begin update auth.users set email='escape@example.test' where id='23232323-2323-4323-8323-232323232323';
+  raise exception 'pending identity email changed'; exception when insufficient_privilege then null; end;
+ update auth.users set email='normal-change@example.test' where id='19191919-1919-4919-8919-191919191919';
+ assert found;
+ assert not exists(select 1 from public.client_memberships where user_id in ('23232323-2323-4323-8323-232323232323','18181818-1818-4818-8818-181818181818'));
+end $$;
+select 'organization pending identity quarantine assertions passed' as result;
