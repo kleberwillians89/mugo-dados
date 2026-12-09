@@ -148,6 +148,9 @@ async def save_draft(client_id: str, payload: dict, *, approved: bool) -> dict:
     header = str(payload.get("header_media_url") or "").strip() or None
     if header and (not header.startswith("https://") or len(header) > 1000):
         raise ValueError("Link da imagem do topo inválido.")
+    from .storage_identity import media_reference_allowed
+    if header and not media_reference_allowed(header, client_id):
+        raise ValueError("Arquivo fora do armazenamento autorizado desta empresa.")
     import re
     selection = sorted({str(h) for h in (payload.get("selected_contacts") or []) if re.fullmatch(r"[0-9a-f]{64}", str(h))})
     if payload.get("selected_contacts") and provider != "planilha":

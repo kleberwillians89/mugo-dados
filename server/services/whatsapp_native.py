@@ -588,6 +588,9 @@ async def send_template(client_id: str, *, number_id: Optional[str], to: str, te
     digits = re.sub(r"\D", "", str(to or ""))
     if len(digits) < 10:
         raise WhatsAppNativeError("INVALID_PHONE", "Telefone inválido.")
+    from .storage_identity import media_reference_allowed
+    if header_media and header_media.get("link") and not media_reference_allowed(header_media["link"], client_id):
+        raise WhatsAppNativeError("INVALID_MEDIA", "Arquivo fora do armazenamento autorizado desta empresa.")
     number = await _active_number(client_id, number_id)
     components: List[Dict[str, Any]] = []
     if header_media and header_media.get("link"):
