@@ -43,9 +43,11 @@ function AnalysisText({ value }: { value: string }) {
   })}</div>)}</div>;
 }
 
-export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
+export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle, campaignFocus, onClearFocus }: {
   clientId: string;
-  onManage?: (campaignId: string) => void;
+  onManage?: (campaignId: string, suggestion?: { action: string; reason?: string }) => void;
+  campaignFocus?: { platform: MediaRecommendation["platform"]; id: string; name: string };
+  onClearFocus?: () => void;
   onGoogle?: (campaignId: string) => void;
 }) {
   const [days, setDays] = useState(30);
@@ -74,7 +76,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       try {
         let response = await getMediaIntelligence(clientId, controller.signal);
         if (controller.signal.aborted || getActiveClientId() !== clientId) return;
-        if (initial && !response.reports.length && response.status === "idle") {
+        if (initial && !campaignFocus && !response.reports.length && response.status === "idle") {
           response = await requestMediaIntelligence(clientId, 30, false, controller.signal);
         }
         if (controller.signal.aborted || getActiveClientId() !== clientId) return;
@@ -99,7 +101,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       clearTimeout(timer);
       request.current?.abort();
     };
-  }, [clientId]);
+  }, [clientId, campaignFocus]);
 
   async function run() {
     if (request.current) return;
@@ -170,16 +172,37 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       setDecisionMessage("Não foi possível consultar o histórico da recomendação.");
     }
   }
-  const recommendations = [...(intelligence?.recommendations ?? [])].sort((a, b) =>
-    Number(b.status === "pendente") - Number(a.status === "pendente"));
-  const legacySuggestions = result?.snapshot ? [] : result?.recommendations ?? [];
+  const [showAllSuggestions, setShowAllSuggestions] = useState(false);
+  const openedFocus = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!campaignFocus || !onManage || !intelligence) return;
+    const key = `${campaignFocus.platform}:${campaignFocus.id}`;
+    if (openedFocus.current === key) return;
+    openedFocus.current = key;
+    const proposal = intelligence.recommendations.find(item => item.platform === campaignFocus.platform
+      && item.campaign_id === campaignFocus.id && item.status === "pendente");
+    if (proposal?.platform === "google_ads") setEditingGoogleId(proposal.id);
+    if (proposal?.platform === "meta" && (proposal.proposal.operation === "pause" || proposal.proposal.operation === "reduce_budget")) {
+      setEditedBudget(String(proposal.proposal.proposed_daily_budget ?? ""));
+      setEditingId(proposal.id);
+    }
+  }, [campaignFocus, intelligence, onManage]);
+
+  const recommendations = (intelligence?.recommendations ?? []).filter(item =>
+    !campaignFocus || (item.campaign_id === campaignFocus.id && item.platform === campaignFocus.platform)
+  ).sort((a, b) => Number(b.status === "pendente") - Number(a.status === "pendente")
+    || (a.proposal.priority ?? Infinity) - (b.proposal.priority ?? Infinity));
+  const legacySuggestions = (result?.snapshot ? [] : result?.recommendations ?? []).filter(item =>
+    !campaignFocus || (campaignFocus.platform === "meta" && item.campaign_id === campaignFocus.id));
+  const visibleRecommendations = showAllSuggestions ? recommendations : recommendations.slice(0, 3);
+  const visibleLegacySuggestions = showAllSuggestions ? legacySuggestions : legacySuggestions.slice(0, Math.max(0, 3 - visibleRecommendations.length));
   const pending = recommendations.filter(item => item.status === "pendente"
     && (item.platform === "meta" && ["pause", "reduce_budget"].includes(item.proposal.operation ?? "")));
   return <section className="ds-section muse-panel">
     <div className="muse-header">
       <div className="muse-heading"><span className="muse-symbol"><Sparkles size={22}/></span><div>
         <span className="muse-eyebrow">INTELIGÊNCIA DE MÍDIA</span>
-        <h2 className="ds-sectionTitle">Decisões de campanha</h2>
+        <h2 className="ds-sectionTitle">{campaignFocus?.name ?? "Decisões de campanha"}</h2>
         <p className="ds-caption">Revise ações sugeridas e abra os ajustes da campanha.</p>
       </div></div>
       <span className="muse-readonly">{onManage ? "Execução com aprovação" : "Somente leitura"}</span>
@@ -196,7 +219,14 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     {running ? <p role="status" className="muse-empty">Atualizando inteligência… {result ? "A última análise permanece disponível." : ""}</p> : null}
     {queued ? <p role="status" className="muse-empty">{due ? "A análise está pronta para uma nova tentativa." : "Análise na fila."} Você já pode ajustar campanhas.</p> : null}
-    {summary ? <div className="muse-summary">
+    {campaignFocus ? <div className="muse-actions">
+      <button type="button" className="ds-button" onClick={onClearFocus}>Ver todas as sugestões</button>
+      {campaignFocus.platform === "meta" && onManage ? <button type="button" className="ds-button"
+        onClick={() => onManage(campaignFocus.id)}>Ajustar manualmente</button> : null}
+      {campaignFocus.platform === "google_ads" && onGoogle ? <button type="button" className="ds-button"
+        onClick={() => onGoogle(campaignFocus.id)}>Abrir ajustes no Google Ads</button> : null}
+    </div> : null}
+    {summary && !campaignFocus ? <div className="muse-summary">
       <h3>O que a análise encontrou</h3>
       <p>{inlineText(summary)}</p>
     </div> : null}
@@ -204,16 +234,14 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       <strong>Cliques no mês</strong> · Meta {goal.target.toLocaleString("pt-BR")} · Realizado {goal.actual === null
         ? "cobertura insuficiente" : goal.actual.toLocaleString("pt-BR")} até {goal.through.split("-").reverse().join("/")}
     </p>)}
-    {intelligence ? <div className="muse-queue-status">
+    {intelligence && !recommendations.length && !legacySuggestions.length ? <div className="muse-queue-status">
       <strong>{pending.length ? `${pending.length} ${pending.length === 1 ? "ajuste aguardando aprovação" : "ajustes aguardando aprovação"}` : "Nenhum ajuste executável aguardando aprovação"}</strong>
-      {!pending.length ? <p>{recommendations.length || legacySuggestions.length
-        ? "Revise as sugestões abaixo ou ajuste as campanhas manualmente."
-        : "Quando a análise trouxer sugestões, os botões de edição aparecerão nos cards."}</p> : null}
+      <p>{campaignFocus ? "Ainda não há sugestões para esta campanha. Os ajustes manuais estão disponíveis acima." : "As sugestões aparecem aqui quando a análise encontra uma oportunidade."}</p>
     </div> : null}
     {decisionMessage ? <p role="status">{decisionMessage}</p> : null}
     {recommendations.length ? <div className="muse-recommendations">
-      <h3>Recomendações da análise</h3>
-      {recommendations.map((item) => {
+      <h3>{pending.length ? `Sugestões prioritárias · ${pending.length} aguardando aprovação` : "Sugestões prioritárias"}</h3>
+      {visibleRecommendations.map((item) => {
         const proposal = item.proposal;
         const actionableMeta = item.platform === "meta" && item.status === "pendente"
           && (proposal.operation === "pause" || proposal.operation === "reduce_budget");
@@ -246,7 +274,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
               {onManage ? <><Sparkles size={15} aria-hidden="true" /> Editar com sugestão da IA</> : "Consultar campanha"}
             </button> : null}
             {onManage && item.platform === "meta" ? <button type="button" className="ds-button"
-              onClick={() => onManage(item.campaign_id)}>Ajustar campanha na Meta</button> : null}
+              onClick={() => onManage(item.campaign_id, proposal)}>Abrir campanha na Meta</button> : null}
             {onManage && item.status === "pendente" ? <button type="button" className="ds-button"
               disabled={pendingDecision !== null} onClick={() => void act(item, "dismiss")}>Dispensar</button> : null}
             {onManage && item.status === "incerta" ? <button type="button" className="ds-button" disabled={pendingDecision !== null}
@@ -266,10 +294,10 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
         </article>;
       })}
     </div> : null}
-    {legacySuggestions.length ? <div className="muse-recommendations">
+    {visibleLegacySuggestions.length ? <div className="muse-recommendations">
       <h3>Sugestões do relatório salvo</h3>
       <p className="ds-caption">Abra a campanha e revise o estado atual antes de ajustar.</p>
-      {legacySuggestions.map((suggestion, index) => <div className="muse-recommendation" key={`${suggestion.campaign_id}:${index}`}>
+      {visibleLegacySuggestions.map((suggestion, index) => <div className="muse-recommendation" key={`${suggestion.campaign_id}:${index}`}>
         <strong>{suggestion.campaign_name || suggestion.campaign_id}</strong>
         <p>{suggestion.action}</p>
         <p>{suggestion.reason}</p>
@@ -277,13 +305,15 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
           onClick={() => setLegacyReview(suggestion)}>Revisar sugestão da IA</button> : null}
       </div>)}
     </div> : null}
-    {intelligence?.history.length ? <details className="muse-diagnostic">
+    {recommendations.length + legacySuggestions.length > 3 ? <button type="button" className="ds-button"
+      onClick={() => setShowAllSuggestions(value => !value)}>{showAllSuggestions ? "Mostrar prioridades" : "Ver mais sugestões"}</button> : null}
+    {!campaignFocus && intelligence?.history.length ? <details className="muse-diagnostic">
       <summary>Decisões recentes</summary>
       {intelligence.history.map(event => <p key={event.id}>
         {new Date(event.created_at).toLocaleString("pt-BR")} · {event.status}
       </p>)}
     </details> : null}
-    {result ? <div aria-live="polite">
+    {result && !campaignFocus ? <div aria-live="polite">
       <div className="muse-result-header"><FileText size={20}/><div><strong>Relatório de inteligência</strong><p className="ds-caption">{result.date_range?.since} a {result.date_range?.until} · {result.campaigns.length} {result.campaigns.length === 1 ? "campanha" : "campanhas"}</p></div></div>
       {result.snapshot?.source?.read_at ? <p className="ds-caption">Dados Meta consultados em {new Date(result.snapshot.source.read_at).toLocaleString("pt-BR")}. Janelas disponíveis {result.snapshot.source.available_windows?.join(", ")} dias.</p> : null}
       {meta?.native_recommendations?.length ? <details className="muse-diagnostic">
@@ -310,7 +340,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       <details className="muse-diagnostic"><summary>Diagnóstico completo e evidências</summary><AnalysisText value={result.analysis}/></details>
       <details className="muse-diagnostic"><summary>Histórico de análises ({history.length})</summary>{history.map((entry, i) => <details key={entry.at + i}><summary>{new Date(entry.at).toLocaleString("pt-BR")} · {entry.days} dias</summary><AnalysisText value={entry.result.analysis}/></details>)}</details>
       <p className="ds-caption muse-note">Análise gerada por IA. Revise as recomendações antes de alterar campanhas.</p>
-    </div> : !busy && !error ? <div className="muse-empty">A primeira análise aparece aqui quando o processamento terminar.</div> : null}
+    </div> : !result && !campaignFocus && !busy && !error ? <div className="muse-empty">A primeira análise aparece aqui quando o processamento terminar.</div> : null}
     <Drawer open={!!editing} title="Editar com sugestão da IA"
       description={editing?.proposal.campaign_name || editing?.campaign_id}
       onClose={() => { if (!pendingDecision) setEditingId(null); }}
@@ -346,7 +376,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       description={legacyReview?.campaign_name || legacyReview?.campaign_id}
       onClose={() => setLegacyReview(null)}
       footer={legacyReview && onManage ? <button type="button" className="ds-button is-primary"
-        onClick={() => onManage(legacyReview.campaign_id)}>Abrir ajustes da campanha</button> : null}>
+        onClick={() => onManage(legacyReview.campaign_id, legacyReview)}>Abrir ajustes da campanha</button> : null}>
       {legacyReview ? <div className="muse-edit-proposal">
         <p>{legacyReview.action}</p>
         <p>{legacyReview.reason}</p>

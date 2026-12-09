@@ -52,7 +52,7 @@ function displayMetric(value: number | null | undefined, format: typeof METRICS[
 }
 const day = (iso: string) => iso.split("-").reverse().join("/");
 
-export default function MediaClientCampaigns({ onIntelligence, onManage }: { onIntelligence?: () => void; onManage?: (campaignId: string) => void } = {}) {
+export default function MediaClientCampaigns({ onIntelligence, onManage, onEditWithAi }: { onIntelligence?: () => void; onManage?: (campaignId: string) => void; onEditWithAi?: (id: string, name: string) => void } = {}) {
   const clientId = getActiveClientId();
   const clientName = getActiveClientName();
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
@@ -169,7 +169,7 @@ export default function MediaClientCampaigns({ onIntelligence, onManage }: { onI
               <td><strong>{c.name}</strong>{c.stop_time ? <small>Fim: {new Date(c.stop_time).toLocaleDateString("pt-BR")}</small> : null}</td>
               <td><span className={`mediaAllClientsState is-${category}`}>{labelFor(category)}</span></td>
               <td>{c.objective || "—"}</td><td>{money(c.daily_budget)}</td>
-              {onManage ? <td><div className="mediaCampaignActions"><button type="button" className="ds-button" disabled={actionBusy} onClick={() => onManage(c.id)}>{category === "paused" ? "Editar ou reativar" : "Editar campanha"}</button>{category === "active" ? <button type="button" className="ds-button" disabled={actionBusy} onClick={() => void pause(c)}>Pausar</button> : null}</div></td> : null}
+              {onManage ? <td><div className="mediaCampaignActions"><button type="button" className="ds-button" disabled={actionBusy} onClick={() => onEditWithAi ? onEditWithAi(c.id, c.name) : onManage(c.id)}>{onEditWithAi ? "Editar com IA" : category === "paused" ? "Editar ou reativar" : "Editar campanha"}</button>{category === "active" ? <button type="button" className="ds-button" disabled={actionBusy} onClick={() => void pause(c)}>Pausar</button> : null}</div></td> : null}
             </tr>;
           })}</tbody>
         </table>

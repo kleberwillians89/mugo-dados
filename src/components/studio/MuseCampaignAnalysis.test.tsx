@@ -47,21 +47,21 @@ describe("Inteligência persistida", () => {
     }};
     api.getMediaIntelligence.mockResolvedValue({...EMPTY, status: "completed", reports: [report]});
     await act(async () => root.render(<MuseCampaignAnalysis clientId="tenant-a" onManage={onManage} />));
-    expect(host.textContent).toContain("Nenhum ajuste executável aguardando aprovação");
+    expect(host.textContent).toContain("Sugestões do relatório salvo");
     expect(host.textContent).not.toContain("Editar com sugestão da IA");
     const manual = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Revisar sugestão da IA");
     await act(async () => { manual?.click(); });
     expect(onManage).not.toHaveBeenCalled();
     const open = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Abrir ajustes da campanha");
     await act(async () => { open?.click(); });
-    expect(onManage).toHaveBeenCalledWith("123");
+    expect(onManage).toHaveBeenCalledWith("123", suggestion);
 
     api.getMediaIntelligence.mockResolvedValue({...EMPTY, status: "completed", reports: [{
       ...report, result: {...report.result, snapshot: {}},
     }], recommendations: [{id: "rec-1", platform: "meta", campaign_id: "123", status: "pendente",
       proposal: {...suggestion, operation: "reduce_budget", current_daily_budget: 50, proposed_daily_budget: 45, goal_reference: {metric: "roas", target: 4, actual: 2.8}}}]});
     await act(async () => root.render(<MuseCampaignAnalysis key="new-report" clientId="tenant-a" onManage={onManage} />));
-    expect(host.textContent).toContain("1 ajuste aguardando aprovação");
+    expect(host.textContent).toContain("1 aguardando aprovação");
     expect(host.textContent).toContain("Referência do plano 4× · Realizado na campanha 2,8×");
     const click = async (label: string) => {
       const button = Array.from(host.querySelectorAll("button")).find(item => item.textContent?.trim() === label);
@@ -117,6 +117,19 @@ describe("Inteligência persistida", () => {
     } finally {
       confirm.mockRestore();
     }
+  });
+
+  it("abre a sugestão da campanha escolhida sem enviar alterações", async () => {
+    const suggestion = {campaign_name: "Meta A", action: "Revisar orçamento", operation: "reduce_budget", proposed_daily_budget: 45};
+    api.getMediaIntelligence.mockResolvedValue({...EMPTY, status: "completed", recommendations: [
+      {id: "rec-b", platform: "meta", campaign_id: "456", status: "pendente", proposal: {...suggestion, campaign_name: "Meta B"}},
+      {id: "rec-a", platform: "meta", campaign_id: "123", status: "pendente", proposal: suggestion},
+    ]});
+    await act(async () => root.render(<MuseCampaignAnalysis clientId="tenant-a" onManage={vi.fn()}
+      campaignFocus={{platform: "meta", id: "123", name: "Meta A"}} />));
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Meta A");
+    expect(host.textContent).not.toContain("Meta B");
+    expect(api.decideMediaRecommendation).not.toHaveBeenCalled();
   });
 
   it("solicita processamento inicial quando o histórico está vazio", async () => {

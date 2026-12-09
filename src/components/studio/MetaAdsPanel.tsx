@@ -43,7 +43,7 @@ export type PrepareRequest = { nonce: number; campaign: Record<string, unknown> 
  * Campanhas do Mídia On prontas para o Meta Ads: a IA monta tudo (objetivo, verba, período, público, texto),
  * a equipe revisa, escolhe a arte do Calendário e cria no Meta — sempre PAUSADA, para conferir e ativar lá.
  */
-export default function MetaAdsPanel({ month, objective, daysLeft, request, reviewCampaignId }: { month: string; objective: string; daysLeft: number; request: PrepareRequest; reviewCampaignId?: string }) {
+export default function MetaAdsPanel({ month, objective, daysLeft, request, reviewCampaignId, reviewSuggestion }: { month: string; objective: string; daysLeft: number; request: PrepareRequest; reviewCampaignId?: string; reviewSuggestion?: { action: string; reason?: string } }) {
   const clientId = getActiveClientId();
   const handledRequest = useRef<number | null>(null);
   const [drafts, setDrafts] = useState<AdDraft[] | null>(null);
@@ -354,6 +354,8 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request, revi
             adsCount={d.payload.ad.format === "multi" ? (d.payload.ad.cards || []).length : 1 + (d.payload.ad.extra_ads || []).length} /> : null}
 
           {d.status === "publicada" && d.meta_ids?.campaign_id ? <MetaLiveEditor key={clientId + ":" + d.id} draft={d} month={month} calendar={arts} onUpdated={upsert} autoOpen={reviewDraftId === d.id}
+            suggestion={d.meta_ids.campaign_id === reviewCampaignId ? reviewSuggestion : undefined}
+            canInspectPixel={Boolean(d.meta_ids.adset_id && needsEvent(metaOf(d.payload)))}
             onAddCreatives={(adsetId) => openCampaignCreatives(d, adsetId)} addingCreatives={Boolean(busy)} /> : null}
 
           <div className="metaAdsActions">
@@ -384,6 +386,10 @@ export default function MetaAdsPanel({ month, objective, daysLeft, request, revi
 
     <Drawer open={Boolean(editing)} width="lg" title={editing ? editing.payload.name : ""} onClose={() => { if (!busy) setEditing(null); }}
       description={locked ? "Já criada no Meta Ads. Ligue, pause e acompanhe os resultados no card da campanha; outros ajustes, no Gerenciador." : "Revise tudo antes de criar. A campanha vai pausada: nada é gasto até alguém ativar no Meta."}>
+      {editing && reviewSuggestion && editing.draft.meta_ids?.campaign_id === reviewCampaignId ? <div className="ds-notice">
+        <strong>Sugestão da IA</strong><p>{reviewSuggestion.action}</p>
+        {reviewSuggestion.reason ? <p className="ds-caption">{reviewSuggestion.reason}</p> : null}
+      </div> : null}
       {editing ? <form className="metaAdsForm" onSubmit={(e) => void save(e)}>
         <nav aria-label="Etapas para criar campanha" className="metaAdsStepper">
           {META_STEPS.map((label, index) => <button key={label} type="button" aria-current={step === index ? "step" : undefined}

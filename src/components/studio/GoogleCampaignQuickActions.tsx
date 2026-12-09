@@ -8,13 +8,14 @@ import {
 const money = (micros: string | null | undefined, currency?: string) =>
   micros && currency ? (Number(micros) / 1_000_000).toLocaleString("pt-BR", {style: "currency", currency}) : "Indisponível";
 
-export default function GoogleCampaignQuickActions({ clientId, onIntelligence, canAct, campaignId, lockCampaign = false, expectedAccountId }: {
+export default function GoogleCampaignQuickActions({ clientId, onIntelligence, canAct, campaignId, lockCampaign = false, expectedAccountId, onEditWithAi }: {
   clientId: string;
   campaignId?: string;
   canAct: boolean;
   onIntelligence?: () => void;
   lockCampaign?: boolean;
   expectedAccountId?: string;
+  onEditWithAi?: (id: string, name: string) => void;
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof getGoogleManagedCampaigns>> | null>(null);
   const [message, setMessage] = useState("");
@@ -99,6 +100,8 @@ export default function GoogleCampaignQuickActions({ clientId, onIntelligence, c
             {campaign.budget_shared ? " · Orçamento compartilhado ou indisponível" : ""}
           </small></div>
           {canAct && !locked ? <div className="mediaCampaignActions">
+            {onEditWithAi ? <button type="button" className="ds-button is-primary" disabled={pending}
+              onClick={() => onEditWithAi(campaign.id, campaign.name)}>Editar com IA</button> : null}
             <button type="button" className="ds-button" disabled={pending}
               onClick={() => void execute(campaign, campaign.status === "ENABLED" ? "pause" : "activate")}>
               {campaign.status === "ENABLED" ? "Pausar" : "Reativar"}

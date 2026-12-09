@@ -9,7 +9,9 @@ import type { CalendarItem } from "../../app/studio";
 import Drawer from "../Drawer";
 import MetaCreativeStudio from "./MetaCreativeStudio";
 
-type Props = { autoOpen?: boolean; draft: AdDraft; month: string; calendar: CalendarItem[]; onUpdated: (draft: AdDraft) => void; onAddCreatives: (adsetId?: string) => Promise<void>; addingCreatives: boolean };
+import MetaPixelSwitch from "./MetaPixelSwitch";
+
+type Props = { autoOpen?: boolean; canInspectPixel?: boolean; suggestion?: { action: string; reason?: string }; draft: AdDraft; month: string; calendar: CalendarItem[]; onUpdated: (draft: AdDraft) => void; onAddCreatives: (adsetId?: string) => Promise<void>; addingCreatives: boolean };
 
 const currency = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const message = (cause: unknown) => cause instanceof Error ? cause.message : "Não foi possível salvar na Meta.";
@@ -20,9 +22,10 @@ const customerGoalLabels: Record<number, string> = {
   2: "Conquistar novos clientes (exclui clientes atuais)",
 };
 
-export default function MetaLiveEditor({ draft, month, calendar, onUpdated, onAddCreatives, addingCreatives, autoOpen }: Props) {
+export default function MetaLiveEditor({ draft, month, calendar, onUpdated, onAddCreatives, addingCreatives, autoOpen, suggestion, canInspectPixel }: Props) {
   const clientId = getActiveClientId();
   const [open, setOpen] = useState(false);
+  const [inspectPixel, setInspectPixel] = useState(false);
   useEffect(() => { if (autoOpen) setOpen(true); }, [autoOpen]);
   const [name, setName] = useState(draft.payload.name);
   const [budget, setBudget] = useState(draft.payload.daily_budget);
@@ -195,10 +198,20 @@ export default function MetaLiveEditor({ draft, month, calendar, onUpdated, onAd
     </button>
     <Drawer open={open} width="lg" title={`Editar na Meta · ${draft.payload.name}`}
       description="As alterações são enviadas à conta Meta da empresa selecionada. Nada é salvo automaticamente."
-      onClose={() => { if (!busy) setOpen(false); }}>
+      onClose={() => { if (!busy) { setOpen(false); setInspectPixel(false); } }}>
       <div className="metaAdsForm">
         {error ? <p role="alert" className="studioError">{error}</p> : null}
         {notice ? <p role="status" className="ds-noticeText">{notice}</p> : null}
+
+        {suggestion ? <div className="ds-notice">
+          <strong>Sugestão da IA</strong><p>{suggestion.action}</p>
+          {suggestion.reason ? <p className="ds-caption">{suggestion.reason}</p> : null}
+        </div> : null}
+
+        {canInspectPixel ? <details onToggle={event => setInspectPixel(event.currentTarget.open)}>
+          <summary>Verificar Pixel da Meta</summary>
+          {inspectPixel ? <MetaPixelSwitch draftId={draft.id} readOnly /> : null}
+        </details> : null}
 
         <h3>Identificação da campanha original</h3>
         <p className="ds-caption">ID Meta: {String(ids.campaign_id || "—")}. Renomear não cria outra campanha.</p>
@@ -207,7 +220,7 @@ export default function MetaLiveEditor({ draft, month, calendar, onUpdated, onAd
         <h3>Adicionar criativos à campanha</h3>
         <p className="ds-caption">Carregue vários vídeos ou imagens para montar novos anúncios pausados no mesmo conjunto.</p>
         {ids.adset_id ? <button type="button" className="ds-button is-primary" disabled={addingCreatives}
-          onClick={() => void addCreatives()}>{addingCreatives ? "Abrindo criativos…" : "Adicionar criativos ao conjunto vinculado"}</button>
+          onClick={() => void addCreatives()}>{addingCreatives ? "Abrindo criativos…" : suggestion ? "Criar rascunho de criativo" : "Adicionar criativos ao conjunto vinculado"}</button>
           : <p className="ds-caption">Consulte a estrutura da Meta e escolha o conjunto que vai receber os criativos.</p>}
 
         <h3>Conjuntos de anúncios e anúncios</h3>
