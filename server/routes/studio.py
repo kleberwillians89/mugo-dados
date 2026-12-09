@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from typing import Annotated, Any, Dict, List, Literal, Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -2451,9 +2451,10 @@ async def read_mugo_ia(client_id: str, conversation_id: Optional[UUID] = None,
     from services.market_research import warm
     cid = await require_client_read(client_id, authorization)
     uid = await require_user_id(authorization)
-    warm(cid)
-    from services.library_knowledge import schedule
-    schedule(cid, user_id=uid)
+    if not screen:  # só ao abrir a própria Mugô IA: o painel das telas abre sozinho e não pode gastar pesquisa à toa
+        warm(cid)
+        from services.library_knowledge import schedule
+        schedule(cid, user_id=uid)
     conversation = _mugo_conversation(cid, uid, conversation_id, screen, item_type, item_id)
     rows = await history(cid, uid, limit=HISTORY_PAGE + 1, offset=offset, conversation_id=conversation,
                          team=await is_agency_user(authorization))
@@ -2552,8 +2553,12 @@ async def stream_mugo_ia(client_id: str, body: MugoIAInput, authorization: str |
             detail = error.detail if isinstance(error.detail, str) else (error.detail or {}).get("message")
             queue.put_nowait({"type": "error", "message": detail or "A Mugô IA não respondeu agora. Tente de novo."})
         except Exception as exc:  # noqa: BLE001 — o fluxo já abriu: o erro vai como evento, sem detalhe interno
-            print(f"[mugo_ia][stream] client_id={client_id} error_type={type(exc).__name__}")
-            queue.put_nowait({"type": "error", "message": "A Mugô IA não respondeu agora. Tente de novo."})
+            import traceback
+            ref = uuid4().hex[:6]
+            frames = traceback.extract_tb(exc.__traceback__)[-3:]
+            where = " < ".join(f"{f.filename.rsplit('/', 1)[-1]}:{f.lineno}" for f in reversed(frames))
+            print(f"[mugo_ia][stream] ref={ref} client_id={client_id} error_type={type(exc).__name__} where={where}")
+            queue.put_nowait({"type": "error", "message": f"A Mugô IA não respondeu agora. Tente de novo. (código {ref})"})
     task = asyncio.create_task(work())
     _mugo_running.add(task)
     task.add_done_callback(_mugo_running.discard)

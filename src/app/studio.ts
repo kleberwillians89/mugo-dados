@@ -516,7 +516,7 @@ export type MugoIAAction = { tipo: "email" | "campanha_meta" | "briefing" | "wha
   criado?: { id: string; name?: string; route: AppRoute; label: string; status?: string; fotos?: number; espacos?: number } };
 export type MugoIAMeta = { attachments?: string[]; on_topic?: boolean; sources?: string[]; new_facts?: string[]; follow_ups?: string[]; coverage?: MugoIACoverage; web_sources?: MugoIAWebSource[]; web_status?: string; acao?: MugoIAAction; acoes?: MugoIAAction[]; revisao?: MugoIAReview };
 export type MugoIAMessage = { id: string | null; role: "user" | "assistant"; content: string; created_at?: string; meta?: MugoIAMeta };
-export type MugoIAAnswer = { ok: true; id: string | null; user_message_id?: string; conversation_id?: string; item?: { title: string } | null; answer: string } & Required<Pick<MugoIAMeta, "on_topic" | "sources" | "new_facts" | "follow_ups">> & { coverage: MugoIACoverage; web_sources?: MugoIAWebSource[]; web_status?: string; acao?: MugoIAAction; acoes?: MugoIAAction[]; revisao?: MugoIAReview };
+export type MugoIAAnswer = { ok: true; id: string | null; user_message_id?: string; conversation_id?: string; item?: { title: string } | null; saved?: boolean; answer: string } & Required<Pick<MugoIAMeta, "on_topic" | "sources" | "new_facts" | "follow_ups">> & { coverage: MugoIACoverage; web_sources?: MugoIAWebSource[]; web_status?: string; acao?: MugoIAAction; acoes?: MugoIAAction[]; revisao?: MugoIAReview };
 /** Peças de uma resposta (pacote novo ou a proposta única das respostas antigas). */
 export function mugoIAActions(meta?: MugoIAMeta): MugoIAAction[] {
   return meta?.acoes?.length ? meta.acoes : meta?.acao ? [meta.acao] : [];

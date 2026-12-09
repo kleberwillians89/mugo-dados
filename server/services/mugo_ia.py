@@ -599,6 +599,18 @@ async def history(client_id: str, user_id: str, limit: int = HISTORY_PAGE, *,
     return list(reversed(rows))
 
 
+async def _recall(client_id: str, user_id: str, conversation_id: str, *, team: bool, other: bool = False) -> List[Dict[str, Any]]:
+    """Histórico para a resposta. Banco oscilou: tenta de novo e, se não der, responde sem ele em vez de falhar."""
+    for attempt in (1, 2):
+        try:
+            return await history(client_id, user_id, limit=HISTORY_TURNS, conversation_id=conversation_id, team=team, other=other)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[mugo_ia] history_failed client_id={client_id} attempt={attempt} error_type={type(exc).__name__}")
+            if attempt == 1:
+                await asyncio.sleep(0.4)
+    return []
+
+
 async def clear(client_id: str, user_id: str, conversation_id: str = LEGACY_CONVERSATION) -> None:
     await sb_delete(MESSAGES, filters=_message_scope(client_id, user_id, conversation_id))
 
@@ -705,7 +717,7 @@ async def _save_turn(client_id: str, user_id: str, conversation_id: str, questio
     user_message_id, answer_id = str(uuid4()), str(uuid4())
     now = datetime.now(timezone.utc)
     common = {"client_id": client_id, "user_id": user_id, "mugo_conversation_id": conversation_id}
-    await sb_insert_many(MESSAGES, [
+    rows = [
         {**common, "id": user_message_id, "role": "user", "content": question, "created_at": now.isoformat(),
          "mugo_attachments": attachments or None,
          "meta": {"channel": CHANNEL, **({"screen": screen} if screen in SCREENS else {}),
@@ -713,8 +725,16 @@ async def _save_turn(client_id: str, user_id: str, conversation_id: str, questio
         {**common, "id": answer_id, "role": "assistant", "content": answer,
          "created_at": (now + timedelta(microseconds=1)).isoformat(), "mugo_attachments": None,
          "meta": {**meta, "channel": CHANNEL, "team": team}},
-    ])
-    return {"id": answer_id, "user_message_id": user_message_id}
+    ]
+    for attempt in (1, 2):
+        try:
+            await sb_insert_many(MESSAGES, rows)
+            return {"id": answer_id, "user_message_id": user_message_id, "saved": True}
+        except Exception as exc:  # noqa: BLE001 — banco oscilou: a pessoa não perde a resposta que a IA já escreveu
+            print(f"[mugo_ia] save_failed client_id={client_id} attempt={attempt} error_type={type(exc).__name__}")
+            if attempt == 1:
+                await asyncio.sleep(0.5)
+    return {"id": None, "user_message_id": None, "saved": False}
 
 
 async def _doc_names(client_id: str, ids: List[str]) -> Dict[str, str]:
@@ -832,7 +852,7 @@ async def ask(client_id: str, user_id: str, question: str, *, team: bool, person
     materials, images = await read_attachments(client_id, attachments, user_id=user_id) if attachments else ([], [])
     if not question:
         question = "Analise os anexos enviados."
-    past = await history(client_id, user_id, limit=HISTORY_TURNS, conversation_id=conversation_id, team=team)
+    past = await _recall(client_id, user_id, conversation_id, team=team)
     last_question = next((m.get("content") for m in reversed(past) if m.get("role") == "user"), "")
     product_sales = None if attachments else await product_sales_context(client_id, question)
     if product_sales is not None and lookup_only(question):
@@ -854,8 +874,7 @@ async def ask(client_id: str, user_id: str, question: str, *, team: bool, person
     context, chunks, name, web, mercado, memory, operational = await asyncio.gather(gather_context(client_id, team=team),
                                                           search_chunks(client_id, question, str(last_question or ""), limit=CHUNKS),
                                                           _client_name(client_id), research(client_id, question), market(client_id),
-                                                          history(client_id, user_id, limit=HISTORY_TURNS, conversation_id=conversation_id,
-                                                                  team=team, other=True),
+                                                          _recall(client_id, user_id, conversation_id, team=team, other=True),
                                                           operational_context(client_id, user_id, question, recent=recent, screen=screen or "",
                                                                               on_calls=lambda calls: status(reading_label(calls))))
     context["operational"] = operational
