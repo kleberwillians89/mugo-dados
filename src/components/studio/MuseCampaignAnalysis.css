@@ -30,3 +30,8 @@
 .muse-summary h3,.muse-summary p{margin:0}
 .muse-summary h3{font-size:16px}
 .muse-summary p{line-height:1.55;overflow-wrap:anywhere}
+
+.muse-actions{display:flex;flex-wrap:wrap;gap:8px}
+.muse-edit-proposal{display:grid;gap:12px}
+.muse-edit-proposal p{margin:0}
+.muse-edit-proposal label{display:grid;gap:6px;max-width:220px}

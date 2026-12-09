@@ -9,7 +9,7 @@ import {
   percent, ratio, savePlan, shortDate,
   type Action, type CampaignAction, type Channel, type Distribution, type Objective, type ObjectiveParameters, type Outcome, type PlanVsActual, type SavedStrategy, type Scenario, type ScenarioKey, type Strategy, type StrategySummary,
 } from "../app/media";
-import { buildSimpleMediaView, type SimpleMediaCampaign } from "../app/mediaSimpleView";
+import { buildSimpleMediaView } from "../app/mediaSimpleView";
 import { getPathForRoute, navigateToAppRoute, type AppRoute } from "../app/routes";
 import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
@@ -437,7 +437,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
         : "A equipe ainda não publicou a estratégia deste mês."}</p>
       {canManage && experienceMode === "simple" ? <button type="button" className="ds-button is-primary" onClick={() => setExperienceMode("technical")}>Preparar minha primeira análise</button> : null}</div> : null}
 
-    {strategy && simpleView && experienceMode === "simple" ? <SimpleMediaOverview view={simpleView} /> : null}
+    {strategy && simpleView && experienceMode === "simple" ? <SimpleMediaOverview view={simpleView} onIntelligence={() => setTab("inteligencia")} /> : null}
 
     {strategy && scenario && result && experienceMode === "technical" ? <>
       {strategy.objective_projection?.message ? <p className={`mediaEstimate ${strategy.objective_projection.status === "declared_only" ? "is-limited" : ""}`}>
@@ -624,49 +624,41 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
   </div></Shell>;
 }
 
-function SimpleCampaignCard({ item, showDecisionReason = false }: { item: SimpleMediaCampaign; showDecisionReason?: boolean }) {
-  return <article className="mediaSimpleCampaign">
-    <div><span className="mediaSimpleChannel">{item.channel}</span><h3>{item.campaign}</h3></div>
-    <ul>{item.facts.map((fact) => <li key={fact}>{fact}</li>)}</ul>
-    {showDecisionReason ? <p><b>Motivo da revisão:</b> {item.decisionReason}</p> : null}
-  </article>;
-}
-
-function SimpleMediaOverview({ view }: { view: ReturnType<typeof buildSimpleMediaView> }) {
-  const supportedExplanations = view.wins.filter((item) => item.explanation);
-  return <div className="mediaSimpleView" aria-label="Resumo executivo do desempenho">
-    <section className="ds-section mediaSimpleHero" aria-labelledby="media-simple-summary">
-      <span className="mediaSimpleEyebrow">Seu marketing em 1 minuto</span>
-      <h2 id="media-simple-summary">{view.summary}</h2>
-      <p className="ds-caption">Dados observados em mídia paga · período {view.period}</p>
-      <div className="mediaSimpleMetrics">{view.metrics.map((metric) => <div key={metric.label} className="mediaSimpleMetric">
-        <span>{metric.label}</span><strong>{metric.value}</strong>{metric.explanation ? <small>{metric.explanation}</small> : null}
-      </div>)}</div>
-      {view.dataLimitation ? <p className="mediaSimpleLimitation">{view.dataLimitation}</p> : null}
-    </section>
-
-    <section className="ds-section" aria-labelledby="media-simple-wins">
-      <div className="ds-sectionHead"><div className="ds-sectionHeadText"><h2 id="media-simple-wins" className="ds-sectionTitle">O que deu certo?</h2>
-        <p className="ds-caption">Até três campanhas comparáveis pelo objetivo selecionado.</p></div></div>
-      {view.wins.length ? <div className="mediaSimpleGrid">{view.wins.map((item) => <SimpleCampaignCard key={`${item.channel}:${item.campaign}`} item={item} />)}</div>
-        : <p className="mediaSimpleLimitation">{view.winsLimitation || "Não há evidência suficiente para destacar uma campanha neste período."}</p>}
-    </section>
-
-    <section className="ds-section" aria-labelledby="media-simple-why">
-      <div className="ds-sectionHead"><div className="ds-sectionHeadText"><h2 id="media-simple-why" className="ds-sectionTitle">O que pode explicar os resultados?</h2>
-        <p className="ds-caption">Os dados mostram sinais; não provam causalidade.</p></div></div>
-      {supportedExplanations.length ? <ul className="mediaSimpleReasons">{supportedExplanations.map((item) => <li key={`${item.channel}:${item.campaign}`}><b>{item.campaign}:</b> {item.explanation}</li>)}</ul>
-        : <p className="mediaSimpleLimitation">Os dados disponíveis mostram desempenho, mas não trazem evidência suficiente para explicar por que ele ocorreu.</p>}
-    </section>
-
-    <section className="ds-section" aria-labelledby="media-simple-improve">
-      <div className="ds-sectionHead"><div className="ds-sectionHeadText"><h2 id="media-simple-improve" className="ds-sectionTitle">O que pode melhorar?</h2>
-        <p className="ds-caption">Campanhas marcadas pela análise do plano para revisão.</p></div></div>
-      {view.improvements.length ? <div className="mediaSimpleGrid">{view.improvements.map((item) => <SimpleCampaignCard key={`${item.channel}:${item.campaign}`} item={item} showDecisionReason />)}</div>
-        : <p className="mediaSimpleLimitation">Nenhuma campanha foi marcada para revisão com os dados disponíveis.</p>}
-    </section>
-
-  </div>;
+function SimpleMediaOverview({ view, onIntelligence }: {
+  view: ReturnType<typeof buildSimpleMediaView>;
+  onIntelligence: () => void;
+}) {
+  const explanations = view.wins.filter(item => item.explanation);
+  return <section className="ds-section mediaSimpleHero" aria-labelledby="media-simple-summary">
+    <h2 id="media-simple-summary">Resultados do período</h2>
+    <p>{view.summary}</p>
+    <p className="ds-caption">{view.period}</p>
+    {view.dataLimitation ? null : <div className="mediaSimpleMetrics">{view.metrics.map(metric => <div key={metric.label} className="mediaSimpleMetric">
+      <span>{metric.label}</span><strong>{metric.value}</strong>{metric.explanation ? <small>{metric.explanation}</small> : null}
+    </div>)}</div>}
+    <div className="mediaPlanAnswers">
+      <section>
+        <h3>O que deu certo?</h3>
+        {view.wins.length ? <ul>{view.wins.map(item => <li key={`${item.channel}:${item.campaign}`}>
+          <strong>{item.campaign}</strong> · {item.facts.join(" · ")}
+        </li>)}</ul> : <p>{view.winsLimitation || "Ainda não há resultados comparáveis para destacar uma campanha."}</p>}
+      </section>
+      <section>
+        <h3>O que pode explicar os resultados?</h3>
+        {explanations.length ? <ul>{explanations.map(item => <li key={`${item.channel}:${item.campaign}`}>
+          <strong>{item.campaign}</strong> · {item.explanation}
+        </li>)}</ul> : <p>Os dados do período ainda não permitem identificar o que influenciou os resultados.</p>}
+      </section>
+      <section>
+        <h3>O que revisar agora?</h3>
+        {view.improvements.length ? <ul>{view.improvements.map(item => <li key={`${item.channel}:${item.campaign}`}>
+          <strong>{item.campaign}</strong> · {item.decisionReason || item.facts.join(" · ")}
+        </li>)}</ul> : <p>Nenhuma campanha foi destacada para ajuste pelo plano atual.</p>}
+        {view.recommendations.length ? <ol>{view.recommendations.map((item, i) => <li key={i}>{item}</li>)}</ol> : null}
+        <button type="button" className="ds-button" onClick={onIntelligence}>Revisar sugestões na Inteligência</button>
+      </section>
+    </div>
+  </section>;
 }
 
 function CurveChart({ strategy, allocation }: { strategy: Strategy | SavedStrategy; allocation: Partial<Record<Channel, number>> }) {

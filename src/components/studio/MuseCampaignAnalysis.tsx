@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, Clock, FileText, RefreshCw } from "lucide-react";
 import "./MuseCampaignAnalysis.css";
+import Drawer from "../Drawer";
 import { getActiveClientId } from "../../app/activeClient";
 import {
   decideMediaRecommendation, getMediaDecisionHistory, getMediaIntelligence, requestMediaIntelligence,
@@ -113,23 +114,23 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
   }
   const [decisionMessage, setDecisionMessage] = useState("");
   const [pendingDecision, setPendingDecision] = useState<string | null>(null);
-  const [budget, setBudget] = useState<Record<string, string>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editedBudget, setEditedBudget] = useState("");
+  const [editError, setEditError] = useState("");
+  const editing = intelligence?.recommendations.find(item => item.id === editingId && item.status === "pendente");
   const [events, setEvents] = useState<Record<string, Awaited<ReturnType<typeof getMediaDecisionHistory>>["events"]>>({});
   const approvalLock = useRef(false);
 
   async function act(item: MediaRecommendation, decision: "approve" | "dismiss" | "reconcile") {
     if (approvalLock.current || getActiveClientId() !== clientId) return;
-    const value = budget[item.id] ?? String(item.proposal.proposed_daily_budget ?? "");
-    const amount = decision === "approve" && item.proposal.operation === "reduce_budget" ? Number(value) : undefined;
+    const amount = decision === "approve" && item.proposal.operation === "reduce_budget" ? Number(editedBudget) : undefined;
     if (amount !== undefined && (!Number.isFinite(amount) || amount <= 0)) {
-      setDecisionMessage("Informe um orçamento diário válido.");
+      setEditError("Informe um orçamento diário válido.");
       return;
     }
-    const operation = amount === undefined ? "pausar a campanha" : `reduzir o orçamento diário para R$ ${amount.toFixed(2)}`;
-    const message = decision === "dismiss" ? "Dispensar esta recomendação?"
-      : decision === "reconcile" ? "Consultar a Meta para confirmar o estado atual?"
-      : `Confirma ${operation} “${item.proposal.campaign_name || item.campaign_id}” na Meta?`;
-    if (!window.confirm(message)) return;
+    if (decision !== "approve" && !window.confirm(
+      decision === "dismiss" ? "Dispensar esta recomendação?" : "Consultar a Meta para confirmar o estado atual?",
+    )) return;
     approvalLock.current = true;
     setPendingDecision(item.id);
     setDecisionMessage("");
@@ -139,8 +140,10 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       setIntelligence(old => old && ({
         ...old, recommendations: old.recommendations.map(row => row.id === item.id ? {...row, status: response.status} : row),
       }));
-      setDecisionMessage(`Decisão registrada. Situação ${response.status}.`);
+      setDecisionMessage(response.status === "executada" ? "Alteração confirmada pela plataforma." : `Decisão registrada. Situação ${response.status}.`);
+      setEditingId(null);
     } catch {
+      setEditingId(null);
       setDecisionMessage("Não foi possível confirmar a decisão. Consulte o histórico antes de tentar novamente.");
     } finally {
       approvalLock.current = false;
@@ -189,23 +192,23 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
           {proposal.problem ? <p>{proposal.problem}</p> : null}
           <p>{proposal.action}</p>
           <p>{proposal.reason}</p>
-          <p>Risco {proposal.risk}</p>
-          {proposal.expected_impact ? <p>Impacto esperado {proposal.expected_impact}</p> : null}
-          {proposal.operation === "reduce_budget" ? <label>
-            Orçamento diário atual R$ {proposal.current_daily_budget?.toFixed(2)}. Proposta em reais
-            <input type="number" min="0.01" step="0.01"
-              disabled={!onManage || item.status !== "pendente" || pendingDecision !== null}
-              value={budget[item.id] ?? proposal.proposed_daily_budget ?? ""}
-              onChange={event => setBudget(old => ({...old, [item.id]: event.target.value}))}/>
-          </label> : proposal.operation === "pause" ? <p>Campanha ativa → pausada</p> : null}
-          {onManage && item.status === "pendente" ? <div>
-            {item.platform === "meta" && (proposal.operation === "pause" || proposal.operation === "reduce_budget") ? <button className="ds-button is-primary" disabled={pendingDecision !== null}
-              onClick={() => void act(item, "approve")}>{proposal.operation === "pause" ? "Pausar campanha" : "Reduzir orçamento"}</button> : null}
+          {onManage && item.status === "pendente" ? <div className="muse-actions">
+            {item.platform === "meta" && (proposal.operation === "pause" || proposal.operation === "reduce_budget") ?
+              <button type="button" className="ds-button is-primary" disabled={pendingDecision !== null} onClick={() => {
+                setEditedBudget(String(proposal.proposed_daily_budget ?? ""));
+                setEditError("");
+                setEditingId(item.id);
+              }}>Editar com sugestão da IA</button> : null}
             <button className="ds-button" disabled={pendingDecision !== null}
               onClick={() => void act(item, "dismiss")}>Dispensar</button>
           </div> : null}
           {onManage && item.status === "incerta" ? <button className="ds-button" disabled={pendingDecision !== null}
             onClick={() => void act(item, "reconcile")}>Consultar resultado na Meta</button> : null}
+          {proposal.risk || proposal.expected_impact ? <details>
+            <summary>Risco e impacto esperado</summary>
+            {proposal.risk ? <p>{proposal.risk}</p> : null}
+            {proposal.expected_impact ? <p>{proposal.expected_impact}</p> : null}
+          </details> : null}
           {proposal.evidence ? <details><summary>Evidências da campanha</summary>
             <dl>{Object.entries(proposal.evidence).filter(([, value]) => value != null).map(([key, value]) =>
               <div key={key}><dt>{key}</dt><dd>{value?.toLocaleString("pt-BR")}</dd></div>)}</dl>
@@ -278,5 +281,27 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       <details className="muse-diagnostic"><summary>Histórico de análises ({history.length})</summary>{history.map((entry, i) => <details key={entry.at + i}><summary>{new Date(entry.at).toLocaleString("pt-BR")} · {entry.days} dias</summary><AnalysisText value={entry.result.analysis}/></details>)}</details>
       <p className="ds-caption muse-note">Análise gerada por IA. Revise as recomendações antes de alterar campanhas.</p>
     </div> : !busy && !error ? <div className="muse-empty">A primeira análise aparece aqui quando o processamento terminar.</div> : null}
+    <Drawer open={!!editing} title="Editar com sugestão da IA"
+      description={editing?.proposal.campaign_name || editing?.campaign_id}
+      onClose={() => { if (!pendingDecision) setEditingId(null); }}
+      footer={editing ? <>
+        <button type="button" className="ds-button" disabled={!!pendingDecision} onClick={() => setEditingId(null)}>Cancelar</button>
+        <button type="button" className="ds-button is-primary" disabled={!!pendingDecision}
+          onClick={() => void act(editing, "approve")}>{pendingDecision ? "Confirmando…" : "Confirmar alteração na Meta"}</button>
+      </> : null}>
+      {editing ? <div className="muse-edit-proposal">
+        <p><strong>Motivo</strong> {editing.proposal.reason}</p>
+        {editing.proposal.operation === "reduce_budget" ? <>
+          <p><strong>Orçamento diário atual</strong> R$ {editing.proposal.current_daily_budget?.toFixed(2)}</p>
+          <p><strong>Sugestão da IA</strong> R$ {editing.proposal.proposed_daily_budget?.toFixed(2)} por dia</p>
+          <label>Novo orçamento diário (R$)
+            <input type="number" min="0.01" step="0.01" value={editedBudget} disabled={!!pendingDecision}
+              onChange={event => { setEditedBudget(event.target.value); setEditError(""); }} />
+          </label>
+        </> : <p><strong>Alteração</strong> Campanha ativa → pausada</p>}
+        {editing.proposal.risk ? <p><strong>Risco</strong> {editing.proposal.risk}</p> : null}
+        {editError ? <p role="alert">{editError}</p> : null}
+      </div> : null}
+    </Drawer>
   </section>;
 }
