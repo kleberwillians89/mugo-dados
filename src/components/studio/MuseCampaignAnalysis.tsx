@@ -18,6 +18,14 @@ function inlineText(value: string) {
   return value.split(/(\*\*[^*]+\*\*)/g).map((part, i) => part.startsWith("**") && part.endsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : part);
 }
 
+function diagnosisSummary(analysis: string) {
+  const diagnosis = analysis.match(/^#{1,6} Diagnóstico[^\n]*\n([\s\S]*?)(?=^#{1,6} |(?![\s\S]))/im)?.[1] ?? analysis;
+  const firstParagraph = diagnosis.trim().split(/\n\s*\n/).find(block => block && !block.startsWith("#")) ?? "";
+  return firstParagraph.length > 420
+    ? firstParagraph.slice(0, 420).replace(/\s+\S*$/, "") + "…"
+    : firstParagraph;
+}
+
 function AnalysisText({ value }: { value: string }) {
   return <div className="muse-report">{value.split(/\n\s*\n/).filter(block => block.trim()).map((block, i) => <div className="muse-report-block" key={i}>{block.split("\n").filter(line => line.trim()).map((line, j) => {
     const clean = line.trim();
@@ -37,8 +45,10 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
   const [error, setError] = useState("");
   const [intelligence, setIntelligence] = useState<MediaIntelligence | null>(null);
   const request = useRef<AbortController | null>(null);
+  const refreshStatusSoon = useRef<(() => void) | null>(null);
   const history = intelligence?.reports ?? [];
   const result = history[0]?.result;
+  const summary = result ? diagnosisSummary(result.analysis) : "";
   const google = result?.snapshot?.sources?.google_ads;
   const meta = result?.snapshot?.sources?.meta;
   const queued = intelligence?.status === "queued";
@@ -69,8 +79,13 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       }
       if (!controller.signal.aborted) timer = setTimeout(load, refreshInterval);
     }
+    refreshStatusSoon.current = () => {
+      clearTimeout(timer);
+      timer = setTimeout(load, 2_000);
+    };
     void load();
     return () => {
+      refreshStatusSoon.current = null;
       controller.abort();
       clearTimeout(timer);
       request.current?.abort();
@@ -85,7 +100,10 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
     setError("");
     try {
       const response = await requestMediaIntelligence(clientId, days, true, controller.signal);
-      if (!controller.signal.aborted && getActiveClientId() === clientId) setIntelligence(response);
+      if (!controller.signal.aborted && getActiveClientId() === clientId) {
+        setIntelligence(response);
+        refreshStatusSoon.current?.();
+      }
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Não foi possível solicitar nova análise.");
     } finally {
@@ -152,18 +170,10 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       </div></div>
       <span className="muse-readonly">{onManage ? "Execução com aprovação" : "Somente leitura"}</span>
     </div>
-    <div className="muse-toolbar">
-      <label><Clock size={16}/> Período <select value={days} disabled={submitting || queued || running} onChange={e => { setDays(Number(e.target.value)); setError(""); }}>
-        <option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option>
-      </select></label>
-      <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {submitting ? "Solicitando…" : running ? "Analisando…" : due ? "Tentar agora" : queued ? "Na fila" : result ? "Atualizar análise" : "Analisar campanhas com IA"}</button>
-    </div>
-    {history[0] ? <p className="ds-caption">Última análise {new Date(history[0].at).toLocaleString("pt-BR")}</p> : null}
-    {intelligence?.next_update ? <p className="ds-caption">{queued ? "Disponível para processamento a partir de" : "Próxima atualização prevista"} {new Date(intelligence.next_update).toLocaleString("pt-BR")}</p> : null}
-    {intelligence?.failure ? <p role="status" className="ds-caption">{failureMessages[intelligence.failure] ?? "A última tentativa não concluiu a análise."} {queued ? "Nova tentativa agendada." : ""}</p> : null}
-    {error ? <p role="alert" className="studioError">{error}</p> : null}
-    {running ? <p role="status" className="muse-empty">Atualizando inteligência… {result ? "A última análise permanece disponível." : ""}</p> : null}
-    {queued ? <p role="status" className="muse-empty">{due ? "A análise está pronta para uma nova tentativa." : "Análise na fila."} Você já pode ajustar campanhas.</p> : null}
+    {summary ? <div className="muse-summary">
+      <h3>O que a análise encontrou</h3>
+      <p>{inlineText(summary)}</p>
+    </div> : null}
     <div className="muse-plan-context">
       <strong>{pending.length ? `${pending.length} ${pending.length === 1 ? "ajuste aguardando aprovação" : "ajustes aguardando aprovação"}` : "Aprovações de campanha"}</strong>
       {!pending.length ? <p>{intelligence ? "Nenhum ajuste executável aguardando aprovação. Você pode ajustar campanhas manualmente na aba Campanhas." : "Consultando os ajustes disponíveis…"}</p> : null}
@@ -190,7 +200,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
           </label> : proposal.operation === "pause" ? <p>Campanha ativa → pausada</p> : null}
           {onManage && item.status === "pendente" ? <div>
             {item.platform === "meta" && (proposal.operation === "pause" || proposal.operation === "reduce_budget") ? <button className="ds-button is-primary" disabled={pendingDecision !== null}
-              onClick={() => void act(item, "approve")}>{proposal.operation === "pause" ? "Revisar e aprovar pausa" : "Revisar e aprovar redução"}</button> : null}
+              onClick={() => void act(item, "approve")}>{proposal.operation === "pause" ? "Pausar campanha" : "Reduzir orçamento"}</button> : null}
             <button className="ds-button" disabled={pendingDecision !== null}
               onClick={() => void act(item, "dismiss")}>Dispensar</button>
           </div> : null}
@@ -222,6 +232,18 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
           onClick={() => onManage(suggestion.campaign_id)}>Ajustar campanha na Meta</button> : null}
       </div>)}
     </div> : null}
+    <div className="muse-toolbar">
+      <label><Clock size={16}/> Período <select value={days} disabled={submitting || queued || running} onChange={e => { setDays(Number(e.target.value)); setError(""); }}>
+        <option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option>
+      </select></label>
+      <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {submitting ? "Solicitando…" : running ? "Analisando…" : due ? "Tentar agora" : queued ? "Na fila" : result ? "Atualizar análise" : "Analisar campanhas com IA"}</button>
+    </div>
+    {history[0] ? <p className="ds-caption">Última análise {new Date(history[0].at).toLocaleString("pt-BR")}</p> : null}
+    {intelligence?.next_update ? <p className="ds-caption">{queued ? "Disponível para processamento a partir de" : "Próxima atualização prevista"} {new Date(intelligence.next_update).toLocaleString("pt-BR")}</p> : null}
+    {intelligence?.failure ? <p role="status" className="ds-caption">{failureMessages[intelligence.failure] ?? "A última tentativa não concluiu a análise."} {queued ? "Nova tentativa agendada." : ""}</p> : null}
+    {error ? <p role="alert" className="studioError">{error}</p> : null}
+    {running ? <p role="status" className="muse-empty">Atualizando inteligência… {result ? "A última análise permanece disponível." : ""}</p> : null}
+    {queued ? <p role="status" className="muse-empty">{due ? "A análise está pronta para uma nova tentativa." : "Análise na fila."} Você já pode ajustar campanhas.</p> : null}
     {intelligence?.history.length ? <details className="muse-diagnostic">
       <summary>Decisões recentes</summary>
       {intelligence.history.map(event => <p key={event.id}>

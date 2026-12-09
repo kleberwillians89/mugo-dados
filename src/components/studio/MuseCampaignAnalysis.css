@@ -25,3 +25,8 @@
 @media(max-width:600px){.muse-panel{padding:16px}.muse-toolbar .muse-action{width:100%}.muse-report-block{padding:14px}}
 
 .muse-plan-context{padding:18px;border:1px solid #cbd5e1;border-radius:12px;margin:12px 0}.muse-diagnostic{padding:14px;border:1px solid #cbd5e1;border-radius:10px;margin:16px 0}.muse-diagnostic summary{cursor:pointer;font-weight:600}.muse-recommendations{display:grid;gap:12px;margin:20px 0}.muse-recommendation{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:20px;border:1px solid #cbd5e1;border-radius:12px}.muse-recommendation p{margin:0}.muse-recommendation small{opacity:.8}
+
+.muse-summary{display:grid;gap:8px;padding:16px 18px;border-left:4px solid #63849b;background:#f3f7fa;border-radius:8px}
+.muse-summary h3,.muse-summary p{margin:0}
+.muse-summary h3{font-size:16px}
+.muse-summary p{line-height:1.55;overflow-wrap:anywhere}
