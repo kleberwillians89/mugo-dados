@@ -6,7 +6,7 @@ export type LibraryItem = {
   id: string; kind: "arquivo" | "link" | "post"; category: LibraryCategory | "aprovado"; title: string; url: string;
   mime_type?: string | null; size_bytes?: number | null; note?: string | null; side: "mugo" | "cliente";
   created_by_name?: string | null; created_at?: string | null; can_delete?: boolean;
-  item_id?: string; status?: string; permalink?: string | null; format?: string | null;
+  item_id?: string; status?: string; permalink?: string | null; format?: string | null; private_file?: boolean;
 };
 export const LIBRARY_CATEGORIES: Record<LibraryCategory, string> = {
   logo: "Logo e identidade", produto: "Produto", foto: "Fotos da marca", video: "Vídeos da marca", referencia: "Referência",
@@ -36,7 +36,7 @@ export const LIBRARY_MAX_BYTES = 500 * 1024 * 1024;
 const base = (path = "") => clientClientPath(`/studio/library${path}`);
 
 export function listLibrary() {
-  return http<{ items: LibraryItem[]; approved: LibraryItem[]; categories: Record<LibraryCategory, string>; team: boolean }>(base());
+  return http<{ items: LibraryItem[]; approved: LibraryItem[]; categories: Record<LibraryCategory, string>; team: boolean }>(base(), { cache: "no-store" });
 }
 export function addLibraryLink(input: { url: string; title?: string; category: LibraryCategory; note?: string }) {
   return http<{ item: LibraryItem }>(base(), { method: "POST", body: JSON.stringify({ kind: "link", ...input }) });

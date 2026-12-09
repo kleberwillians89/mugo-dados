@@ -17,6 +17,7 @@ import httpx
 from .ig_supabase import sb_delete, sb_insert, sb_select
 from .studio_calendar import ITEMS_TABLE, StudioError
 from .storage_identity import own_object_url, tenant_segment
+from . import private_library
 
 TABLE = "studio_library"
 CATEGORIES = {"logo": "Logo e identidade", "produto": "Produto", "foto": "Fotos da marca", "video": "Vídeos da marca",
@@ -60,9 +61,12 @@ async def upload_target(client_id: str, content_type: str) -> Dict[str, str]:
     safe = tenant_segment(client_id)
     if not safe:
         raise StudioError("LIBRARY_URL_INVALID", "Identificador da empresa inválido.")
-    path = f"studio-library/{safe}/{uuid.uuid4().hex}.{ext}"
+    name = f"{uuid.uuid4().hex}.{ext}"
+    path = f"studio-library/{safe}/{name}"
+    private = private_library.upload_enabled(client_id, content_type)
+    bucket = private_library.BUCKET if private else _bucket()
     async with httpx.AsyncClient(timeout=20) as client:
-        response = await client.post(f"{base}/storage/v1/object/upload/sign/{_bucket()}/{path}",
+        response = await client.post(f"{base}/storage/v1/object/upload/sign/{bucket}/{path}",
                                      headers={"Authorization": f"Bearer {key}", "apikey": key}, json={"expiresIn": 7200})
     if response.status_code >= 400:
         raise StudioError("STORAGE_UPLOAD_FAILED")
@@ -70,7 +74,8 @@ async def upload_target(client_id: str, content_type: str) -> Dict[str, str]:
     if not signed:
         raise StudioError("STORAGE_UPLOAD_FAILED")
     return {"upload_url": f"{base}/storage/v1{signed}" if signed.startswith("/") else signed,
-            "public_url": f"{base}/storage/v1/object/public/{_bucket()}/{path}", "content_type": content_type}
+            "public_url": (private_library.reference_url(client_id, name) if private
+                           else f"{base}/storage/v1/object/public/{bucket}/{path}"), "content_type": content_type}
 
 
 def _own_file(url: str, client_id: str) -> bool:
@@ -84,8 +89,22 @@ async def add_item(client_id: str, data: Dict[str, Any], *, user_id: str, author
     if not url.startswith("https://") or len(url) > 1000:
         raise StudioError("LIBRARY_URL_INVALID", "Use um link completo, começando com https://")
     kind = "arquivo" if data.get("kind") == "arquivo" else "link"
-    if kind == "arquivo" and not _own_file(url, client_id):
-        raise StudioError("LIBRARY_URL_INVALID", "Arquivo fora da Biblioteca desta empresa.")
+    private_download = None
+    if kind == "arquivo":
+        mime = str(data.get("mime_type") or "").lower()
+        private = private_library.private_path(url, client_id)
+        if private:
+            if mime != private_library.MIME:
+                raise StudioError("LIBRARY_URL_INVALID")
+            # Confirm the private object and prepare its response link before
+            # inserting, so a signing failure cannot create duplicate rows.
+            private_download = await private_library.sign_read(client_id, url)
+        elif not _own_file(url, client_id):
+            raise StudioError("LIBRARY_URL_INVALID", "Arquivo fora da Biblioteca desta empresa.")
+        elif private_library.upload_enabled(client_id, mime):
+            raise StudioError("LIBRARY_URL_INVALID", "Envie o PDF pelo armazenamento protegido.")
+    elif private_library.is_private_reference(url) or private_library.is_private_signed_link(url):
+        raise StudioError("LIBRARY_URL_INVALID")
     category = data.get("category") if data.get("category") in CATEGORIES else "outro"
     title = " ".join(str(data.get("title") or "").split())[:200] or url.rsplit("/", 1)[-1][:200] or "Sem título"
     row = await sb_insert(TABLE, {
@@ -97,6 +116,11 @@ async def add_item(client_id: str, data: Dict[str, Any], *, user_id: str, author
     })
     if not row:
         raise StudioError("LIBRARY_SAVE_FAILED", "Não foi possível salvar na Biblioteca.")
+    if private_download:
+        if row.get("client_id") != client_id or row.get("url") != url or row.get("kind") != "arquivo":
+            raise StudioError("LIBRARY_SAVE_FAILED")
+        # Only the browser response carries the temporary capability.
+        return {**row, "url": private_download, "private_file": True}
     return row
 
 

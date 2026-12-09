@@ -46,6 +46,39 @@ export default function LibraryPage() {
   }, [clientId]);
   useEffect(() => { void load(); }, [load]);
 
+  // Keep private links fresh without changing the viewer or legacy URLs.
+  // Re-check the session/tenant after awaiting the existing list endpoint.
+  const hasPrivateFiles = items.some((item) => item.private_file);
+  useEffect(() => {
+    if (!hasPrivateFiles) return;
+    let alive = true;
+    let pending = false;
+    let lastSuccess = Date.now();
+    async function renew() {
+      if (pending || getActiveClientId() !== clientId) return;
+      pending = true;
+      try {
+        const result = await listLibrary();
+        if (!alive || getActiveClientId() !== clientId) return;
+        lastSuccess = Date.now();
+        const current = new Map(result.items.filter((i) => i.private_file).map((i) => [i.id, i]));
+        setItems((list) => list.flatMap((i) => i.private_file ? (current.has(i.id) ? [current.get(i.id)!] : []) : [i]));
+        setViewing((item) => item?.private_file ? current.get(item.id) || null : item);
+      } catch {
+        // Do not extend access to files if the renewed authorization fails.
+        if (alive && getActiveClientId() === clientId) {
+          setItems((list) => list.filter((i) => !i.private_file));
+          setViewing((item) => item?.private_file ? null : item);
+          setError("Não foi possível renovar o acesso aos arquivos protegidos.");
+        }
+      } finally { pending = false; }
+    }
+    const timer = window.setInterval(() => void renew(), 40 * 60 * 1000);
+    const focus = () => { if (document.visibilityState === "visible" && Date.now() - lastSuccess >= 40 * 60 * 1000) void renew(); };
+    window.addEventListener("focus", focus);
+    return () => { alive = false; window.clearInterval(timer); window.removeEventListener("focus", focus); };
+  }, [clientId, hasPrivateFiles]);
+
   const brand = useMemo(() => items.filter((i) => !isPostFile(i)), [items]);
   const postFiles = useMemo(() => items.filter(isPostFile), [items]);
   const shown = useMemo(() => {

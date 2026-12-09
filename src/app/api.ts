@@ -512,6 +512,9 @@ function http<T>(path: string, init: HttpRequestInit = {}): Promise<T> {
     return request;
   }
 
+  // Responses containing temporary access capabilities must not share a
+  // tenant-only in-flight GET across login/session changes.
+  if (init.cache === "no-store") return executeHttp<T>(path, init);
   const key = `${getActiveClientId() || ""}:${path}`;
   const existing = inFlightGets.get(key);
   if (existing) return existing as Promise<T>;
