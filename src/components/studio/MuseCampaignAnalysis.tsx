@@ -22,6 +22,24 @@ function formatGoalValue(metric: "roas" | "cpc", value: number | null) {
     : value.toLocaleString("pt-BR", {style: "currency", currency: "BRL"});
 }
 
+function CampaignSignals({ item }: { item: MediaRecommendation }) {
+  const evidence = item.proposal.evidence ?? {};
+  const stages = [
+    { label: "Entrega", value: item.platform === "google_ads" ? evidence.impressoes : evidence.impressions, unit: "impressões" },
+    { label: "Cliques", value: item.platform === "google_ads" ? evidence.cliques : evidence.clicks },
+    { label: "Sessões", value: null },
+    { label: "Compras", value: item.platform === "meta" && (evidence.purchases ?? 0) > 0 ? evidence.purchases : null },
+  ];
+  return <dl className="muse-signals" aria-label="Dados por etapa da campanha">
+    {stages.map(({ label, value, unit }) => <div key={label}>
+      <dt>{label}</dt>
+      <dd>{typeof value === "number" && Number.isFinite(value)
+        ? [value.toLocaleString("pt-BR"), unit].filter(Boolean).join(" ")
+        : "Sem dado confirmado"}</dd>
+    </div>)}
+  </dl>;
+}
+
 function inlineText(value: string) {
   return value.split(/(\*\*[^*]+\*\*)/g).map((part, i) => part.startsWith("**") && part.endsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : part);
 }
@@ -201,9 +219,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle, cam
   return <section className="ds-section muse-panel">
     <div className="muse-header">
       <div className="muse-heading"><span className="muse-symbol"><Sparkles size={22}/></span><div>
-        <span className="muse-eyebrow">INTELIGÊNCIA DE MÍDIA</span>
-        <h2 className="ds-sectionTitle">{campaignFocus?.name ?? "Decisões de campanha"}</h2>
-        <p className="ds-caption">Revise ações sugeridas e abra os ajustes da campanha.</p>
+        <h2 className="ds-sectionTitle">{campaignFocus?.name ?? "O que fazer agora"}</h2>
       </div></div>
       <span className="muse-readonly">{onManage ? "Execução com aprovação" : "Somente leitura"}</span>
     </div>
@@ -246,21 +262,23 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle, cam
         const actionableMeta = item.platform === "meta" && item.status === "pendente"
           && (proposal.operation === "pause" || proposal.operation === "reduce_budget");
         return <article className="muse-recommendation" key={item.id}>
-          <header className="muse-card-heading">
-            <strong>{proposal.campaign_name || item.campaign_id}</strong>
-            <small>{item.platform === "google_ads" ? "Google Ads" : "Meta Ads"} · {item.status}</small>
-          </header>
-          <p>{proposal.action}</p>
-          {proposal.reason ? <p className="ds-caption">{proposal.reason}</p> : null}
-          {proposal.goal_reference ? <p className="muse-change-preview">
-            <strong>{proposal.goal_reference.metric === "roas" ? "ROAS" : "CPC"}</strong>
-            {" · Referência do plano "}{formatGoalValue(proposal.goal_reference.metric, proposal.goal_reference.target)}
-            {" · Realizado na campanha "}{formatGoalValue(proposal.goal_reference.metric, proposal.goal_reference.actual)}
-            {proposal.goal_reference.period ? ` · ${proposal.goal_reference.period.since.split("-").reverse().join("/")} a ${proposal.goal_reference.period.until.split("-").reverse().join("/")}` : ""}
-          </p> : null}
-          {proposal.operation === "reduce_budget" ? <p className="muse-change-preview">
-            R$ {proposal.current_daily_budget?.toFixed(2)} → R$ {proposal.proposed_daily_budget?.toFixed(2)} por dia
-          </p> : null}
+          <div className="muse-priority-copy">
+            <header className="muse-card-heading">
+              <strong>{proposal.campaign_name || item.campaign_id}</strong>
+              <small>{item.platform === "google_ads" ? "Google Ads" : "Meta Ads"} · {item.status}</small>
+            </header>
+            <p>{proposal.action}</p>
+            {proposal.reason ? <p className="ds-caption">{proposal.reason}</p> : null}
+            {proposal.goal_reference ? <p className="muse-change-preview">
+              <strong>{proposal.goal_reference.metric === "roas" ? "ROAS" : "CPC"}</strong>
+              {" · Referência do plano "}{formatGoalValue(proposal.goal_reference.metric, proposal.goal_reference.target)}
+              {" · Realizado na campanha "}{formatGoalValue(proposal.goal_reference.metric, proposal.goal_reference.actual)}
+              {proposal.goal_reference.period ? ` · ${proposal.goal_reference.period.since.split("-").reverse().join("/")} a ${proposal.goal_reference.period.until.split("-").reverse().join("/")}` : ""}
+            </p> : null}
+            {proposal.operation === "reduce_budget" ? <p className="muse-change-preview">
+              R$ {proposal.current_daily_budget?.toFixed(2)} → R$ {proposal.proposed_daily_budget?.toFixed(2)} por dia
+            </p> : null}
+          </div>
           <footer className="muse-actions">
             {onManage && actionableMeta ? <button type="button" className="ds-button is-primary"
               disabled={pendingDecision !== null} onClick={() => {
@@ -273,15 +291,14 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle, cam
               onClick={() => onManage ? setEditingGoogleId(item.id) : onGoogle(item.campaign_id)}>
               {onManage ? <><Sparkles size={15} aria-hidden="true" /> Editar com sugestão da IA</> : "Consultar campanha"}
             </button> : null}
-            {onManage && item.platform === "meta" ? <button type="button" className="ds-button"
+            {onManage && item.platform === "meta" && !actionableMeta && item.status !== "incerta" ? <button type="button" className="ds-button"
               onClick={() => onManage(item.campaign_id, proposal)}>Abrir campanha na Meta</button> : null}
-            {onManage && item.status === "pendente" ? <button type="button" className="ds-button"
-              disabled={pendingDecision !== null} onClick={() => void act(item, "dismiss")}>Dispensar</button> : null}
             {onManage && item.status === "incerta" ? <button type="button" className="ds-button" disabled={pendingDecision !== null}
               onClick={() => void act(item, "reconcile")}>Consultar resultado na Meta</button> : null}
           </footer>
           <details onToggle={event => { if (event.currentTarget.open) void loadHistory(item.id); }}>
-            <summary>Evidências e histórico</summary>
+            <summary>Ver detalhes</summary>
+            <CampaignSignals item={item} />
             {proposal.problem ? <p>{proposal.problem}</p> : null}
             {proposal.risk ? <p>Risco {proposal.risk}</p> : null}
             {proposal.expected_impact ? <p>Impacto esperado {proposal.expected_impact}</p> : null}
@@ -290,6 +307,8 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle, cam
             {events[item.id]?.length ? events[item.id].map(event => <p key={event.id}>
               {new Date(event.created_at).toLocaleString("pt-BR")} · {event.status}
             </p>) : <p>Nenhum evento registrado.</p>}
+            {onManage && item.status === "pendente" ? <button type="button" className="ds-button"
+              disabled={pendingDecision !== null} onClick={() => void act(item, "dismiss")}>Dispensar sugestão</button> : null}
           </details>
         </article>;
       })}
@@ -298,9 +317,11 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle, cam
       <h3>Sugestões do relatório salvo</h3>
       <p className="ds-caption">Abra a campanha e revise o estado atual antes de ajustar.</p>
       {visibleLegacySuggestions.map((suggestion, index) => <div className="muse-recommendation" key={`${suggestion.campaign_id}:${index}`}>
-        <strong>{suggestion.campaign_name || suggestion.campaign_id}</strong>
-        <p>{suggestion.action}</p>
-        <p>{suggestion.reason}</p>
+        <div className="muse-priority-copy">
+          <strong>{suggestion.campaign_name || suggestion.campaign_id}</strong>
+          <p>{suggestion.action}</p>
+          <p className="ds-caption">{suggestion.reason}</p>
+        </div>
         {onManage && /^\d+$/.test(suggestion.campaign_id) ? <button type="button" className="ds-button"
           onClick={() => setLegacyReview(suggestion)}>Revisar sugestão da IA</button> : null}
       </div>)}
