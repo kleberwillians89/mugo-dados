@@ -8,11 +8,13 @@ import {
 const money = (micros: string | null | undefined, currency?: string) =>
   micros && currency ? (Number(micros) / 1_000_000).toLocaleString("pt-BR", {style: "currency", currency}) : "Indisponível";
 
-export default function GoogleCampaignQuickActions({ clientId, onIntelligence, canAct, campaignId }: {
+export default function GoogleCampaignQuickActions({ clientId, onIntelligence, canAct, campaignId, lockCampaign = false, expectedAccountId }: {
   clientId: string;
   campaignId?: string;
   canAct: boolean;
-  onIntelligence: () => void;
+  onIntelligence?: () => void;
+  lockCampaign?: boolean;
+  expectedAccountId?: string;
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof getGoogleManagedCampaigns>> | null>(null);
   const [message, setMessage] = useState("");
@@ -35,7 +37,7 @@ export default function GoogleCampaignQuickActions({ clientId, onIntelligence, c
   }, [load]);
 
   async function execute(campaign: GoogleManagedCampaign, action: GoogleCampaignAction) {
-    if (busy.current || getActiveClientId() !== clientId) return;
+    if (busy.current || !data || getActiveClientId() !== clientId) return;
     const micros = action === "budget" ? Math.round(Number(budget[campaign.id]) * 1_000_000) : undefined;
     if (micros !== undefined && (!Number.isSafeInteger(micros) || micros <= 0)) {
       setMessage("Informe um orçamento diário válido.");
@@ -45,7 +47,7 @@ export default function GoogleCampaignQuickActions({ clientId, onIntelligence, c
     setPending(true);
     setMessage("");
     try {
-      const proposal = await prepareGoogleCampaignAction(clientId, campaign.id, action, micros);
+      const proposal = await prepareGoogleCampaignAction(clientId, campaign.id, action, micros, data.account_id);
       if (getActiveClientId() !== clientId) return;
       const confirmation = action === "budget"
         ? `Confirma ajustar o orçamento de ${money(proposal.before.budget_micros, campaign.currency)} para ${money(proposal.after.budget_micros, campaign.currency)} por dia?`
@@ -79,13 +81,16 @@ export default function GoogleCampaignQuickActions({ clientId, onIntelligence, c
     }
   }
 
+  const accountMatches = !lockCampaign || (!!expectedAccountId && data?.account_id === expectedAccountId);
+  const visibleCampaigns = (accountMatches ? data?.campaigns ?? [] : []).filter(item => lockCampaign
+    ? item.id === campaignId
+    : item.id === search.trim() || item.name.toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR")));
+
   return <div>
     {message ? <p role="status">{message}</p> : null}
     {data ? <>
-      <label>Campanha <input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
-      <ul className="mediaNowList">{data.campaigns.filter(item =>
-        item.id === search.trim() || item.name.toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR"))
-      ).map(campaign => {
+      {!lockCampaign ? <label>Campanha <input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label> : null}
+      <ul className="mediaNowList">{visibleCampaigns.map(campaign => {
         const decision = data.decisions.find(item => item.campaign_id === campaign.id);
         const locked = !!decision && ["incerta", "executando", "aprovada"].includes(decision.status);
         return <li key={campaign.id}>
@@ -110,8 +115,10 @@ export default function GoogleCampaignQuickActions({ clientId, onIntelligence, c
             onClick={() => void reconcile(decision.id)}>Consultar resultado no Google Ads</button> : null}
         </li>;
       })}</ul>
-      {!data.campaigns.length ? <p>Nenhuma campanha ativa ou pausada na conta.</p> : null}
-      <button type="button" className="ds-button" onClick={onIntelligence}>Consultar recomendações</button>
+      {!visibleCampaigns.length ? <p>{!accountMatches ? "A conta Google Ads atual difere da conta analisada." : lockCampaign
+        ? "Esta campanha não está disponível para edição na conta Google Ads atual."
+        : data.campaigns.length ? "Nenhuma campanha encontrada nessa busca." : "Nenhuma campanha ativa ou pausada na conta."}</p> : null}
+      {onIntelligence ? <button type="button" className="ds-button" onClick={onIntelligence}>Consultar recomendações</button> : null}
     </> : !message ? <p role="status">Consultando o Google Ads…</p> : null}
   </div>;
 }

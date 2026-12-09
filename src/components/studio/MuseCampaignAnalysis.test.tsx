@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({getMediaIntelligence: vi.fn(), requestMediaIntelligence: vi.fn(), decideMediaRecommendation: vi.fn()}));
+const api = vi.hoisted(() => ({getMediaIntelligence: vi.fn(), requestMediaIntelligence: vi.fn(), decideMediaRecommendation: vi.fn(), getGoogleManagedCampaigns: vi.fn(), prepareGoogleCampaignAction: vi.fn()}));
 vi.mock("../../app/api", () => api);
 vi.mock("../../app/activeClient", () => ({getActiveClientId: () => "tenant-a"}));
 
@@ -82,6 +82,37 @@ describe("Inteligência persistida", () => {
     await click("Confirmar alteração na Meta");
     expect(api.decideMediaRecommendation).toHaveBeenCalledExactlyOnceWith("tenant-a", "rec-1", "approve", 44);
     expect(host.textContent).toContain("Alteração confirmada pela plataforma.");
+  });
+
+  it("abre somente a campanha Google sugerida e exige confirmação antes de enviar", async () => {
+    api.getMediaIntelligence.mockResolvedValue({...EMPTY, status: "completed", recommendations: [{
+      id: "google-rec", platform: "google_ads", account_id: "123", campaign_id: "456", status: "pendente",
+      proposal: {campaign_name: "Campanha sugerida", action: "Revisar investimento", reason: "Conversões abaixo da meta", operation: "review"},
+    }]});
+    api.getGoogleManagedCampaigns.mockResolvedValue({account_id: "123", decisions: [], campaigns: [
+      {id: "456", name: "Campanha sugerida", status: "ENABLED", currency: "BRL", budget_micros: "50000000"},
+      {id: "457", name: "Outra campanha", status: "ENABLED"},
+    ]});
+    api.prepareGoogleCampaignAction.mockResolvedValue({id: "prepared", before: {status: "ENABLED"}, after: {status: "PAUSED"}});
+    api.decideMediaRecommendation.mockResolvedValue({status: "executada"});
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      await act(async () => root.render(<MuseCampaignAnalysis clientId="tenant-a" onManage={vi.fn()} onGoogle={vi.fn()} />));
+      const edit = Array.from(host.querySelectorAll("button")).find(item => item.textContent === "Editar com sugestão da IA")!;
+      await act(async () => { edit.click(); });
+      const drawer = host.querySelector('[role="dialog"]')!;
+      expect(drawer.textContent).toContain("Conversões abaixo da meta");
+      expect(drawer.textContent).not.toContain("Outra campanha");
+      expect(api.prepareGoogleCampaignAction).not.toHaveBeenCalled();
+      const pause = Array.from(drawer.querySelectorAll("button")).find(item => item.textContent === "Pausar")!;
+      await act(async () => { pause.click(); });
+      expect(api.decideMediaRecommendation).not.toHaveBeenCalled();
+      await act(async () => { pause.click(); });
+      expect(api.prepareGoogleCampaignAction).toHaveBeenLastCalledWith("tenant-a", "456", "pause", undefined, "123");
+      expect(api.decideMediaRecommendation).toHaveBeenCalledExactlyOnceWith("tenant-a", "prepared", "approve");
+    } finally {
+      confirm.mockRestore();
+    }
   });
 
   it("solicita processamento inicial quando o histórico está vazio", async () => {

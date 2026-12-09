@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Sparkles, Clock, FileText, RefreshCw } from "lucide-react";
 import "./MuseCampaignAnalysis.css";
 import Drawer from "../Drawer";
+import GoogleCampaignQuickActions from "./GoogleCampaignQuickActions";
 import { getActiveClientId } from "../../app/activeClient";
 import {
   decideMediaRecommendation, getMediaDecisionHistory, getMediaIntelligence, requestMediaIntelligence,
@@ -115,6 +116,8 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
   const [decisionMessage, setDecisionMessage] = useState("");
   const [pendingDecision, setPendingDecision] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingGoogleId, setEditingGoogleId] = useState<string | null>(null);
+  const editingGoogle = intelligence?.recommendations.find(item => item.id === editingGoogleId && item.platform === "google_ads");
   const [editedBudget, setEditedBudget] = useState("");
   const [editError, setEditError] = useState("");
   const editing = intelligence?.recommendations.find(item => item.id === editingId && item.status === "pendente");
@@ -220,7 +223,11 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
             </p>) : <p>Nenhum evento registrado.</p>}
           </details>
           {onManage && item.platform === "meta" ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Ajustar campanha na Meta</button> : null}
-          {onGoogle && item.platform === "google_ads" ? <button type="button" className="ds-button" onClick={() => onGoogle(item.campaign_id)}>Ajustar campanha no Google Ads</button> : null}
+          {onGoogle && item.platform === "google_ads" ? <button type="button"
+            className={onManage ? "ds-button is-primary" : "ds-button"}
+            onClick={() => onManage ? setEditingGoogleId(item.id) : onGoogle(item.campaign_id)}>
+            {onManage ? "Editar com sugestão da IA" : "Consultar campanha no Google Ads"}
+          </button> : null}
         </div>;
       })}
     </div> : null}
@@ -301,6 +308,15 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
         </> : <p><strong>Alteração</strong> Campanha ativa → pausada</p>}
         {editing.proposal.risk ? <p><strong>Risco</strong> {editing.proposal.risk}</p> : null}
         {editError ? <p role="alert">{editError}</p> : null}
+      </div> : null}
+    </Drawer>
+    <Drawer open={!!editingGoogle && !!onManage} title="Editar com sugestão da IA · Google Ads"
+      description={editingGoogle?.proposal.campaign_name || editingGoogle?.campaign_id} onClose={() => setEditingGoogleId(null)}>
+      {editingGoogle ? <div className="muse-edit-proposal">
+        <p><strong>Sugestão da IA</strong> {editingGoogle.proposal.action}</p>
+        <p><strong>Motivo</strong> {editingGoogle.proposal.reason}</p>
+        <GoogleCampaignQuickActions key={editingGoogle.id} clientId={clientId}
+          campaignId={editingGoogle.campaign_id} expectedAccountId={editingGoogle.account_id} lockCampaign canAct={!!onManage} />
       </div> : null}
     </Drawer>
   </section>;
