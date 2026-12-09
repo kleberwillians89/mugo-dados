@@ -66,6 +66,7 @@ describe("Inteligência persistida", () => {
     api.requestMediaIntelligence.mockResolvedValue({...EMPTY, status: "queued"});
     await act(async () => root.render(<MuseCampaignAnalysis clientId="tenant-a" />));
     expect(api.requestMediaIntelligence).toHaveBeenCalledExactlyOnceWith("tenant-a", 30, false, expect.any(AbortSignal));
-    expect(host.textContent).toContain("Atualizando inteligência");
+    expect(host.textContent).toContain("Análise na fila. Você já pode ajustar campanhas.");
+    expect(host.textContent).not.toContain("Analisando…");
   });
 });

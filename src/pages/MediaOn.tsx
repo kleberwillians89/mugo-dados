@@ -108,6 +108,12 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     void loadCampaignBriefs();
   }, [loadCampaignBriefs]);
 
+  useEffect(() => {
+    if (tab === "agora" && building && creationChannel === "meta" && reviewCampaignId) {
+      document.getElementById("media-campaign-builder")?.scrollIntoView?.({block: "start"});
+    }
+  }, [tab, building, creationChannel, reviewCampaignId]);
+
   function prepareBriefForMeta(brief: Brief) {
     const sourceObjective = String(brief.brief.media?.objective || brief.brief.objective || "").toLowerCase();
     const targetObjective: Objective = sourceObjective.includes("lead") || sourceObjective.includes("cadastro") ? "leads"
@@ -291,7 +297,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
       </div>
       {canManage && clientId ? <MuseCampaignAnalysis key={clientId} clientId={clientId}
         onGoogle={(id) => { setGoogleCampaignId(id); setBuilding(false); setShowGoogleActions(true); setTab("agora"); }}
-        onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setBuilding(true); setCreationChannel("meta"); setTab("agora"); } : undefined} /> : null}
+        onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setShowGoogleActions(false); setBuilding(true); setCreationChannel("meta"); setTab("agora"); } : undefined} /> : null}
       <details className="ds-section">
         <summary>Consultar desempenho das campanhas no ar</summary>
         <MediaLiveRead autoLoad={false} />
@@ -304,11 +310,26 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     {!canManage ? <IntelInsightsPanel module="midia_on" title="Inteligência de mercado para as campanhas" canGenerate={canManage}
         description="Desempenho das campanhas cruzado com o que o mercado e os concorrentes estão fazendo: criativos, palavras-chave, posicionamento, testes e landing pages. Tudo vira rascunho; orçamento e campanhas nunca mudam sozinhos." /> : null}
     {!planning && !intelligence ? <>
+      {canManage && clientId ? <div className="mediaAnalysisHead">
+        <h2>Ajustar campanhas</h2>
+        <p>Escolha uma plataforma para revisar status e orçamento.</p>
+        <div className="mediaCreateChannels" role="group" aria-label="Plataforma dos ajustes">
+          <button type="button" className="ds-button" aria-pressed={!showGoogleActions}
+            onClick={() => setShowGoogleActions(false)}>Meta Ads</button>
+          <button type="button" className="ds-button" aria-pressed={showGoogleActions}
+            onClick={() => { setGoogleCampaignId(undefined); setShowGoogleActions(true); }}>Google Ads</button>
+        </div>
+      </div> : null}
+      {canManage && !showGoogleActions ? <MediaClientCampaigns onIntelligence={() => setTab("inteligencia")} onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setBuilding(true); setCreationChannel("meta"); } : undefined} /> : null}
+      {canManage && clientId && showGoogleActions ? <section className="ds-section" aria-label="Ajustes no Google Ads">
+        <GoogleCampaignQuickActions key={`${clientId}:${googleCampaignId ?? ""}`} clientId={clientId} campaignId={googleCampaignId}
+          canAct={canManageCampaigns} onIntelligence={() => setTab("inteligencia")} />
+      </section> : null}
       {canManageCampaigns ? <section className="mediaCreate">
         <div className="mediaCreateBar">
-          <div><strong>Criar campanha</strong><p>Escolha a plataforma para começar.</p></div>
+          <div><strong>{reviewCampaignId && building ? "Editar campanha Meta" : "Criar campanha"}</strong></div>
           <button type="button" className="ds-button" aria-expanded={building}
-            onClick={() => { setBuilding(!building); setCreationChannel(null); }}>
+            onClick={() => { setBuilding(!building); setCreationChannel(null); setReviewCampaignId(undefined); }}>
             {building ? "Fechar criação" : "Criar campanha"}
           </button>
         </div>
@@ -351,12 +372,6 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
           </> : null}
         </> : null}
       </section> : null}
-      {canManage ? <MediaClientCampaigns onIntelligence={() => setTab("inteligencia")} onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setBuilding(true); setCreationChannel("meta"); } : undefined} /> : null}
-      {canManage && clientId ? <details className="ds-section" open={showGoogleActions} onToggle={event => setShowGoogleActions(event.currentTarget.open)}>
-        <summary>Ajustes rápidos no Google Ads</summary>
-        {showGoogleActions ? <GoogleCampaignQuickActions key={`${clientId}:${googleCampaignId ?? ""}`} clientId={clientId} campaignId={googleCampaignId}
-          canAct={canManageCampaigns} onIntelligence={() => setTab("inteligencia")} /> : null}
-      </details> : null}
       <MediaNow showRecommendations={false} googleOnly={canManage}
         reportLink={canView("google") ? <a className="ds-button" href={getPathForRoute("google")}>Relatório do Google</a> : null}
         history={canManage ? undefined : <MediaLiveCampaigns defaultFilter="encerrada" fixedFilter title="Campanhas encerradas na Meta" />} />

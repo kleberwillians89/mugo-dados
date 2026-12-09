@@ -7,6 +7,13 @@ import {
   type MediaIntelligence, type MediaRecommendation,
 } from "../../app/api";
 
+const failureMessages: Record<string, string> = {
+  AI_UNAVAILABLE: "A última tentativa não recebeu resposta da IA.",
+  ANALYSIS_HTTP_404: "A análise não encontrou campanhas com dados para o período selecionado.",
+  ANALYSIS_TIMEOUT: "A última análise excedeu o tempo de processamento.",
+  PARTIAL_ANALYSIS: "A última tentativa gerou uma análise parcial.",
+};
+
 function inlineText(value: string) {
   return value.split(/(\*\*[^*]+\*\*)/g).map((part, i) => part.startsWith("**") && part.endsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : part);
 }
@@ -34,7 +41,10 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
   const result = history[0]?.result;
   const google = result?.snapshot?.sources?.google_ads;
   const meta = result?.snapshot?.sources?.meta;
-  const busy = submitting || intelligence?.status === "queued" || intelligence?.status === "running";
+  const queued = intelligence?.status === "queued";
+  const running = intelligence?.status === "running";
+  const due = queued && !!intelligence?.next_update && Date.parse(intelligence.next_update) <= Date.now();
+  const busy = submitting || running || (queued && !due);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -143,16 +153,17 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       <span className="muse-readonly">{onManage ? "Execução com aprovação" : "Somente leitura"}</span>
     </div>
     <div className="muse-toolbar">
-      <label><Clock size={16}/> Período <select value={days} disabled={busy} onChange={e => { setDays(Number(e.target.value)); setError(""); }}>
+      <label><Clock size={16}/> Período <select value={days} disabled={submitting || queued || running} onChange={e => { setDays(Number(e.target.value)); setError(""); }}>
         <option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option>
       </select></label>
-      <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {busy ? "Analisando…" : result ? "Atualizar análise" : "Analisar campanhas com IA"}</button>
+      <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {submitting ? "Solicitando…" : running ? "Analisando…" : due ? "Tentar agora" : queued ? "Na fila" : result ? "Atualizar análise" : "Analisar campanhas com IA"}</button>
     </div>
     {history[0] ? <p className="ds-caption">Última análise {new Date(history[0].at).toLocaleString("pt-BR")}</p> : null}
-    {intelligence?.next_update ? <p className="ds-caption">Próxima atualização prevista {new Date(intelligence.next_update).toLocaleString("pt-BR")}</p> : null}
-    {intelligence?.failure ? <p role="status" className="ds-caption">A última tentativa encontrou uma limitação. {intelligence.status === "queued" ? "Nova tentativa agendada." : ""}</p> : null}
+    {intelligence?.next_update ? <p className="ds-caption">{queued ? "Disponível para processamento a partir de" : "Próxima atualização prevista"} {new Date(intelligence.next_update).toLocaleString("pt-BR")}</p> : null}
+    {intelligence?.failure ? <p role="status" className="ds-caption">{failureMessages[intelligence.failure] ?? "A última tentativa não concluiu a análise."} {queued ? "Nova tentativa agendada." : ""}</p> : null}
     {error ? <p role="alert" className="studioError">{error}</p> : null}
-    {busy ? <p role="status" className="muse-empty">Atualizando inteligência… A última análise permanece disponível.</p> : null}
+    {running ? <p role="status" className="muse-empty">Atualizando inteligência… {result ? "A última análise permanece disponível." : ""}</p> : null}
+    {queued ? <p role="status" className="muse-empty">{due ? "A análise está pronta para uma nova tentativa." : "Análise na fila."} Você já pode ajustar campanhas.</p> : null}
     <div className="muse-plan-context">
       <strong>{pending.length ? `${pending.length} ${pending.length === 1 ? "ajuste aguardando aprovação" : "ajustes aguardando aprovação"}` : "Aprovações de campanha"}</strong>
       {!pending.length ? <p>{intelligence ? "Nenhum ajuste executável aguardando aprovação. Você pode ajustar campanhas manualmente na aba Campanhas." : "Consultando os ajustes disponíveis…"}</p> : null}
