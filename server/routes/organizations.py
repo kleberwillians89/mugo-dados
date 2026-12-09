@@ -169,3 +169,14 @@ async def revoke_invitation(organization_id: UUID, invitation_id: UUID,
         "p_org": str(organization_id), "p_actor_id": actor,
         "p_invitation_id": str(invitation_id),
     })
+
+
+@router.get("/{organization_id}/members/{user_id}/operational-state")
+async def operational_state(organization_id: UUID, user_id: UUID,
+                            actor: str = Depends(pilot_actor)):
+    # This is a classification for the existing Cadastro, not a permission
+    # evaluator or a new way to access an operational tenant.
+    return await _call("read_organization_operational_state", {
+        "p_org": str(organization_id), "p_actor_id": actor,
+        "p_target_id": str(user_id),
+    })

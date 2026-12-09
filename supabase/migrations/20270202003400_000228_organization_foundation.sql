@@ -481,5 +481,61 @@ $$;
 revoke all on function public.read_organization_roster(uuid,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.read_organization_roster(uuid,uuid) to service_role;
 
+-- Read-only preparation for Cadastro. No membership is created, inherited,
+-- replaced, activated, or revoked here. Existing direct grants are protected.
+create function public.read_organization_operational_state(p_org uuid,p_actor_id uuid,p_target_id uuid)
+returns jsonb language plpgsql stable security invoker set search_path='' as $$
+declare result jsonb;
+begin
+ select jsonb_build_object(
+   'organization_id',o.id,'user_id',t.user_id,'member_status',t.status,'member_version',t.version,
+   'first_access_pending',exists(select 1 from public.organization_provisioning p where p.target_user_id=t.user_id and p.status='pending_first_access'),
+   'clients',coalesce((
+     select jsonb_agg(jsonb_build_object(
+       'client_id',c.id,'name',c.name,'client_status',c.status,
+       'association_version',oc.version,
+       'access_origin',case
+         when m.user_id is not null then 'existing_direct'
+         when exists(select 1 from public.client_member_permissions p where p.client_id=c.id and p.user_id=t.user_id) then 'latent_permissions'
+         else 'none' end,
+       'membership_status',m.status,
+       'contract_configured',cm.client_id is not null,
+       'operation_mode',cm.operation_mode,
+       'contract_version',cm.version,
+       'state',case
+         when t.status<>'active' or exists(select 1 from public.organization_provisioning p where p.target_user_id=t.user_id and p.status='pending_first_access')
+           then 'member_not_ready'
+         when p_actor_id=p_target_id then 'self_protected'
+         when c.status<>'active' then 'company_not_active'
+         when m.user_id is not null then 'direct_access_protected'
+         when exists(select 1 from public.client_member_permissions p where p.client_id=c.id and p.user_id=t.user_id) then 'latent_permissions_protected'
+         when cm.client_id is null then 'contract_review_required'
+         else 'unassigned' end
+     ) order by c.name,c.id)
+     from public.organization_clients oc
+     join public.clients c on c.id=oc.client_id
+     left join public.client_memberships m on m.client_id=c.id and m.user_id=t.user_id
+     left join public.tenant_commercial_modules cm on cm.client_id=c.id
+     where oc.organization_id=o.id and oc.status='active'
+   ),'[]'::jsonb))
+ into result
+ from public.organizations o
+ join public.organization_memberships t on t.organization_id=o.id and t.user_id=p_target_id
+ where o.id=p_org and o.status='active'
+   and (exists(select 1 from public.platform_admins a where a.user_id=p_actor_id and a.role='platform_admin')
+        or (exists(select 1 from public.organization_memberships a where a.organization_id=o.id and a.user_id=p_actor_id
+             and a.role='organization_admin' and a.status='active')
+            and not exists(select 1 from public.client_memberships a where a.user_id=p_actor_id
+              and a.role in ('agency_admin','platform_admin','account_manager'))))
+   and not exists(select 1 from public.platform_admins a where a.user_id=t.user_id and a.role='platform_admin')
+   and not exists(select 1 from public.client_memberships a where a.user_id=t.user_id
+     and a.role in ('agency_admin','platform_admin','account_manager'));
+ if result is null then raise exception 'organization_denied' using errcode='42501'; end if;
+ return result;
+end;
+$$;
+revoke all on function public.read_organization_operational_state(uuid,uuid,uuid) from public, anon, authenticated, service_role;
+grant execute on function public.read_organization_operational_state(uuid,uuid,uuid) to service_role;
+
 notify pgrst, 'reload schema';
 commit;

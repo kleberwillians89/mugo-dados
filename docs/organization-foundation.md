@@ -65,3 +65,19 @@ Nova fundação SQL de provisionamento: reserva identificada por UUID de operaç
 **Não existe rota HTTP de criação direta nesta revisão.** Próximos portões: integrar o criador de contas Auth já existente, reconciliação explícita de respostas incertas, fluxo autenticado de primeiro acesso e alteração de senha, proteção contra ativação prematura inclusive por rotas legadas e sessões antigas, e concessão operacional no Cadastro. Não confiar em flag do navegador ou simples confirmação de troca de senha. Manter contas novas sem acesso até comprovar a conclusão do fluxo. Antes de ativar qualquer piloto, validar também se a identidade reservada não pode receber privilégios por outros escritores. Não modificar os logins/senhas nem o comportamento das contas existentes.
 
 A criação direta foi validada apenas como reserva/finalização SQL em PostgreSQL isolado; não comprova criação Auth, troca de senha ou liberação de acesso em ambiente real. O Cadastro e Dashboard não foram modificados nesta rodada.
+
+## Cadastro operacional — leitura de vínculos e limites de origem
+
+GET /api/organizations/{organization_id}/members/{user_id}/operational-state (mesma allowlist e identidade verificada) classifica as empresas de associação ativa da organização para um integrante selecionado. RPC somente leitura, SECURITY INVOKER, exclusiva de service_role, decisão de escopo e projeção no mesmo snapshot. Administrador da organização ou platform_admin explícito; gestor geral, funcionário, alvo estrangeiro, identidades internas e organizações inativas não recebem essa consulta. Nenhuma informação de vínculo em empresas de fora da carteira. Estados:
+
+- direct_access_protected: vínculo canônico já existente, ativo ou inativo, que a organização não pode apropriar, sobrescrever ou apagar por inferência;
+- latent_permissions_protected: ajustes existentes sem vínculo, exigindo investigação antes de conceder acesso;
+- member_not_ready: integrante inativo ou primeiro acesso pendente;
+- self_protected: não editar o próprio vínculo por essa via;
+- company_not_active: empresa não ativa;
+- contract_review_required: sem configuração comercial explícita;
+- unassigned: sem vínculo nem ajustes existentes e com contrato registrado; **classificação, não autorização para gravação**, nem garantia de que qualquer módulo pode ser concedido.
+
+Inclui versões de associação, integrante e contrato para revisão; não usa essas versões como direitos efetivos. Não retorna códigos de acesso, permissões de outras empresas, credenciais ou dados operacionais. Desvinculação organizacional não remove vínculos diretos; associação retirada deixa de ser listada. Não cria segundo catálogo, não altera guardas comerciais, RLS legada, departamentos, Dashboard, BYOK ou Cadastro atual.
+
+Próximo portão: estabelecer proveniência de cada concessão originada na organização associada ao ID imutável do vínculo canônico, revisão de todos os escritores (inclusive legado e fence independente), concessão explícita por módulos contratados e revogação atômica com preservação das concessões diretas. Não utilizar o estado de leitura como guarda operacional. Nenhum escritor operacional foi implementado nesta revisão. Integração Auth da criação direta e comprovação da troca de senha no primeiro acesso continuam pendentes; não ativar piloto.

@@ -125,3 +125,16 @@ class OrganizationRouteTests(unittest.TestCase):
             self.assertEqual(response.status_code, 503)
             self.assertNotIn("private fixture", response.text)
         self.assertFalse(routes.mcp_safe_errors.get())
+
+    def test_operational_state_is_read_only_scoped_and_actor_verified(self):
+        result = {"organization_id": ORG, "user_id": TARGET, "clients": []}
+        with patch.dict(os.environ, {routes.PILOT_ENV: ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id": ACTOR})), patch.object(routes, "sb_rpc", AsyncMock(return_value=result)) as rpc:
+            path = URL + "/members/" + TARGET + "/operational-state"
+            response = self.client.get(path, headers=HEADERS, params={"p_actor_id": TARGET, "client_id":"foreign-company"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), result)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            rpc.assert_awaited_once_with("read_organization_operational_state", {"p_org": ORG, "p_actor_id": ACTOR, "p_target_id": TARGET})
+            rpc.reset_mock()
+            self.assertEqual(self.client.patch(path, headers=HEADERS, json={"access_total":True}).status_code, 405)
+            rpc.assert_not_awaited()

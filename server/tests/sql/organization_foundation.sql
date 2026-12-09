@@ -11,9 +11,11 @@ create table auth.users(id uuid primary key,email text,email_confirmed_at timest
 grant select,update on auth.users to migrator;
 create table public.clients(id text primary key,name text not null,status text not null default 'active');
 grant select on public.clients to service_role,migrator;
-create table public.client_memberships(user_id uuid,client_id text,role text,status text);
+create table public.client_memberships(user_id uuid,client_id text,role text,status text,unique(user_id,client_id));
 create table public.platform_admins(user_id uuid primary key,role text not null);
 create table public.client_member_permissions(user_id uuid,client_id text,permission_code text);
+create table public.tenant_commercial_modules(client_id text primary key,operation_mode text,version bigint);
+grant select on public.tenant_commercial_modules,public.client_member_permissions to service_role;
 grant select,update on public.client_member_permissions to migrator;
 grant select,update on public.platform_admins,public.client_memberships to migrator;
 grant select on public.platform_admins,public.client_memberships to service_role;
@@ -391,3 +393,86 @@ do $$ begin
  assert not has_table_privilege('service_role','public.organization_provisioning','INSERT');
 end $$;
 select 'organization direct provisioning assertions passed' as result;
+
+-- Cadastro reads only the selected member in the actor's own active portfolio.
+-- Existing local memberships (even inactive) and orphan overrides are protected.
+insert into public.organization_clients(organization_id,client_id)
+ select id,'legacy' from public.organizations where name='Other invite fixture';
+insert into public.organization_clients(organization_id,client_id)
+ select id,'shop4' from public.organizations where name='Other invite fixture';
+insert into public.clients(id,name,status) values
+ ('org-unit-a','Unit A','active'),('org-unit-b','Unit B','active'),
+ ('org-unit-c','Unit C','inactive'),('org-unit-d','Unit D','active'),('org-unit-e','Unit E','active');
+insert into public.organization_clients(organization_id,client_id)
+ select o.id,c.id from public.organizations o cross join public.clients c
+ where o.name='Other invite fixture' and c.id in ('org-unit-a','org-unit-b','org-unit-c','org-unit-d','org-unit-e');
+insert into public.tenant_commercial_modules values
+ ('legacy','independent',1),('org-unit-a','independent',2),
+ ('org-unit-b','agency_managed',3),('org-unit-c','independent',1),('org-unit-e','independent',4);
+insert into public.client_memberships values
+ ('13131313-1313-4313-8313-131313131313','legacy','viewer','active'),
+ ('13131313-1313-4313-8313-131313131313','org-unit-a','viewer','inactive'),
+ ('13131313-1313-4313-8313-131313131313','foreign','viewer','active');
+insert into public.client_member_permissions values
+ ('13131313-1313-4313-8313-131313131313','org-unit-b','meta.view');
+insert into public.organization_memberships(organization_id,user_id,role,status)
+ select id,'13131313-1313-4313-8313-131313131313','organization_member','active' from public.organizations where name='Other invite fixture';
+set role service_role;
+do $$
+declare
+ org uuid; admin uuid:='15151515-1515-4515-8515-151515151515';
+ target uuid:='13131313-1313-4313-8313-131313131313';
+ pending uuid:='18181818-1818-4818-8818-181818181818';
+ root uuid:='66666666-6666-4666-8666-666666666666';
+ result jsonb; item jsonb;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ result:=public.read_organization_operational_state(org,admin,target);
+ assert result->>'member_status'='active';
+ assert jsonb_array_length(result->'clients')=7;
+ assert not exists(select 1 from jsonb_array_elements(result->'clients') x where x->>'client_id'='foreign');
+ assert (select x->>'state'='direct_access_protected' and x->>'membership_status'='active'
+   from jsonb_array_elements(result->'clients') x where x->>'client_id'='legacy');
+ assert (select x->>'state'='direct_access_protected' and x->>'membership_status'='inactive'
+   from jsonb_array_elements(result->'clients') x where x->>'client_id'='org-unit-a');
+ assert (select x->>'state'='latent_permissions_protected'
+   from jsonb_array_elements(result->'clients') x where x->>'client_id'='org-unit-b');
+ assert (select x->>'state'='company_not_active'
+   from jsonb_array_elements(result->'clients') x where x->>'client_id'='org-unit-c');
+ assert (select x->>'state'='contract_review_required'
+   from jsonb_array_elements(result->'clients') x where x->>'client_id'='org-unit-d');
+ assert (select x->>'state'='contract_review_required'
+   from jsonb_array_elements(result->'clients') x where x->>'client_id'='shop4');
+ assert (select x->>'state'='unassigned' and x->>'access_origin'='none' and x->>'contract_version'='4'
+   from jsonb_array_elements(result->'clients') x where x->>'client_id'='org-unit-e');
+ assert public.read_organization_operational_state(org,root,target)=result;
+ result:=public.read_organization_operational_state(org,admin,pending);
+ assert (result->>'first_access_pending')::boolean;
+ assert not exists(select 1 from jsonb_array_elements(result->'clients') x where x->>'state'<>'member_not_ready');
+ result:=public.read_organization_operational_state(org,admin,admin);
+ assert not exists(select 1 from jsonb_array_elements(result->'clients') x where x->>'state'<>'self_protected');
+ begin perform public.read_organization_operational_state(org,target,target); raise exception 'employee read allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.read_organization_operational_state(org,admin,'55555555-5555-4555-8555-555555555555'); raise exception 'foreign target read allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.read_organization_operational_state(org,'55555555-5555-4555-8555-555555555555',target); raise exception 'foreign actor read allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+-- Removing the organization membership or client link must not mutate direct
+-- operational rights. The read model stops exposing detached units.
+update public.organization_memberships set status='inactive' where organization_id=(select id from public.organizations where name='Other invite fixture') and user_id='13131313-1313-4313-8313-131313131313';
+update public.organization_clients set status='inactive' where organization_id=(select id from public.organizations where name='Other invite fixture') and client_id='legacy';
+set role service_role;
+do $$
+declare org uuid; payload jsonb;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ payload:=public.read_organization_operational_state(org,'15151515-1515-4515-8515-151515151515','13131313-1313-4313-8313-131313131313');
+ assert jsonb_array_length(payload->'clients')=6;
+ assert not exists(select 1 from jsonb_array_elements(payload->'clients') x where x->>'state'<>'member_not_ready');
+ assert (select count(*)=2 from public.client_memberships where user_id='13131313-1313-4313-8313-131313131313' and status='active');
+end $$;
+reset role;
+do $$ begin
+ assert not has_function_privilege('authenticated','public.read_organization_operational_state(uuid,uuid,uuid)','EXECUTE');
+ assert not has_function_privilege('anon','public.read_organization_operational_state(uuid,uuid,uuid)','EXECUTE');
+end $$;
+select 'organization operational-state assertions passed' as result;
