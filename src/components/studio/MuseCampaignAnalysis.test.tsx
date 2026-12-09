@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({getMediaIntelligence: vi.fn(), requestMediaIntelligence: vi.fn()}));
+const api = vi.hoisted(() => ({getMediaIntelligence: vi.fn(), requestMediaIntelligence: vi.fn(), decideMediaRecommendation: vi.fn()}));
 vi.mock("../../app/api", () => api);
 vi.mock("../../app/activeClient", () => ({getActiveClientId: () => "tenant-a"}));
 
@@ -48,7 +48,7 @@ describe("Inteligência persistida", () => {
     api.getMediaIntelligence.mockResolvedValue({...EMPTY, status: "completed", reports: [report]});
     await act(async () => root.render(<MuseCampaignAnalysis clientId="tenant-a" onManage={onManage} />));
     expect(host.textContent).toContain("Nenhum ajuste executável aguardando aprovação");
-    expect(host.textContent).not.toContain("Pausar campanha");
+    expect(host.textContent).not.toContain("Editar com sugestão da IA");
     const manual = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Ajustar campanha na Meta");
     await act(async () => { manual?.click(); });
     expect(onManage).toHaveBeenCalledWith("123");
@@ -56,10 +56,32 @@ describe("Inteligência persistida", () => {
     api.getMediaIntelligence.mockResolvedValue({...EMPTY, status: "completed", reports: [{
       ...report, result: {...report.result, snapshot: {}},
     }], recommendations: [{id: "rec-1", platform: "meta", campaign_id: "123", status: "pendente",
-      proposal: {...suggestion, operation: "pause"}}]});
+      proposal: {...suggestion, operation: "reduce_budget", current_daily_budget: 50, proposed_daily_budget: 45}}]});
     await act(async () => root.render(<MuseCampaignAnalysis key="new-report" clientId="tenant-a" onManage={onManage} />));
     expect(host.textContent).toContain("1 ajuste aguardando aprovação");
-    expect(host.textContent).toContain("Pausar campanha");
+    const click = async (label: string) => {
+      const button = Array.from(host.querySelectorAll("button")).find(item => item.textContent === label);
+      expect(button).toBeDefined();
+      await act(async () => { button?.click(); });
+    };
+    await click("Editar com sugestão da IA");
+    let drawer = host.querySelector('[role="dialog"]')!;
+    expect(drawer.textContent).toContain("R$ 50.00");
+    expect(drawer.textContent).toContain("R$ 45.00");
+    expect(api.decideMediaRecommendation).not.toHaveBeenCalled();
+    await click("Cancelar");
+    expect(api.decideMediaRecommendation).not.toHaveBeenCalled();
+    await click("Editar com sugestão da IA");
+    drawer = host.querySelector('[role="dialog"]')!;
+    const input = drawer.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "44");
+      input.dispatchEvent(new Event("input", {bubbles: true}));
+    });
+    api.decideMediaRecommendation.mockResolvedValue({status: "executada"});
+    await click("Confirmar alteração na Meta");
+    expect(api.decideMediaRecommendation).toHaveBeenCalledExactlyOnceWith("tenant-a", "rec-1", "approve", 44);
+    expect(host.textContent).toContain("Alteração confirmada pela plataforma.");
   });
 
   it("solicita processamento inicial quando o histórico está vazio", async () => {

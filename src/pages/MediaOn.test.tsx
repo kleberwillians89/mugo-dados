@@ -130,9 +130,10 @@ describe("Mídia On", () => {
     await act(async () => { root.render(<MediaOn canManage />); });
     await openPlanning();
     await act(async () => {});
-    expect(host.textContent).toContain("Seu marketing em 1 minuto");
+    expect(host.textContent).toContain("Resultados do período");
     expect(host.textContent).toContain("O que pode explicar os resultados?");
-    expect(host.textContent).toContain("não trazem evidência suficiente para explicar por que ele ocorreu");
+    expect(host.textContent).toContain("Acompanhar a campanha A.");
+    expect(host.textContent).toContain("não permitem identificar o que influenciou os resultados");
     expect(host.textContent).not.toContain("Esse dado é um sinal observado");
     expect(vi.mocked(media.generateStrategy)).not.toHaveBeenCalled();
 
