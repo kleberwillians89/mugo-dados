@@ -1,3 +1,4 @@
+import { todayInSaoPaulo } from "../../app/today";
 import { useEffect, useState } from "react";
 import { getActiveClientId } from "../../app/activeClient";
 import { getClientDataHealth } from "../../app/api";
@@ -18,9 +19,7 @@ export default function HomeChannels() {
   const [pills, setPills] = useState<Pill[] | null>(null);
   useEffect(() => {
     let alive = true;
-    const end = new Date(); const start = new Date(end.getTime() - 6 * 86_400_000);
-    const iso = (d: Date) => d.toISOString().slice(0, 10);
-    void Promise.allSettled([getClientDataHealth(clientId, { start: iso(start), end: iso(end) }), getChannels()]).then(([health, channels]) => {
+    void Promise.allSettled([getClientDataHealth(clientId, { start: todayInSaoPaulo(-6), end: todayInSaoPaulo() }), getChannels()]).then(([health, channels]) => {
       if (!alive) return;
       const out: Pill[] = [];
       if (health.status === "fulfilled") {
