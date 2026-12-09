@@ -65,7 +65,7 @@ export default function ClientTasks({ isAgency, clientId, standalone = false }: 
   async function decide(post: PipelineItem, status: Extract<StudioStatus, "aprovado" | "rejeitado">, note?: string) {
     setBusy(true); setReviewError(null);
     try {
-      await decideCalendarItem(post.id, status, note);
+      await decideCalendarItem(post.id, status, note, ...(post.review_revision ? [post.review_revision] as const : []));
       setReview(null); setNotice(status === "aprovado" ? "Post aprovado. Obrigado!" : "Ajuste pedido: a equipe Mugô foi avisada.");
       await loadPosts();
     } catch (cause) { setReviewError(cause instanceof Error && cause.message ? cause.message : "Não foi possível salvar a decisão."); }

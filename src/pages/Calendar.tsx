@@ -197,7 +197,7 @@ export default function Calendar({ canManage, isAgency = false, embedded = false
     const current = modal?.item; if (!current) return;
     // Cliente aprova ou pede ajuste pela rota de decisão (basta ver o Calendário); o resto segue a edição normal.
     const decision = !team && (status === "aprovado" || status === "rejeitado");
-    const result = await run("status", () => (decision ? decideCalendarItem(current.id, status, review_note || undefined)
+    const result = await run("status", () => (decision ? decideCalendarItem(current.id, status, review_note || undefined, ...(current.review_revision ? [current.review_revision] as const : []))
       : updateCalendarItem(current.id, { status, ...(review_note !== undefined ? { review_note } : {}) })), "Não foi possível atualizar a pauta.");
     if (result) { replace(result.item); setModal({ item: withBoost(result.item), draft: draftFrom(result.item) }); }
   }

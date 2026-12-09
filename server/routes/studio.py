@@ -376,6 +376,8 @@ async def read_calendar(client_id: str, month: str, authorization: str | None = 
         # Cliente vê o que está com ele, o ajuste que pediu, o aprovado e o publicado; rascunho fica com a Mugô.
         items = await client_items(cid, items)
     await _local_read_media_guard(cid, authorization, items, family="calendar")
+    from services.final_piece_capture import revision
+    items = [{**item, "review_revision": revision(item)} if item.get("status") == "em_revisao" else item for item in items]
     return {"month": target.isoformat(), "items": items}
 
 
@@ -739,6 +741,7 @@ class ItemDecisionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     status: Literal["aprovado", "rejeitado"]
     review_note: Optional[str] = Field(default=None, max_length=1000)
+    review_revision: Optional[str] = Field(default=None, max_length=80)
 
 
 @router.post("/calendar/items/{item_id}/decision")
@@ -747,7 +750,9 @@ async def decide_item(client_id: str, item_id: UUID, body: ItemDecisionInput, au
     o cliente com acesso só de leitura também aprova e pede ajuste, sem ganhar a edição das pautas."""
     cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
     uid = await require_user_id(authorization)
-    patch = body.model_dump(mode="json", exclude_none=True)
+    patch = body.model_dump(mode="json", exclude_none=True, exclude={"review_revision"})
+    from services.final_piece_capture import panel_before, record
+    before = await panel_before(cid, str(item_id), body.review_revision)
     try:
         if not await is_agency_user(authorization):
             item = await client_edit(cid, str(item_id), patch, user_id=uid, actor_name=_chat_author(authorization, uid) or "O cliente pelo painel")
@@ -755,6 +760,8 @@ async def decide_item(client_id: str, item_id: UUID, body: ItemDecisionInput, au
             item = await update_item(cid, str(item_id), patch, user_id=uid)
     except StudioError as exc:
         raise _http(exc) from None
+    await record(cid, str(item_id), before, item, viewed=body.review_revision, status=body.status,
+                 actor_id=uid, comment=body.review_note)
     return {"ok": True, "item": item}
 
 
@@ -1253,6 +1260,9 @@ async def read_pipeline(client_id: str, month: str, authorization: str | None = 
     if not await is_agency_user(authorization):
         result["items"] = [{k: v for k, v in i.items() if k != "ai_suggestion"} for i in result["items"] if i.get("stage") in CLIENT_STAGES]
         result["counts"] = {stage: (n if stage in CLIENT_STAGES else 0) for stage, n in result["counts"].items()}
+    from services.final_piece_capture import revision
+    result["items"] = [{**item, "review_revision": revision(item)} if item.get("stage") == "com_cliente" else item
+                       for item in result["items"]]
     return result
 
 
@@ -1516,6 +1526,7 @@ class DecisionInput(BaseModel):
     action: Literal["aprovado", "ajuste_solicitado"]
     comment: Optional[str] = Field(default=None, max_length=1000)
     reviewer_name: Optional[str] = Field(default=None, max_length=120)
+    review_revision: Optional[str] = Field(default=None, max_length=80)
 
 
 public_reports_router = APIRouter(prefix="/api/public/reports", tags=["studio-public"])
@@ -1544,7 +1555,7 @@ async def public_approval(token: str, response: Response):
 async def public_approval_decide(token: str, item_id: UUID, body: DecisionInput):
     try:
         return await public_decide(token, str(item_id), action=body.action, comment=body.comment,
-                                   reviewer_name=body.reviewer_name)
+                                   reviewer_name=body.reviewer_name, **({"review_revision": body.review_revision} if body.review_revision else {}))
     except StudioError as exc:
         raise _http(exc) from None
 

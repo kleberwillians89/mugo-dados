@@ -319,7 +319,7 @@ export default function TaskBoard({ onRefreshRef, canManage = false, isAgency = 
   async function decidePost(post: PipelineItem, status: Extract<StudioStatus, "aprovado" | "rejeitado">, note?: string) {
     setBusy(true); setReviewError(null);
     try {
-      await decideCalendarItem(post.id, status, note);
+      await decideCalendarItem(post.id, status, note, ...(post.review_revision ? [post.review_revision] as const : []));
       setReview(null); setNotice(status === "aprovado" ? "Post aprovado." : "Ajuste pedido: a equipe foi avisada.");
       await load();
     } catch (cause) { setReviewError(message(cause, "Não foi possível salvar a decisão.")); }

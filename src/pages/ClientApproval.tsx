@@ -21,7 +21,7 @@ export default function ClientApproval({ token }: { token: string }) {
     if (busy) return;
     setBusy(item.id); setError(null);
     try {
-      await decidePublicApproval(token, item.id, { action, comment, reviewer_name: name || undefined });
+      await decidePublicApproval(token, item.id, { action, comment, reviewer_name: name || undefined, ...(item.review_revision ? { review_revision: item.review_revision } : {}) });
       setData((d) => d && { ...d, items: d.items.map((i) => (i.id === item.id ? { ...i, decision: action, comment: comment || null } : i)) });
       setAdjusting(null);
     } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível registrar. Tente de novo."); }

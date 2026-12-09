@@ -107,7 +107,7 @@ export type CalendarItem = {
   publish_error?: string | null;
   published_permalink?: string | null;
   published_at?: string | null;
-  reviewed_by: string | null; reviewed_at: string | null; updated_at?: string;
+  reviewed_by: string | null; reviewed_at: string | null; updated_at?: string; review_revision?: string | null;
   /** O cliente editou pelo painel; a equipe confere (tarefa no CRM). */
   client_edited_at?: string | null; client_edited_fields?: string[];
   /** Arte anexada, na ordem dos slides; URLs assinadas de curta duração. */
@@ -175,9 +175,9 @@ export function updateCalendarItem(id: string, patch: ItemPatch) {
   return http<{ item: CalendarItem }>(base(`/calendar/items/${encodeURIComponent(id)}`), { method: "PATCH", body: JSON.stringify(patch) }).then((result) => patch.status ? taskChanged(result) : result);
 }
 /** Aprovar ou pedir ajuste (comentário obrigatório no ajuste). Vale para quem só vê o Calendário, como o link de aprovação. */
-export function decideCalendarItem(id: string, status: "aprovado" | "rejeitado", reviewNote?: string) {
+export function decideCalendarItem(id: string, status: "aprovado" | "rejeitado", reviewNote?: string, reviewRevision?: string | null) {
   return http<{ item: CalendarItem }>(base(`/calendar/items/${encodeURIComponent(id)}/decision`), { method: "POST",
-    body: JSON.stringify({ status, ...(reviewNote ? { review_note: reviewNote } : {}) }) }).then(taskChanged);
+    body: JSON.stringify({ status, ...(reviewNote ? { review_note: reviewNote } : {}), ...(reviewRevision ? { review_revision: reviewRevision } : {}) }) }).then(taskChanged);
 }
 // ---------------------------------------------------------------- enviar o briefing para alguém
 /** Funções que recebem o briefing (cada uma recebe só o que precisa). */
@@ -294,10 +294,10 @@ export function retryPublish(itemId: string) {
 }
 export function cancelApproval(id: string) { return http(base(`/approvals/${encodeURIComponent(id)}`), { method: "DELETE" }); }
 
-export type PublicApprovalItem = Pick<CalendarItem, "id" | "scheduled_at" | "format" | "pillar" | "title" | "hook" | "caption_draft" | "art_url"> & { decision: "aprovado" | "ajuste_solicitado" | null; comment: string | null };
+export type PublicApprovalItem = Pick<CalendarItem, "id" | "scheduled_at" | "format" | "pillar" | "title" | "hook" | "caption_draft" | "art_url" | "review_revision"> & { decision: "aprovado" | "ajuste_solicitado" | null; comment: string | null };
 export type PublicApproval = { client_name: string; month: string; contact_name: string | null; status: string; expires_at: string; items: PublicApprovalItem[] };
 export function getPublicApproval(token: string) { return publicHttp<PublicApproval>(`/api/public/approvals/${encodeURIComponent(token)}`); }
-export function decidePublicApproval(token: string, itemId: string, body: { action: "aprovado" | "ajuste_solicitado"; comment?: string; reviewer_name?: string }) {
+export function decidePublicApproval(token: string, itemId: string, body: { action: "aprovado" | "ajuste_solicitado"; comment?: string; reviewer_name?: string; review_revision?: string }) {
   return publicHttp<{ ok: boolean }>(`/api/public/approvals/${encodeURIComponent(token)}/items/${encodeURIComponent(itemId)}`, { method: "POST", body: JSON.stringify(body) });
 }
 

@@ -258,7 +258,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
       else if (selected.kind === "email") await decideEmailReview(selected.email.id, selected.email.version, "changes_requested", text);
       else if (selected.kind === "task") await taskApproval(selected.task.id, mode === "internal" ? "internal_changes" : "client_changes", text);
       else if (mode === "internal") await updateCalendarItem(selected.item.id, { status: "rejeitado", review_note: text });
-      else await decideCalendarItem(selected.item.id, "rejeitado", text);
+      else await decideCalendarItem(selected.item.id, "rejeitado", text, ...(selected.item.review_revision ? [selected.item.review_revision] as const : []));
       setNotice(selected.kind === "calendar" ? "Ajuste solicitado. A peça aguarda correção." : `Ajuste solicitado. ${selected.kind === "email" ? "A campanha" : selected.kind === "task" ? "O job" : selected.kind==="calendar_plan"?"O calendário":"A peça"} saiu desta fila.`); setNote("");
       await load();
     } catch (cause) { setError(message(cause, "Não foi possível solicitar o ajuste.")); }
@@ -316,7 +316,7 @@ export default function ApprovalWorkspace({ mode, isAgency, canDeleteCalendarCon
         setApprovalLink(response.link || null);
         setNotice("Peça aprovada internamente e enviada para a aprovação final.");
       } else {
-        await decideCalendarItem(selected.item.id, "aprovado", note.trim() || undefined);
+        await decideCalendarItem(selected.item.id, "aprovado", note.trim() || undefined, ...(selected.item.review_revision ? [selected.item.review_revision] as const : []));
         setNotice("Peça aprovada. A decisão foi registrada no Calendário.");
       }
       setNote(""); await load();
