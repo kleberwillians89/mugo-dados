@@ -40,12 +40,13 @@ def briefing_text(row: Dict[str, Any], *, team: bool) -> str:
                    ("Situação", row.get("status"))))[:ITEM_CHARS]
 
 
-async def load_item(client_id: str, item_type: str, item_id: str, *, team: bool) -> Dict[str, str]:
+async def load_item(client_id: str, item_type: str, item_id: str, *, team: bool) -> Dict[str, Any]:
     """Conteúdo salvo do item desta empresa. A rota confere a permissão ANTES de chamar."""
     if item_type == "briefing":
         from .studio_briefs import get_brief
         row = await get_brief(client_id, item_id, team=team)
         title, text = (row.get("brief") or {}).get("title"), briefing_text(row, team=team)
+        source = row if team else None  # o cliente não edita o briefing: sem "Revisar proposta"
     else:
         from .studio_projects import get_project, plan_text, require_project_kind
         await require_project_kind(client_id, item_id, item_type)
@@ -53,5 +54,6 @@ async def load_item(client_id: str, item_type: str, item_id: str, *, team: bool)
         notes = (project.get("inputs") or {}).get("notes")
         text = plan_text(project) + (f"\nObservações: {notes}" if notes else "")
         text += "" if project.get("plan") else "\n(O plano ainda não foi gerado.)"
-        title = project.get("title")
-    return {"tipo": item_type, "titulo": " ".join(str(title or ITEM_LABELS[item_type]).split())[:120], "texto": text[:ITEM_CHARS]}
+        title, source = project.get("title"), project
+    from .mugo_ia_review import values
+    return {"id": item_id, "campos": values(item_type, source) if source else None, "tipo": item_type, "titulo": " ".join(str(title or ITEM_LABELS[item_type]).split())[:120], "texto": text[:ITEM_CHARS]}

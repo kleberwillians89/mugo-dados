@@ -29,7 +29,7 @@ from contextlib import asynccontextmanager
 from tempfile import TemporaryFile
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from .ig_supabase import sb_delete, sb_insert_many, sb_rpc, sb_select
 from .studio_calendar import StudioError
@@ -804,9 +804,22 @@ def clean_action(raw: Any) -> Optional[Dict[str, Any]]:
     return out
 
 
+READ_LABELS = {"get_paid_media": "anúncios", "get_business_overview": "vendas", "get_sales_by_origin": "origem das vendas",
+               "get_site_traffic": "site", "get_customer_summary": "clientes", "get_goals": "metas", "get_social_report": "Instagram",
+               "get_best_posting_times": "melhores horários", "cart_summary": "carrinhos", "whatsapp_summary": "WhatsApp",
+               "email_summary": "e-mails", "flow_summary": "automações"}
+
+
+def reading_label(calls: List[Dict[str, Any]]) -> str:
+    names = list(dict.fromkeys(READ_LABELS.get(c["name"], "dados") for c in calls))
+    return f"Consultando {', '.join(names)}…"
+
+
 async def ask(client_id: str, user_id: str, question: str, *, team: bool, person: str = "",
               screen: Optional[str] = None, conversation_id: str = LEGACY_CONVERSATION,
-              attachments: Optional[List[Dict[str, Any]]] = None, item: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+              attachments: Optional[List[Dict[str, Any]]] = None, item: Optional[Dict[str, Any]] = None,
+              on_event: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
+    """``on_event`` (tela com resposta ao vivo): avisa o andamento e manda o texto enquanto é escrito."""
     from .brand_knowledge import search_chunks
     from .studio_engines import throttle
     from .studio_llm import llm_json
@@ -831,22 +844,43 @@ async def ask(client_id: str, user_id: str, question: str, *, team: bool, person
         return {**saved, "answer": answer, **meta}
     from .mugo_ia_web import research
     from .market_research import get as market
-    context, chunks, name, web, mercado, memory = await asyncio.gather(gather_context(client_id, team=team),
+    from .mugo_ia_reads import operational_context
+
+    def status(text: str) -> None:
+        if on_event:
+            on_event({"type": "status", "text": text})
+    status("Lendo os dados da marca…")
+    recent = "\n".join(f"{m.get('role')}: {_short(m.get('content'), 500)}" for m in past[-4:])
+    context, chunks, name, web, mercado, memory, operational = await asyncio.gather(gather_context(client_id, team=team),
                                                           search_chunks(client_id, question, str(last_question or ""), limit=CHUNKS),
                                                           _client_name(client_id), research(client_id, question), market(client_id),
                                                           history(client_id, user_id, limit=HISTORY_TURNS, conversation_id=conversation_id,
-                                                                  team=team, other=True))
-    from .mugo_ia_reads import operational_context
-    context["operational"] = await operational_context(client_id, user_id, question)
+                                                                  team=team, other=True),
+                                                          operational_context(client_id, user_id, question, recent=recent, screen=screen or "",
+                                                                              on_calls=lambda calls: status(reading_label(calls))))
+    context["operational"] = operational
+    status("Pensando na resposta…")
     context["product_sales"] = product_sales
     context["web"] = web
     context["mercado"] = mercado
     prompt = build_prompt(context=context, chunks=chunks, past=past, question=question, screen=screen, memory=memory, materials=materials, item=item)
     instructions = INSTRUCTIONS.format(name=name, **voice(context.get("package") or {}, person=person, team=team, name=name))
 
+    from . import mugo_ia_review
+    schema = SCHEMA
+    if item and item.get("campos") is not None:
+        instructions += "\n\n" + mugo_ia_review.prompt(item["tipo"], item["campos"])
+        schema = {**SCHEMA, "required": [*SCHEMA["required"], "revisao"], "properties": {**SCHEMA["properties"], "revisao": mugo_ia_review.SCHEMA}}
+
     result: Dict[str, Any] = {}
 
     chosen = [model()]
+    live = {"on": False}
+
+    def on_text(text: Optional[str]) -> None:
+        live["on"] = text is not None
+        on_event({"type": "delta", "text": text} if text is not None else {"type": "reset"})
+    streaming = {"on_text": on_text} if on_event else {}
 
     async def call(text: str, tokens: int) -> str:
         result.clear()
@@ -856,11 +890,13 @@ async def ask(client_id: str, user_id: str, question: str, *, team: bool, person
             left = deadline - time.monotonic() - reserve
             if left < MIN_CALL_SECONDS:
                 raise StudioError("AI_PROVIDER_TIMEOUT")
+            if live["on"]:
+                on_text(None)  # tentativa anterior caiu no meio: a tela recomeça o texto
             try:
                 return await asyncio.wait_for(llm_json(
-                    client_id=client_id, prompt=text, instructions=instructions, schema_name="mugo_ia", schema=SCHEMA,
+                    client_id=client_id, prompt=text, instructions=instructions, schema_name="mugo_ia", schema=schema,
                     temperature=0.5, timeout=min(150, left), model=chosen_model, guidance=False, max_output_tokens=tokens,
-                    images=images), left)
+                    images=images, **streaming), left)
             except asyncio.TimeoutError:
                 raise StudioError("AI_PROVIDER_TIMEOUT") from None
         try:
@@ -914,6 +950,10 @@ async def ask(client_id: str, user_id: str, question: str, *, team: bool, person
         meta["acoes"] = actions
     if item:
         meta["item"] = {"tipo": item["tipo"], "titulo": item["titulo"]}
+        if on_topic and item.get("campos") is not None:
+            review = mugo_ia_review.propose(item["tipo"], item["id"], item["titulo"], item["campos"], data.get("revisao"))
+            if review:
+                meta["revisao"] = review
     saved = await _save_turn(client_id, user_id, conversation_id, question, answer, meta,
                                 screen=screen, attachments=attachments or [], team=team)
     return {**saved, "answer": answer, **meta}

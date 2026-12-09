@@ -30,7 +30,7 @@ describe("Mugô IA nas telas de criação", () => {
     await click("Pedir à Mugô IA");
     expect(document.body.textContent).toContain("Mugô IA · Briefing");
     await click("Monta o briefing da próxima campanha");
-    expect(api.askMugoIA).toHaveBeenCalledWith("Monta o briefing da próxima campanha da marca", "briefing", { conversationId: undefined, item: null });
+    expect(api.askMugoIA).toHaveBeenCalledWith("Monta o briefing da próxima campanha da marca", "briefing", { conversationId: undefined, item: null }, expect.any(Function));
     expect(document.body.textContent).toContain("Aqui está o briefing.");
     expect(document.body.textContent).toContain("Criar briefing");  // a proposta vira rascunho daqui mesmo
     expect(document.body.textContent).toContain("Copiar texto");
