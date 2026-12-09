@@ -169,7 +169,7 @@ export default function MediaClientCampaigns({ onIntelligence, onManage }: { onI
               <td><strong>{c.name}</strong>{c.stop_time ? <small>Fim: {new Date(c.stop_time).toLocaleDateString("pt-BR")}</small> : null}</td>
               <td><span className={`mediaAllClientsState is-${category}`}>{labelFor(category)}</span></td>
               <td>{c.objective || "—"}</td><td>{money(c.daily_budget)}</td>
-              {onManage ? <td><button type="button" className="ds-button" disabled={actionBusy} onClick={() => onManage(c.id)}>Gerenciar</button>{category === "active" ? <button type="button" className="ds-button" disabled={actionBusy} onClick={() => void pause(c)}>Pausar</button> : null}</td> : null}
+              {onManage ? <td><button type="button" className="ds-button" disabled={actionBusy} onClick={() => onManage(c.id)}>{category === "paused" ? "Orçamento e reativação" : "Editar orçamento e campanha"}</button>{category === "active" ? <button type="button" className="ds-button" disabled={actionBusy} onClick={() => void pause(c)}>Pausar</button> : null}</td> : null}
             </tr>;
           })}</tbody>
         </table>

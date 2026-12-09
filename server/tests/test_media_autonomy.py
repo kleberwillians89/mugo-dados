@@ -26,6 +26,15 @@ class MediaWorkerTests(unittest.IsolatedAsyncioTestCase):
             "p_client": "b", "p_lease": "lease-b", "p_report": report, "p_failure": None,
         })
 
+    async def test_immediate_request_claims_only_the_requested_tenant(self):
+        job = {"client_id": "a", "days": 30, "lease": "lease-a"}
+        with patch.object(queue, "sb_rpc", AsyncMock(side_effect=[[job], []])) as rpc, \
+             patch.object(queue, "_process", AsyncMock()) as process:
+            await queue.process_requested("a")
+            await queue.process_requested("a")
+        rpc.assert_awaited_with("claim_media_analysis", {"p_client": "a"})
+        process.assert_awaited_once_with(job)
+
     async def test_status_preserves_report_while_new_job_runs(self):
         history = [{"id": "previous", "result": {"analysis": "preserved"}}]
         with patch.object(queue, "list_reports", AsyncMock(return_value=history)), \

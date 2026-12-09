@@ -29,10 +29,11 @@ describe("Inteligência persistida", () => {
   it("exibe a última análise durante o processamento, sem pedir outra", async () => {
     api.getMediaIntelligence.mockResolvedValue({
       ...EMPTY, status: "running",
-      reports: [{days: 7, at: "2026-12-08T12:00:00Z", result: {analysis: "Diagnóstico salvo", campaigns: []}}],
+      reports: [{days: 7, at: "2026-12-08T12:00:00Z", result: {analysis: "## Diagnóstico\n\nDiagnóstico salvo\n\n## Evidências\n\nDados técnicos", campaigns: []}}],
     });
     await act(async () => root.render(<MuseCampaignAnalysis clientId="tenant-a" />));
-    expect(host.textContent).toContain("Diagnóstico salvo");
+    expect(host.querySelector(".muse-summary")?.textContent).toContain("Diagnóstico salvo");
+    expect(host.querySelector(".muse-summary")?.textContent).not.toContain("Dados técnicos");
     expect(host.textContent).toContain("Última análise");
     expect(host.textContent).toContain("Atualizando inteligência");
     expect(api.requestMediaIntelligence).not.toHaveBeenCalled();
@@ -47,7 +48,7 @@ describe("Inteligência persistida", () => {
     api.getMediaIntelligence.mockResolvedValue({...EMPTY, status: "completed", reports: [report]});
     await act(async () => root.render(<MuseCampaignAnalysis clientId="tenant-a" onManage={onManage} />));
     expect(host.textContent).toContain("Nenhum ajuste executável aguardando aprovação");
-    expect(host.textContent).not.toContain("Revisar e aprovar pausa");
+    expect(host.textContent).not.toContain("Pausar campanha");
     const manual = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Ajustar campanha na Meta");
     await act(async () => { manual?.click(); });
     expect(onManage).toHaveBeenCalledWith("123");
@@ -58,7 +59,7 @@ describe("Inteligência persistida", () => {
       proposal: {...suggestion, operation: "pause"}}]});
     await act(async () => root.render(<MuseCampaignAnalysis key="new-report" clientId="tenant-a" onManage={onManage} />));
     expect(host.textContent).toContain("1 ajuste aguardando aprovação");
-    expect(host.textContent).toContain("Revisar e aprovar pausa");
+    expect(host.textContent).toContain("Pausar campanha");
   });
 
   it("solicita processamento inicial quando o histórico está vazio", async () => {
@@ -66,6 +67,7 @@ describe("Inteligência persistida", () => {
     api.requestMediaIntelligence.mockResolvedValue({...EMPTY, status: "queued"});
     await act(async () => root.render(<MuseCampaignAnalysis clientId="tenant-a" />));
     expect(api.requestMediaIntelligence).toHaveBeenCalledExactlyOnceWith("tenant-a", 30, false, expect.any(AbortSignal));
-    expect(host.textContent).toContain("Atualizando inteligência");
+    expect(host.textContent).toContain("Análise na fila. Você já pode ajustar campanhas.");
+    expect(host.textContent).not.toContain("Analisando…");
   });
 });

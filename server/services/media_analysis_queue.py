@@ -77,6 +77,16 @@ async def _process(job: dict, authorization: str | None = None) -> tuple[dict, b
     return report, confirmed is True
 
 
+async def process_requested(client_id: str) -> None:
+    """Start this tenant's due request, sharing the scheduled worker's lease."""
+    try:
+        jobs = await sb_rpc("claim_media_analysis", {"p_client": client_id})
+        if jobs:
+            await _process(jobs[0])
+    except Exception as exc:
+        logger.warning("Requested analysis could not complete (%s)", type(exc).__name__)
+
+
 async def run_requested(client_id: str, days: int, authorization: str | None) -> dict:
     await request(client_id, days, refresh=True)
     jobs = await sb_rpc("claim_media_analysis", {"p_client": client_id})

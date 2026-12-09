@@ -38,7 +38,7 @@ for _stream in (sys.stdout, sys.stderr):
     except (AttributeError, ValueError):
         pass
 
-from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from services import request_performance
@@ -1164,13 +1164,16 @@ async def api_media_intelligence(client_id: str, authorization: str | None = Hea
 
 @app.post("/api/campaigns/intelligence", status_code=202)
 async def api_request_media_intelligence(
-    client_id: str, days: int = Query(30, ge=1, le=90),
+    background_tasks: BackgroundTasks, client_id: str, days: int = Query(30, ge=1, le=90),
     refresh: bool = Query(False), authorization: str | None = Header(default=None),
 ):
-    from services.media_analysis_queue import request, status
+    from services.media_analysis_queue import process_requested, request, status
     cid = await require_client_role(client_id, authorization, allowed_roles=("agency_admin", "client_admin"))
     await request(cid, days, refresh=refresh)
-    return await status(cid)
+    current = await status(cid)
+    if current["status"] == "queued":
+        background_tasks.add_task(process_requested, cid)
+    return current
 
 
 @app.get("/api/campaigns/intelligence/recommendations/{recommendation_id}")
