@@ -19,7 +19,6 @@ import Delta from "../components/data/Delta";
 import SegmentedControl from "../components/data/SegmentedControl";
 import MetaAdsPanel, { type PrepareRequest } from "../components/studio/MetaAdsPanel";
 import MediaLiveRead from "../components/studio/MediaLiveRead";
-import type { LiveRead, LiveReadNote } from "../app/metaAds";
 import MediaKpiStrip from "../components/studio/MediaKpiStrip";
 import MediaGoals from "../components/goals/MediaGoals";
 import { requestGoalsSection } from "../app/newProjectRequest";
@@ -56,9 +55,9 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
   const [month, setMonth] = useState(thisMonth);
   const [objective, setObjective] = useState<Objective>("vendas");
   // A leitura da IA das campanhas no ar também responde "o que explica" e "o que melhorar" no Resumo Executivo.
-  const [liveRead, setLiveRead] = useState<LiveRead | null>(null);
   const [reviewCampaignId, setReviewCampaignId] = useState<string | undefined>();
   const [prepare, setPrepare] = useState<PrepareRequest>(null);
+  const [googleCampaignId, setGoogleCampaignId] = useState<string>();
   const [showGoogleActions, setShowGoogleActions] = useState(false);
   const [googlePrepare, setGooglePrepare] = useState<GooglePrepareRequest>(null);
   const [mediaBriefs, setMediaBriefs] = useState<Brief[]>([]);
@@ -105,7 +104,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     }
   }, [clientId, canManageCampaigns]);
   useEffect(() => {
-    setMediaBriefs([]); setSelectedBriefId(""); setGooglePrepare(null); setPrepare(null); setReviewCampaignId(undefined);
+    setMediaBriefs([]); setSelectedBriefId(""); setGooglePrepare(null); setPrepare(null); setReviewCampaignId(undefined); setGoogleCampaignId(undefined);
     void loadCampaignBriefs();
   }, [loadCampaignBriefs]);
 
@@ -284,11 +283,19 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     </div> : undefined} dateline={planning ? (plan ? <span>Plano {plan.status === "aprovado" ? "aprovado" : "em rascunho"}{plan.updated_at ? ` · atualizado em ${new Date(plan.updated_at).toLocaleDateString("pt-BR")}` : ""}</span>
       : <span>Estratégia calculada com Meta Ads, Google Ads, loja, metas e calendário editorial.</span>) : <span>Campanhas no ar agora e o que fazer com elas.</span>} />
     {canManage ? <div className="mediaWorkspaceNav" role="tablist" aria-label="Mídia On">
-      {([{id:"agora",title:"Campanhas",desc:"Operação e desempenho",num:"01"},{id:"inteligencia",title:"Inteligência",desc:"Diagnóstico e recomendações",num:"02"},{id:"planejamento",title:"Planejamento",desc:"Metas, orçamento e estratégia",num:"03"}] as const).map(item => <button key={item.id} type="button" role="tab" aria-selected={tab===item.id} className={tab===item.id?"is-active":""} onClick={()=>setTab(item.id)}><small>{item.num}</small><strong>{item.title}</strong><span>{item.desc}</span></button>)}
+      {([{id:"agora",title:"Campanhas",desc:"Operação e desempenho",num:"01"},{id:"inteligencia",title:"Inteligência",desc:"Aprovações e recomendações",num:"02"},{id:"planejamento",title:"Planejamento",desc:"Metas, orçamento e estratégia",num:"03"}] as const).map(item => <button key={item.id} type="button" role="tab" aria-selected={tab===item.id} className={tab===item.id?"is-active":""} onClick={()=>setTab(item.id)}><small>{item.num}</small><strong>{item.title}</strong><span>{item.desc}</span></button>)}
     </div> : null}
     {intelligence ? <section aria-label="Central de inteligência de mídia" className="mediaIntelligence">
-      <div className="mediaAnalysisHead"><h2>Inteligência de mídia</h2><p>Diagnóstico das campanhas e oportunidades de mercado, em um único lugar.</p></div>
-      {canManage && clientId ? <MuseCampaignAnalysis key={clientId} clientId={clientId} onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setBuilding(true); setCreationChannel("meta"); setTab("agora"); } : undefined} /> : null}
+      <div className="mediaAnalysisHead"><h2>O que precisa da sua decisão</h2>
+        <button type="button" className="ds-button" onClick={() => { setBuilding(false); setTab("agora"); }}>Ajustar campanhas</button>
+      </div>
+      {canManage && clientId ? <MuseCampaignAnalysis key={clientId} clientId={clientId}
+        onGoogle={(id) => { setGoogleCampaignId(id); setBuilding(false); setShowGoogleActions(true); setTab("agora"); }}
+        onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setBuilding(true); setCreationChannel("meta"); setTab("agora"); } : undefined} /> : null}
+      <details className="ds-section">
+        <summary>Consultar desempenho das campanhas no ar</summary>
+        <MediaLiveRead autoLoad={false} />
+      </details>
       <details className="mediaCreateBrief"><summary>Inteligência de mercado e concorrência</summary>
       <IntelInsightsPanel module="midia_on" title="Inteligência de mercado para as campanhas" canGenerate={canManage}
         description="Desempenho das campanhas cruzado com o que o mercado e os concorrentes estão fazendo: criativos, palavras-chave, posicionamento, testes e landing pages. Tudo vira rascunho; orçamento e campanhas nunca mudam sozinhos." />
@@ -345,26 +352,20 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
         </> : null}
       </section> : null}
       {canManage ? <MediaClientCampaigns onIntelligence={() => setTab("inteligencia")} onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setBuilding(true); setCreationChannel("meta"); } : undefined} /> : null}
-      {canManage && clientId ? <details className="ds-section" onToggle={event => setShowGoogleActions(event.currentTarget.open)}>
+      {canManage && clientId ? <details className="ds-section" open={showGoogleActions} onToggle={event => setShowGoogleActions(event.currentTarget.open)}>
         <summary>Ajustes rápidos no Google Ads</summary>
-        {showGoogleActions ? <GoogleCampaignQuickActions key={clientId} clientId={clientId}
+        {showGoogleActions ? <GoogleCampaignQuickActions key={`${clientId}:${googleCampaignId ?? ""}`} clientId={clientId} campaignId={googleCampaignId}
           canAct={canManageCampaigns} onIntelligence={() => setTab("inteligencia")} /> : null}
       </details> : null}
       <MediaNow showRecommendations={false} googleOnly={canManage}
         reportLink={canView("google") ? <a className="ds-button" href={getPathForRoute("google")}>Relatório do Google</a> : null}
         history={canManage ? undefined : <MediaLiveCampaigns defaultFilter="encerrada" fixedFilter title="Campanhas encerradas na Meta" />} />
     </> : null}
-    {planning ? <details className="ds-section">
-      <summary>Consultar campanhas no ar</summary>
-      <p className="ds-caption">O diagnóstico consolidado fica na aba Inteligência.</p>
-      <button type="button" className="ds-button" onClick={() => setTab("inteligencia")}>Abrir Inteligência</button>
-      <MediaLiveRead autoLoad={false} onData={setLiveRead} />
-    </details> : null}
     {planning ? <>
     {canManage ? <MediaKpiStrip onOpen={(target) => { navigateToAppRoute(target); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} /> : null}
     {canManage ? <MediaGoals onOpenPlanning={() => { requestGoalsSection(); navigateToAppRoute("planning"); window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })); }} /> : null}
-    <div className="mediaAnalysisHead"><h2>Planejamento e análise de mídia</h2>
-      <p>Estratégia do mês, verba por canal e relatórios aprofundados. A operação fica na aba Campanhas.</p></div>
+    <div className="mediaAnalysisHead"><h2>Plano de mídia do mês</h2>
+      <p>Defina a meta, distribua a verba por canal e aprove o plano do mês.</p></div>
     <div className="mediaExperienceSwitch" role="group" aria-label="Modo de visualização">
       <button type="button" className={`mediaExperienceButton is-simple ${experienceMode === "simple" ? "is-active" : ""}`}
         aria-pressed={experienceMode === "simple"} onClick={() => setExperienceMode("simple")}><strong>Visão executiva</strong><small>Resultados e prioridades</small></button>
@@ -421,7 +422,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
         : "A equipe ainda não publicou a estratégia deste mês."}</p>
       {canManage && experienceMode === "simple" ? <button type="button" className="ds-button is-primary" onClick={() => setExperienceMode("technical")}>Preparar minha primeira análise</button> : null}</div> : null}
 
-    {strategy && simpleView && experienceMode === "simple" ? <SimpleMediaOverview view={simpleView} live={liveRead} /> : null}
+    {strategy && simpleView && experienceMode === "simple" ? <SimpleMediaOverview view={simpleView} /> : null}
 
     {strategy && scenario && result && experienceMode === "technical" ? <>
       {strategy.objective_projection?.message ? <p className={`mediaEstimate ${strategy.objective_projection.status === "declared_only" ? "is-limited" : ""}`}>
@@ -616,14 +617,8 @@ function SimpleCampaignCard({ item, showDecisionReason = false }: { item: Simple
   </article>;
 }
 
-function LiveNotes({ notes }: { notes: LiveReadNote[] }) {
-  return <ul className="mediaSimpleReasons">{notes.map((n) => <li key={`${n.id}:${n.texto}`}><b>{n.campanha}</b> <small>({n.canal})</small>: {n.texto}</li>)}</ul>;
-}
-
-function SimpleMediaOverview({ view, live }: { view: ReturnType<typeof buildSimpleMediaView>; live?: LiveRead | null }) {
+function SimpleMediaOverview({ view }: { view: ReturnType<typeof buildSimpleMediaView> }) {
   const supportedExplanations = view.wins.filter((item) => item.explanation);
-  const liveWhy = live?.explicacoes || [];
-  const liveImprove = live?.melhorias || [];
   return <div className="mediaSimpleView" aria-label="Resumo executivo do desempenho">
     <section className="ds-section mediaSimpleHero" aria-labelledby="media-simple-summary">
       <span className="mediaSimpleEyebrow">Seu marketing em 1 minuto</span>
@@ -644,24 +639,18 @@ function SimpleMediaOverview({ view, live }: { view: ReturnType<typeof buildSimp
 
     <section className="ds-section" aria-labelledby="media-simple-why">
       <div className="ds-sectionHead"><div className="ds-sectionHeadText"><h2 id="media-simple-why" className="ds-sectionTitle">O que pode explicar os resultados?</h2>
-        <p className="ds-caption">{liveWhy.length ? "Leitura da IA das campanhas no ar (Meta e Google). Sinais, não prova de causa." : "Os dados mostram sinais; não provam causalidade."}</p></div></div>
-      {liveWhy.length ? <LiveNotes notes={liveWhy} /> : supportedExplanations.length ? <ul className="mediaSimpleReasons">{supportedExplanations.map((item) => <li key={`${item.channel}:${item.campaign}`}><b>{item.campaign}:</b> {item.explanation}</li>)}</ul>
+        <p className="ds-caption">Os dados mostram sinais; não provam causalidade.</p></div></div>
+      {supportedExplanations.length ? <ul className="mediaSimpleReasons">{supportedExplanations.map((item) => <li key={`${item.channel}:${item.campaign}`}><b>{item.campaign}:</b> {item.explanation}</li>)}</ul>
         : <p className="mediaSimpleLimitation">Os dados disponíveis mostram desempenho, mas não trazem evidência suficiente para explicar por que ele ocorreu.</p>}
     </section>
 
     <section className="ds-section" aria-labelledby="media-simple-improve">
       <div className="ds-sectionHead"><div className="ds-sectionHeadText"><h2 id="media-simple-improve" className="ds-sectionTitle">O que pode melhorar?</h2>
-        <p className="ds-caption">{liveImprove.length ? "Da leitura da IA das campanhas no ar, em ordem de impacto." : "Campanhas marcadas pela análise atual para revisão ou otimização."}</p></div></div>
-      {liveImprove.length ? <LiveNotes notes={liveImprove} /> : view.improvements.length ? <div className="mediaSimpleGrid">{view.improvements.map((item) => <SimpleCampaignCard key={`${item.channel}:${item.campaign}`} item={item} showDecisionReason />)}</div>
+        <p className="ds-caption">Campanhas marcadas pela análise do plano para revisão.</p></div></div>
+      {view.improvements.length ? <div className="mediaSimpleGrid">{view.improvements.map((item) => <SimpleCampaignCard key={`${item.channel}:${item.campaign}`} item={item} showDecisionReason />)}</div>
         : <p className="mediaSimpleLimitation">Nenhuma campanha foi marcada para revisão com os dados disponíveis.</p>}
     </section>
 
-    <section className="ds-section mediaSimpleNext" aria-labelledby="media-simple-next">
-      <div className="ds-sectionHead"><div className="ds-sectionHeadText"><h2 id="media-simple-next" className="ds-sectionTitle">O que fazer agora?</h2>
-        <p className="ds-caption">Recomendações já produzidas pela análise técnica existente, sem nova chamada de IA.</p></div></div>
-      {view.recommendations.length ? <ol>{view.recommendations.map((item) => <li key={item}>{item}</li>)}</ol>
-        : <p className="mediaSimpleLimitation">Ainda não há recomendações sustentadas pelos dados deste período.</p>}
-    </section>
   </div>;
 }
 

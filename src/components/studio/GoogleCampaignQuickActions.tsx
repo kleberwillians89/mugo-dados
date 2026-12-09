@@ -8,14 +8,15 @@ import {
 const money = (micros: string | null | undefined, currency?: string) =>
   micros && currency ? (Number(micros) / 1_000_000).toLocaleString("pt-BR", {style: "currency", currency}) : "Indisponível";
 
-export default function GoogleCampaignQuickActions({ clientId, onIntelligence, canAct }: {
+export default function GoogleCampaignQuickActions({ clientId, onIntelligence, canAct, campaignId }: {
   clientId: string;
+  campaignId?: string;
   canAct: boolean;
   onIntelligence: () => void;
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof getGoogleManagedCampaigns>> | null>(null);
   const [message, setMessage] = useState("");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(campaignId ?? "");
   const [budget, setBudget] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -83,7 +84,7 @@ export default function GoogleCampaignQuickActions({ clientId, onIntelligence, c
     {data ? <>
       <label>Campanha <input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
       <ul className="mediaNowList">{data.campaigns.filter(item =>
-        item.name.toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR"))
+        item.id === search.trim() || item.name.toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR"))
       ).map(campaign => {
         const decision = data.decisions.find(item => item.campaign_id === campaign.id);
         const locked = !!decision && ["incerta", "executando", "aprovada"].includes(decision.status);
