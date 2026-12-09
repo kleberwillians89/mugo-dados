@@ -327,6 +327,18 @@ async def sb_upload_public(path: str, content: bytes, content_type: str) -> str:
     return f"{supa_url}/storage/v1/object/public/{bucket}/{path}"
 
 
+def _membership_relation_missing(exc: httpx.HTTPStatusError) -> bool:
+    """Legacy fallback only for a genuinely absent membership relation."""
+    if exc.response is None or exc.response.status_code != 404:
+        return False
+    try:
+        body = exc.response.json()
+    except (ValueError, TypeError):
+        return False
+    return (isinstance(body, dict) and body.get("code") in {"PGRST205", "42P01"}
+            and "client_memberships" in str(body.get("message") or ""))
+
+
 @measured("membership", memo=True)
 async def sb_get_client_memberships(user_id: str, *, include_clients: bool = True) -> List[Dict[str, Any]]:
     uid = (user_id or "").strip()
@@ -339,8 +351,8 @@ async def sb_get_client_memberships(user_id: str, *, include_clients: bool = Tru
                 "client_memberships",
                 # Evita select embutido de relação (clients(...)) porque pode falhar
                 # em ambientes onde a FK/relationship não está exposta no PostgREST.
-                select="id,user_id,client_id,role,created_at",
-                filters={"user_id": f"eq.{uid}"},
+                select="id,user_id,client_id,role,status,created_at",
+                filters={"user_id": f"eq.{uid}", "status": "eq.active"},
                 order="created_at.asc",
             )
         except httpx.HTTPStatusError as exc:
@@ -349,11 +361,15 @@ async def sb_get_client_memberships(user_id: str, *, include_clients: bool = Tru
                 raise
             rows = await sb_select(
                 "client_memberships",
-                select="id,user_id,client_id,role",
-                filters={"user_id": f"eq.{uid}"},
+                select="id,user_id,client_id,role,status",
+                filters={"user_id": f"eq.{uid}", "status": "eq.active"},
                 order="client_id.asc",
             )
 
+        # A suspended membership must not confer a global role, appear in
+        # the portfolio selector or satisfy the request-local membership fact.
+        rows = [r for r in rows if isinstance(r, dict)
+                and r.get("user_id", uid) == uid and r.get("status", "active") == "active"]
         if not include_clients:
             request_value(("memberships", uid), rows, store=True)
             return rows
@@ -374,7 +390,7 @@ async def sb_get_client_memberships(user_id: str, *, include_clients: bool = Tru
         return out
     except httpx.HTTPStatusError as exc:
         # Compat: ambiente antigo ainda com tabela client_users.
-        if exc.response is None or exc.response.status_code != 404:
+        if not _membership_relation_missing(exc):
             raise
 
         legacy_table = (_env("CLIENT_USERS_TABLE") or "client_users").strip()
@@ -428,17 +444,19 @@ async def sb_get_client_id_for_user(user_id: str, requested_client_id: Optional[
 
     req = (requested_client_id or "").strip()
     known = request_value(("memberships", uid))
-    if req and known is not None and any(str(row.get("client_id") or "").strip() == req for row in known):
+    if req and known is not None and any(str(row.get("client_id") or "").strip() == req
+                                           and row.get("status", "active") == "active"
+                                           and row.get("user_id", uid) == uid for row in known):
         return req
     rows: List[Dict[str, Any]] = []
     try:
         if req:
-            filters = {"user_id": f"eq.{uid}", "client_id": f"eq.{req}"}
+            filters = {"user_id": f"eq.{uid}", "client_id": f"eq.{req}", "status": "eq.active"}
             try:
                 maybe = await sb_get_one_by(
                     "client_memberships",
                     filters=filters,
-                    select="client_id",
+                    select="client_id,status",
                     order="created_at.asc",
                 )
             except httpx.HTTPStatusError as exc:
@@ -448,7 +466,7 @@ async def sb_get_client_id_for_user(user_id: str, requested_client_id: Optional[
                 maybe = await sb_get_one_by(
                     "client_memberships",
                     filters=filters,
-                    select="client_id",
+                    select="client_id,status",
                     order="client_id.asc",
                 )
             rows = [maybe] if maybe else []
@@ -456,8 +474,8 @@ async def sb_get_client_id_for_user(user_id: str, requested_client_id: Optional[
             try:
                 rows = await sb_select(
                     "client_memberships",
-                    select="client_id",
-                    filters={"user_id": f"eq.{uid}"},
+                    select="client_id,status",
+                    filters={"user_id": f"eq.{uid}", "status": "eq.active"},
                     order="created_at.asc",
                     limit=200,
                 )
@@ -467,14 +485,14 @@ async def sb_get_client_id_for_user(user_id: str, requested_client_id: Optional[
                     raise
                 rows = await sb_select(
                     "client_memberships",
-                    select="client_id",
-                    filters={"user_id": f"eq.{uid}"},
+                    select="client_id,status",
+                    filters={"user_id": f"eq.{uid}", "status": "eq.active"},
                     order="client_id.asc",
                     limit=200,
                 )
     except httpx.HTTPStatusError as exc:
         # Compat com esquema legado.
-        if exc.response is None or exc.response.status_code != 404:
+        if not _membership_relation_missing(exc):
             raise
         legacy_table = (_env("CLIENT_USERS_TABLE") or "client_users").strip()
         if req:
@@ -494,7 +512,10 @@ async def sb_get_client_id_for_user(user_id: str, requested_client_id: Optional[
                 limit=200,
             )
 
-    rows = [r for r in rows if isinstance(r, dict)]
+    rows = [r for r in rows if isinstance(r, dict)
+            and r.get("status", "active") == "active"
+            and r.get("user_id", uid) == uid
+            and (not req or str(r.get("client_id") or "").strip() == req)]
     if not rows:
         raise PermissionError("Usuário não possui acesso ao cliente solicitado.")
 
