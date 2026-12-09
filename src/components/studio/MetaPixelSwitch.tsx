@@ -9,7 +9,7 @@ const ago = (iso: string | null) => {
 };
 
 /** Mostra e troca o conjunto de dados (pixel) de uma campanha já criada na Meta: conjunto de anúncios + anúncios. */
-export default function MetaPixelSwitch({ draftId }: { draftId: string }) {
+export default function MetaPixelSwitch({ draftId, readOnly = false }: { draftId: string; readOnly?: boolean }) {
   const [data, setData] = useState<AdPixels | null>(null);
   const [pick, setPick] = useState("");
   const [busy, setBusy] = useState<"load" | "save" | null>("load");
@@ -45,8 +45,8 @@ export default function MetaPixelSwitch({ draftId }: { draftId: string }) {
       <b>Conjunto de dados (pixel)</b>
       <span>{current ? `${current.name} · ${ago(current.last_fired_time)}` : "Não identificado"}</span>
     </div>
-    {wrong ? <p className="metaPixelWarn">Esta campanha está num pixel que não recebe eventos do site: a Meta não consegue otimizar por cadastros/compras. Troque para o recomendado.</p> : null}
-    <div className="metaPixelRow">
+    {wrong ? <p className="metaPixelWarn">Esta campanha está num pixel que não recebe eventos do site: a Meta não consegue otimizar por cadastros/compras. {readOnly ? "" : " Troque para o recomendado."}</p> : null}
+    {!readOnly ? <div className="metaPixelRow">
       <label><span className="ds-srOnly">Escolher pixel</span>
         <select value={pick} disabled={busy === "save"} onChange={(e) => setPick(e.target.value)}>
           {data.pixels.filter((p) => !p.unavailable).map((p) => <option key={p.id} value={p.id}>
@@ -54,7 +54,7 @@ export default function MetaPixelSwitch({ draftId }: { draftId: string }) {
         </select></label>
       <button type="button" className="ds-button" disabled={busy === "save" || !pick || pick === data.current} onClick={() => void save()}>
         {busy === "save" ? "Trocando…" : "Trocar pixel"}</button>
-    </div>
+    </div> : null}
     {done ? <p className="studioOk" role="status">{done}</p> : null}
     {error ? <p className="studioError" role="alert">{error}</p> : null}
   </div>;

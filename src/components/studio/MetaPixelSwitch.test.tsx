@@ -14,6 +14,18 @@ const pixels = [{ id: "111", name: "https://roove.com.br", last_fired_time: null
   { id: "222", name: "Roove Web Official", last_fired_time: new Date().toISOString(), active: true, unavailable: false }];
 
 describe("Trocar pixel da campanha", () => {
+  it("permite verificar o pixel sem oferecer troca no editor de revisão", async () => {
+    m.read.mockResolvedValue({current: "111", recommended: "222", pixels});
+    host = document.createElement("div"); document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(<MetaPixelSwitch draftId="d1" readOnly />));
+    expect(m.read).toHaveBeenCalledWith("d1");
+    expect(host.textContent).toContain("não recebe eventos");
+    expect(host.querySelector("select,button")).toBeNull();
+    expect(m.change).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
   it("avisa o pixel sem eventos, sugere o recomendado e troca", async () => {
     m.read.mockResolvedValue({ current: "111", recommended: "222", pixels });
     m.change.mockResolvedValue({ current: "222", recommended: "222", pixels, ads_not_updated: 0 });

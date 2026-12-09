@@ -55,6 +55,8 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
   const [month, setMonth] = useState(thisMonth);
   const [objective, setObjective] = useState<Objective>("vendas");
   // A leitura da IA das campanhas no ar também responde "o que explica" e "o que melhorar" no Resumo Executivo.
+  const [campaignFocus, setCampaignFocus] = useState<{ platform: "meta" | "google_ads"; id: string; name: string }>();
+  const [reviewSuggestion, setReviewSuggestion] = useState<{ action: string; reason?: string }>();
   const [reviewCampaignId, setReviewCampaignId] = useState<string | undefined>();
   const [prepare, setPrepare] = useState<PrepareRequest>(null);
   const [googleCampaignId, setGoogleCampaignId] = useState<string>();
@@ -104,7 +106,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     }
   }, [clientId, canManageCampaigns]);
   useEffect(() => {
-    setMediaBriefs([]); setSelectedBriefId(""); setGooglePrepare(null); setPrepare(null); setReviewCampaignId(undefined); setGoogleCampaignId(undefined);
+    setMediaBriefs([]); setSelectedBriefId(""); setGooglePrepare(null); setPrepare(null); setReviewCampaignId(undefined); setGoogleCampaignId(undefined); setCampaignFocus(undefined); setReviewSuggestion(undefined);
     void loadCampaignBriefs();
   }, [loadCampaignBriefs]);
 
@@ -280,6 +282,21 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
   const planTargets = plan?.assumptions?.objective_parameters ?? plan?.strategy?.objective_parameters;
   const simpleView = useMemo(() => strategy ? buildSimpleMediaView(strategy, campaigns) : null, [strategy, campaigns]);
 
+  function openIntelligence(focus?: typeof campaignFocus) {
+    setCampaignFocus(focus);
+    setTab("inteligencia");
+  }
+
+  function openMetaCampaign(campaignId: string, suggestion?: typeof reviewSuggestion) {
+    setReviewCampaignId(campaignId);
+    setReviewSuggestion(suggestion);
+    setPrepare(null);
+    setShowGoogleActions(false);
+    setBuilding(true);
+    setCreationChannel("meta");
+    setTab("agora");
+  }
+
   const planning = canManage && tab === "planejamento";
   const intelligence = canManage && tab === "inteligencia";
   return <Shell title="Mídia On" variant="editorial"><div className="ds-page mediaPage">
@@ -290,15 +307,16 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
     </div> : undefined} dateline={planning ? (plan ? <span>Plano {plan.status === "aprovado" ? "aprovado" : "em rascunho"}{plan.updated_at ? ` · atualizado em ${new Date(plan.updated_at).toLocaleDateString("pt-BR")}` : ""}</span>
       : <span>Estratégia calculada com Meta Ads, Google Ads, loja, metas e calendário editorial.</span>) : <span>Campanhas no ar agora e o que fazer com elas.</span>} />
     {canManage ? <div className="mediaWorkspaceNav" role="tablist" aria-label="Mídia On">
-      {([{id:"agora",title:"Campanhas",desc:"Operação e desempenho",num:"01"},{id:"inteligencia",title:"Inteligência",desc:"Aprovações e recomendações",num:"02"},{id:"planejamento",title:"Planejamento",desc:"Metas, orçamento e estratégia",num:"03"}] as const).map(item => <button key={item.id} type="button" role="tab" aria-selected={tab===item.id} className={tab===item.id?"is-active":""} onClick={()=>setTab(item.id)}><small>{item.num}</small><strong>{item.title}</strong><span>{item.desc}</span></button>)}
+      {([{id:"agora",title:"Campanhas",desc:"Operação e desempenho",num:"01"},{id:"inteligencia",title:"Inteligência",desc:"Aprovações e recomendações",num:"02"},{id:"planejamento",title:"Planejamento",desc:"Metas, orçamento e estratégia",num:"03"}] as const).map(item => <button key={item.id} type="button" role="tab" aria-selected={tab===item.id} className={tab===item.id?"is-active":""} onClick={() => { setCampaignFocus(undefined); setTab(item.id); }}><small>{item.num}</small><strong>{item.title}</strong><span>{item.desc}</span></button>)}
     </div> : null}
     {intelligence ? <section aria-label="Central de inteligência de mídia" className="mediaIntelligence">
       <div className="mediaAnalysisHead"><h2>O que precisa da sua decisão</h2>
         <button type="button" className="ds-button" onClick={() => { setBuilding(false); setTab("agora"); }}>Ajustar campanhas</button>
       </div>
-      {canManage && clientId ? <MuseCampaignAnalysis key={clientId} clientId={clientId}
+      {canManage && clientId ? <MuseCampaignAnalysis key={`${clientId}:${campaignFocus?.platform ?? ""}:${campaignFocus?.id ?? ""}`} clientId={clientId}
+        campaignFocus={campaignFocus} onClearFocus={() => setCampaignFocus(undefined)}
         onGoogle={(id) => { setGoogleCampaignId(id); setBuilding(false); setShowGoogleActions(true); setTab("agora"); }}
-        onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setShowGoogleActions(false); setBuilding(true); setCreationChannel("meta"); setTab("agora"); } : undefined} /> : null}
+        onManage={canManageCampaigns ? openMetaCampaign : undefined} /> : null}
       <details className="ds-section">
         <summary>Consultar desempenho das campanhas no ar</summary>
         <MediaLiveRead autoLoad={false} />
@@ -321,13 +339,15 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
           <button type="button" className="ds-button" aria-pressed={showGoogleActions}
             onClick={() => { setGoogleCampaignId(undefined); setShowGoogleActions(true); }}>Google Ads</button>
         </div>
-          <button type="button" className="ds-button is-primary" onClick={() => setTab("inteligencia")}>Ver sugestões da IA</button>
+          <button type="button" className="ds-button is-primary" onClick={() => openIntelligence()}>Ver sugestões da IA</button>
         </div>
       </div> : null}
-      {canManage && !showGoogleActions ? <MediaClientCampaigns onIntelligence={() => setTab("inteligencia")} onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setBuilding(true); setCreationChannel("meta"); } : undefined} /> : null}
+      {canManage && !showGoogleActions ? <MediaClientCampaigns onIntelligence={() => openIntelligence()} onManage={canManageCampaigns ? openMetaCampaign : undefined}
+        onEditWithAi={(id, name) => openIntelligence({platform: "meta", id, name})} /> : null}
       {canManage && clientId && showGoogleActions ? <section className="ds-section" aria-label="Ajustes no Google Ads">
         <GoogleCampaignQuickActions key={`${clientId}:${googleCampaignId ?? ""}`} clientId={clientId} campaignId={googleCampaignId}
-          canAct={canManageCampaigns} onIntelligence={() => setTab("inteligencia")} />
+          canAct={canManageCampaigns} onIntelligence={() => openIntelligence()}
+          onEditWithAi={(id, name) => openIntelligence({platform: "google_ads", id, name})} />
       </section> : null}
       {canManageCampaigns ? <section className="mediaCreate">
         <div className="mediaCreateBar">
@@ -370,7 +390,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
             </details>
             <div className="mediaAdCreation" id="media-campaign-builder">
               {creationChannel === "meta" && canManage
-                ? <MetaAdsPanel month={month} objective={objective} daysLeft={strategy?.days || 14} request={prepare} reviewCampaignId={reviewCampaignId} />
+                ? <MetaAdsPanel month={month} objective={objective} daysLeft={strategy?.days || 14} request={prepare} reviewCampaignId={reviewCampaignId} reviewSuggestion={reviewSuggestion} />
                 : <GoogleAdsPanel key={clientId} request={googlePrepare} />}
             </div>
           </> : null}
@@ -457,7 +477,7 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
         : "A equipe ainda não publicou a estratégia deste mês."}</p>
       {canManage && experienceMode === "simple" ? <button type="button" className="ds-button is-primary" onClick={() => setExperienceMode("technical")}>Preparar minha primeira análise</button> : null}</div> : null}
 
-    {strategy && simpleView && experienceMode === "simple" ? <SimpleMediaOverview view={simpleView} onIntelligence={() => setTab("inteligencia")} /> : null}
+    {strategy && simpleView && experienceMode === "simple" ? <SimpleMediaOverview view={simpleView} onIntelligence={() => openIntelligence()} /> : null}
 
     {strategy && scenario && result && experienceMode === "technical" ? <>
       {strategy.objective_projection?.message ? <p className={`mediaEstimate ${strategy.objective_projection.status === "declared_only" ? "is-limited" : ""}`}>
