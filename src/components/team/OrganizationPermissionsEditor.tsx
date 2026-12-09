@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { saveOrganizationAccess, type OrganizationOperationalState, type OperationalCompany } from "../../app/organizations";
 
 export default function OrganizationPermissionsEditor({actor,state,company,onClose,onSaved}:{actor:string;state:OrganizationOperationalState;company:OperationalCompany;onClose:()=>void;onSaved:()=>void}) {
@@ -8,6 +8,8 @@ export default function OrganizationPermissionsEditor({actor,state,company,onClo
   const [busy,setBusy]=useState(false);
   const [uncertain,setUncertain]=useState(false);
   const running=useRef(false);
+  const mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const eligible=new Set(permissions.map(p=>p.code));
   const chosen=new Set(picked);
   const valid=picked.length>0&&picked.every(c=>eligible.has(c)&&(!(c.endsWith(".edit")||["tasks.all","tasks.approve"].includes(c))||chosen.has(c.split(".")[0]+".view")))&&(!chosen.has("calendar.view")||(chosen.has("final_approval.view")&&chosen.has("final_approval.edit")));
@@ -15,9 +17,9 @@ export default function OrganizationPermissionsEditor({actor,state,company,onClo
     if(running.current||uncertain||(codes!==null&&!valid)||(codes===null&&!company.can_revoke))return;
     if(!window.confirm(codes===null?"Revogar somente os acessos concedidos pela organização nesta empresa?":"Salvar as permissões selecionadas nesta empresa?"))return;
     running.current=true;setBusy(true);
-    try{await saveOrganizationAccess(actor,state,company,codes,...(codes!==null&&company.department_options?.length?[departments]:[]));onSaved();}
-    catch{setUncertain(true);}
-    finally{running.current=false;setBusy(false);}
+    try{await saveOrganizationAccess(actor,state,company,codes,...(codes!==null&&company.department_options?.length?[departments]:[]));if(mounted.current)onSaved();}
+    catch{if(mounted.current)setUncertain(true);}
+    finally{running.current=false;if(mounted.current)setBusy(false);}
   }
   return <form className="usersForm" onSubmit={e=>{e.preventDefault();void save(picked);}}>
     <h3>{company.name}</h3>

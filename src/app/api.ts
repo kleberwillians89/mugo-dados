@@ -418,13 +418,17 @@ async function executeHttp<T>(path: string, init: HttpRequestInit = {}, sessionT
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const activeClientId = getActiveClientId();
-  if (activeClientId) headers.set("X-Client-Id", activeClientId);
+  // Organizational administration has its own verified scope, never a
+  // company header inherited from the operational workspace.
+  if (safePath.startsWith("/api/organizations/")) headers.delete("X-Client-Id");
+  else if (activeClientId) headers.set("X-Client-Id", activeClientId);
 
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort("timeout"), init.timeoutMs ?? 25_000);
   const originalSignal = init.signal;
   const abortFromCaller = () => controller.abort(originalSignal?.reason);
-  originalSignal?.addEventListener("abort", abortFromCaller, { once: true });
+  if (originalSignal?.aborted) abortFromCaller();
+  else originalSignal?.addEventListener("abort", abortFromCaller, { once: true });
 
   let res: Response;
   try {

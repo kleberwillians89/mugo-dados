@@ -694,6 +694,23 @@ function PrivateApp() {
         hasSession: !!nextSession,
         userId: nextSession?.user?.id ?? null,
       });
+      // Invalidate the previous authenticated context even on an account
+      // switch without an intervening SIGNED_OUT event.
+      if (knownSessionUserRef.current && knownSessionUserRef.current !== nextUserId) {
+        clearTenantBrowserState();
+        setClients([]);
+        setActiveClientId("");
+        setTenantReady(false);
+        setMyAccess(null);
+        setPlatformAdmin(false);
+        setAgencyAdmin(false);
+        setPendingInvitations([]);
+        setResolvedUserId(null);
+        setManagement(null);
+        setSelectedOrganization(null);
+        invitationPromptDismissedRef.current = false;
+        setView(nextSession ? "loading" : "login");
+      }
       setSession(nextSession);
       setAuthInitializing(false);
       knownSessionUserRef.current = nextUserId;
@@ -1043,7 +1060,7 @@ function PrivateApp() {
     return <div className="ds-page usersPage"><h1>Organizações indisponíveis</h1><p role="alert">Não foi possível consultar suas autorizações gerenciais.</p><button className="ds-button" onClick={()=>setManagementRevision(r=>r+1)}>Tentar novamente</button><button className="ds-button" onClick={()=>void handleLogout()}>Sair</button></div>;
   }
   const organizationContext=activeOrganization || (managementPilot && !activeClientId ? organizations[0] : undefined);
-  if (managementPilot && !localMode && organizationContext) {
+  if (managementPilot && !localMode && view==="dashboard" && resolvedUserId===sessionUserId && organizationContext) {
     return <div className="appFrame">
       <AppNavigation route="users" platformAdmin={false} agencyAdmin={false} teamHere={false}
         canManageIntegrations={false} onOpen={()=>{}} clients={clients} activeClientId={activeClientId}
