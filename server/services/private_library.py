@@ -1,7 +1,7 @@
 """Private PDF originals: existing bucket, existing library records.
 
-New writes are opt-in per tenant. Reads follow the stored reference even
-after the upload flag is removed. Never persist a signed bearer URL.
+New PDF writes are private by default. An explicit deployment override can
+restrict rollout or disable new private writes; existing reads remain private.
 """
 from __future__ import annotations
 
@@ -22,8 +22,11 @@ _NAME = re.compile(r"[A-Za-z0-9_-]+\.pdf")
 
 
 def upload_enabled(client_id: str, content_type: str) -> bool:
-    selected = {x.strip() for x in os.getenv("PRIVATE_LIBRARY_PDF_TENANTS", "").split(",") if x.strip()}
-    return content_type.lower() == MIME and client_id in selected
+    # Unset means every valid tenant. An explicit empty setting is the
+    # existing rollback switch, not an implicit public fallback on error.
+    selected = {x.strip() for x in os.getenv("PRIVATE_LIBRARY_PDF_TENANTS", "*").split(",") if x.strip()}
+    return bool(tenant_segment(client_id) and content_type.lower() == MIME
+                and (selected == {"*"} or client_id in selected))
 
 
 def _base() -> str:

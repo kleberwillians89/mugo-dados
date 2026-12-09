@@ -7,7 +7,7 @@ from services.studio_calendar import StudioError
 BASE = "https://fixture.supabase.co"
 PATH = "/storage/v1/object/public/ig-media/studio-library/tenant-a/"
 URL = BASE + PATH + "a.pdf"
-ENV = {"SUPABASE_URL": BASE, "IG_MEDIA_BUCKET": "ig-media", "SUPABASE_SERVICE_ROLE_KEY": "fixture-not-a-key"}
+ENV = {"SUPABASE_URL": BASE, "IG_MEDIA_BUCKET": "ig-media", "SUPABASE_SERVICE_ROLE_KEY": "fixture-not-a-key", "PRIVATE_LIBRARY_PDF_TENANTS": ""}
 
 
 @patch.dict("os.environ", ENV)
