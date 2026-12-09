@@ -24,18 +24,22 @@ import binascii
 import json
 import os
 import re
+from contextlib import asynccontextmanager
+from tempfile import TemporaryFile
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from typing import Any, Dict, List, Optional
 
-from .ig_supabase import sb_delete, sb_insert_many, sb_select
+from .ig_supabase import sb_delete, sb_insert_many, sb_rpc, sb_select
 from .studio_calendar import StudioError
 
 MESSAGES = "brand_agent_messages"
 CHANNEL = "mugo_ia"
 LEGACY_CONVERSATION = "00000000-0000-0000-0000-000000000000"
-ATTACHMENT_BYTES = 20 * 1024 * 1024
-ATTACHMENT_COUNT = 3
+ATTACHMENT_BYTES = 100 * 1024 * 1024
+INLINE_ATTACHMENT_BYTES = 20 * 1024 * 1024
+ATTACHMENT_PART_BYTES = 2 * 1024 * 1024
+ATTACHMENT_PARTS = "mugo_ia_attachment_parts"
 HISTORY_PAGE = 60
 HISTORY_TURNS = 12
 HISTORY_CHARS = 2500   # a resposta anterior inteira: 'ajusta isso' precisa saber o que foi escrito
@@ -522,59 +526,104 @@ async def clear(client_id: str, user_id: str, conversation_id: str = LEGACY_CONV
     await sb_delete(MESSAGES, filters=_message_scope(client_id, user_id, conversation_id))
 
 
-async def read_attachments(client_id: str, attachments: List[Dict[str, str]]) -> tuple[List[str], List[str]]:
+def _decode_attachment(data: str) -> bytes:
+    try:
+        return base64.b64decode(data, validate=True)
+    except (ValueError, binascii.Error):
+        raise StudioError("DOC_UNREADABLE") from None
+
+
+async def stage_attachment_part(client_id: str, user_id: str, upload_id: str, part: int, data: str) -> None:
+    if len(data) > 4 * ((ATTACHMENT_PART_BYTES + 2) // 3):
+        raise StudioError("MUGO_IA_ATTACHMENT_SIZE")
+    size = len(_decode_attachment(data))
+    if not 1 <= size <= ATTACHMENT_PART_BYTES:
+        raise StudioError("MUGO_IA_ATTACHMENT_SIZE")
+    accepted = await sb_rpc("mugo_ia_stage_attachment_part", {
+        "p_client": client_id, "p_user": user_id, "p_upload": upload_id,
+        "p_part": part, "p_size": size, "p_data": data,
+    })
+    if not accepted:
+        raise StudioError("MUGO_IA_ATTACHMENT_INCOMPLETE")
+
+
+async def attachment_parts(client_id: str, user_id: str, attachment: Dict[str, Any],
+                           *, message_id: str | None = None):
+    filters = {**_owner(client_id, user_id), "upload_id": f"eq.{attachment['upload_id']}",
+               "message_id": f"eq.{message_id}" if message_id else "is.null"}
+    if not message_id:
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
+        filters["created_at"] = f"gte.{cutoff.isoformat()}"
+    size = attachment["size_bytes"]
+    for part, offset in enumerate(range(0, size, ATTACHMENT_PART_BYTES)):
+        rows = await sb_select(ATTACHMENT_PARTS, select="data", filters={**filters, "part": f"eq.{part}"}, limit=1)
+        if not rows:
+            raise StudioError("MUGO_IA_ATTACHMENT_INCOMPLETE")
+        raw = _decode_attachment(rows[0]["data"])
+        if len(raw) != min(ATTACHMENT_PART_BYTES, size - offset):
+            raise StudioError("MUGO_IA_ATTACHMENT_INCOMPLETE")
+        yield raw
+
+
+@asynccontextmanager
+async def _open_attachment(client_id: str, user_id: str, attachment: Dict[str, Any]):
+    if "data" in attachment:
+        yield _decode_attachment(attachment["data"])
+        return
+    with TemporaryFile() as file:
+        async for part in attachment_parts(client_id, user_id, attachment):
+            await asyncio.to_thread(file.write, part)
+        file.seek(0)
+        yield file
+
+
+async def read_attachments(client_id: str, attachments: List[Dict[str, Any]], *, user_id: str = "") -> tuple[List[str], List[str]]:
     from .brand_knowledge import extract_text
     from .brand_ocr import ocr_pdf, prepare_brand_image
 
-    files = []
-    total = 0
-    for attachment in attachments:
-        name = attachment["name"]
-        try:
-            raw = base64.b64decode(attachment["data"], validate=True)
-        except (ValueError, binascii.Error):
-            raise StudioError("DOC_UNREADABLE") from None
-        total += len(raw)
-        if total > ATTACHMENT_BYTES:
-            raise StudioError("MUGO_IA_ATTACHMENT_SIZE")
-        files.append((name, raw))
+    sizes = [len(_decode_attachment(item["data"])) if "data" in item else item["size_bytes"] for item in attachments]
+    if sum(sizes) > ATTACHMENT_BYTES:
+        raise StudioError("MUGO_IA_ATTACHMENT_SIZE")
 
     materials, images = [], []
-    for name, raw in files:
-        if name.lower().endswith(".pdf"):
-            try:
-                text = await asyncio.to_thread(extract_text, name, raw)
-            except StudioError as exc:
-                if exc.code != "DOC_EMPTY":
-                    raise
-                scan = await ocr_pdf(client_id, raw, max_pages=3)
-                text = scan["text"]
-                if scan["partial"]:
-                    text += f"\n[Leitura parcial: {scan['pages_read']} de {scan['pages_total']} páginas legíveis.]"
-            excerpt = text[:24000]
-            if len(excerpt) < len(text):
-                excerpt += "\n[O restante do texto excedeu a janela de leitura do anexo.]"
-            materials.append(f"PDF {name}:\n{excerpt}")
-        elif name.lower().endswith((".png", ".jpg", ".jpeg")):
-            images.append(await asyncio.to_thread(prepare_brand_image, raw, name))
-            materials.append(f"Imagem {len(images)}: {name}")
-        else:
-            raise StudioError("MUGO_IA_ATTACHMENT_TYPE")
+    for attachment in attachments:
+        name = attachment["name"]
+        async with _open_attachment(client_id, user_id, attachment) as raw:
+            if name.lower().endswith(".pdf"):
+                try:
+                    text = await asyncio.to_thread(extract_text, name, raw)
+                except StudioError as exc:
+                    if exc.code != "DOC_EMPTY":
+                        raise
+                    scan = await ocr_pdf(client_id, raw, max_pages=3)
+                    text = scan["text"]
+                    if scan["partial"]:
+                        text += f"\n[Leitura parcial: {scan['pages_read']} de {scan['pages_total']} páginas legíveis.]"
+                excerpt = text[:24000]
+                if len(excerpt) < len(text):
+                    excerpt += "\n[O restante do texto excedeu a janela de leitura do anexo.]"
+                materials.append(f"PDF {name}:\n{excerpt}")
+            elif name.lower().endswith((".png", ".jpg", ".jpeg")):
+                images.append(await asyncio.to_thread(prepare_brand_image, raw, name))
+                materials.append(f"Imagem {len(images)}: {name}")
+            else:
+                raise StudioError("MUGO_IA_ATTACHMENT_TYPE")
     return materials, images
 
 
-async def get_attachment(client_id: str, user_id: str, message_id: str, index: int) -> bytes:
+async def get_attachment(client_id: str, user_id: str, message_id: str, index: int) -> bytes | Dict[str, Any]:
     rows = await sb_select(MESSAGES, select="mugo_attachments",
                            filters={**_owner(client_id, user_id), "id": f"eq.{message_id}",
                                     "meta->>channel": f"eq.{CHANNEL}", "role": "eq.user"}, limit=1)
     files = (rows[0].get("mugo_attachments") or []) if rows else []
     if not 0 <= index < len(files):
         raise StudioError("MUGO_IA_ATTACHMENT_NOT_FOUND")
-    return base64.b64decode(files[index]["data"])
+    attachment = files[index]
+    return _decode_attachment(attachment["data"]) if "data" in attachment else attachment
 
 
 async def _save_turn(client_id: str, user_id: str, conversation_id: str, question: str, answer: str,
-                     meta: Dict[str, Any], *, screen: Optional[str], attachments: List[Dict[str, str]],
+                     meta: Dict[str, Any], *, screen: Optional[str], attachments: List[Dict[str, Any]],
                      team: bool) -> Dict[str, str]:
     user_message_id, answer_id = str(uuid4()), str(uuid4())
     now = datetime.now(timezone.utc)
@@ -680,7 +729,7 @@ def clean_action(raw: Any) -> Optional[Dict[str, Any]]:
 
 async def ask(client_id: str, user_id: str, question: str, *, team: bool, person: str = "",
               screen: Optional[str] = None, conversation_id: str = LEGACY_CONVERSATION,
-              attachments: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
+              attachments: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     from .brand_knowledge import search_chunks
     from .studio_engines import throttle
     from .studio_llm import llm_json
@@ -689,7 +738,7 @@ async def ask(client_id: str, user_id: str, question: str, *, team: bool, person
     if not question and not attachments:
         raise StudioError("AGENT_QUESTION_EMPTY")
     throttle(client_id)
-    materials, images = await read_attachments(client_id, attachments) if attachments else ([], [])
+    materials, images = await read_attachments(client_id, attachments, user_id=user_id) if attachments else ([], [])
     if not question:
         question = "Analise os anexos enviados."
     past = await history(client_id, user_id, limit=HISTORY_TURNS, conversation_id=conversation_id, team=team)

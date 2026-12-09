@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, BookmarkPlus, Check, CornerDownRight, Paperclip, Plus, Sparkles, X } from "lucide-react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
-import { addKnowledgeFacts, askMugoIA, clearMugoIA, downloadMugoIAAttachment, getMugoIA, listMugoIAConversations, type MugoIAConversation, type MugoIAMessage } from "../app/studio";
+import { addKnowledgeFacts, askMugoIA, clearMugoIA, downloadMugoIAAttachment, getMugoIA, listMugoIAConversations, uploadMugoIAAttachment, type MugoIAConversation, type MugoIAMessage } from "../app/studio";
 import Shell from "../components/Shell";
 import MugoIAActions from "../components/mugoIA/MugoIAActions";
 import "../styles/studio.css";
@@ -38,7 +38,8 @@ const gapLabel = (gap: string) => GAP_LABEL[gap] || gap.replace(/_/g, " ");
 export { AnswerBody } from "../components/mugoIA/AnswerBody";
 import { AnswerBody } from "../components/mugoIA/AnswerBody";
 
-const MAX_ATTACHMENT_MB = 20;
+const MAX_ATTACHMENT_MB = 100;
+const INLINE_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 const MAX_ATTACHMENT_BYTES = MAX_ATTACHMENT_MB * 1024 * 1024;
 const ATTACHMENT_LABEL = "Analise os anexos enviados.";
 
@@ -63,6 +64,7 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
   const [files, setFiles] = useState<File[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, boolean>>({});
   const [confirmClear, setConfirmClear] = useState(false);
@@ -193,7 +195,14 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
     setText("");
     setFiles([]);
     try {
-      const attachments = await Promise.all(files.map(encodeAttachment));
+      const large = files.reduce((size, file) => size + file.size, 0) > INLINE_ATTACHMENT_BYTES;
+      const attachments = [];
+      setUploading(large);
+      for (const file of files) {
+        if (getActiveClientId() !== clientId) throw new Error("A empresa mudou antes de enviar a mensagem.");
+        attachments.push(await (large ? uploadMugoIAAttachment(file) : encodeAttachment(file)));
+      }
+      setUploading(false);
       if (getActiveClientId() !== clientId) throw new Error("A empresa mudou antes de enviar a mensagem.");
       const res = await askMugoIA(q, undefined, { conversationId: id, attachments });
       setConversationId(id);
@@ -210,7 +219,7 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
       setText(q);
       setFiles(files);
       setError(cause instanceof Error && cause.message ? cause.message : "A Mugô IA não respondeu agora. Tente de novo.");
-    } finally { setBusy(false); input.current?.focus(); }
+    } finally { setUploading(false); setBusy(false); input.current?.focus(); }
   }
 
   async function download(messageId: string, index: number, name: string) {
@@ -345,7 +354,7 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
         {busy ? <article className="miaBot is-thinking" role="status">
           <span className="miaMark" aria-hidden="true"><Sparkles size={14} /></span>
           <div className="miaBotBody"><small className="miaName">Mugô IA</small>
-            <p className="miaThinking"><span className="miaDots"><i /><i /><i /></span> Lendo tudo da {company} e pensando…</p></div>
+            <p className="miaThinking"><span className="miaDots"><i /><i /><i /></span> {uploading ? "Enviando anexos…" : `Lendo tudo da ${company} e pensando…`}</p></div>
         </article> : null}
         <div ref={end} />
       </div>
@@ -363,7 +372,7 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
         <form className="miaComposer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <input ref={fileInput} type="file" accept=".pdf,.jpg,.jpeg,.png" multiple hidden
             onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
-          <button type="button" className="miaAttach" aria-label="Anexar PDF ou imagem" title="Anexar PDF ou imagem"
+          <button type="button" className="miaAttach" aria-describedby="mia-attachment-formats" aria-label="Anexar PDF ou imagem" title="Anexar PDF ou imagem"
             disabled={busy || loading} onClick={() => fileInput.current?.click()}><Paperclip size={18} aria-hidden="true" /></button>
           <textarea ref={input} rows={1} value={text} placeholder="Escreva uma mensagem…"
             disabled={busy || loading}
@@ -371,6 +380,9 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
           <button type="submit" className="miaSend" aria-label="Perguntar" disabled={busy || loading || (!text.trim() && !files.length)}><ArrowUp size={18} aria-hidden="true" /></button>
         </form>
+        <small id="mia-attachment-formats" className="miaHint miaAttachmentHint">
+          PDF, PNG e JPG · até 3 arquivos · {MAX_ATTACHMENT_MB} MB no total
+        </small>
         <small className="miaHint">Enter envia · Shift + Enter quebra a linha · sua conversa é só sua</small>
       </div>
     </footer>

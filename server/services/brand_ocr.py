@@ -62,7 +62,7 @@ def tiles(image: Any) -> List[str]:
     return out
 
 
-def render_pages(raw: bytes, max_pages: int = MAX_PAGES) -> Tuple[List[List[str]], int]:
+def render_pages(raw: bytes | io.BufferedIOBase, max_pages: int = MAX_PAGES) -> Tuple[List[List[str]], int]:
     """(blocos de cada página, total de páginas do PDF). Levanta DOC_UNREADABLE se o PDF não abrir."""
     try:
         import pypdfium2 as pdfium
@@ -83,7 +83,7 @@ def render_pages(raw: bytes, max_pages: int = MAX_PAGES) -> Tuple[List[List[str]
         pdf.close()
 
 
-async def ocr_pdf(client_id: str, raw: bytes, *, max_pages: int = MAX_PAGES) -> Dict[str, Any]:
+async def ocr_pdf(client_id: str, raw: bytes | io.BufferedIOBase, *, max_pages: int = MAX_PAGES) -> Dict[str, Any]:
     """Texto do PDF escaneado, página a página. Página que a IA não conseguir ler vira aviso, não erro geral."""
     from .studio_llm import llm_json
     pages, total = await asyncio.to_thread(render_pages, raw, max_pages)
@@ -114,11 +114,11 @@ async def ocr_pdf(client_id: str, raw: bytes, *, max_pages: int = MAX_PAGES) -> 
 
 # Imagem avulsa: somente mediante solicitação explícita no Contexto da Marca.
 # Não faz parte do sincronizador automático da Biblioteca.
-def prepare_brand_image(raw: bytes, file_name: str) -> str:
+def prepare_brand_image(raw: bytes | io.BufferedIOBase, file_name: str) -> str:
     from PIL import Image, ImageOps
     expected = "PNG" if file_name.lower().endswith(".png") else "JPEG"
     try:
-        with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG"]) as image:
+        with Image.open(io.BytesIO(raw) if isinstance(raw, bytes) else raw, formats=["JPEG", "PNG"]) as image:
             if image.format != expected or image.width * image.height > 25_000_000:
                 raise ValueError("invalid format or dimensions")
             image = ImageOps.exif_transpose(image)

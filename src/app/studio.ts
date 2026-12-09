@@ -480,7 +480,7 @@ export type LibraryLearn = { running: boolean; read: { name: string; status: str
 export function learnFromLibrary() { return http<LibraryLearn>(base("/library/learn"), { method: "POST", timeoutMs: 600_000 }); }
 export function saveKnowledge(knowledge: string) { return http<{ ok: true; knowledge: string; sources: number }>(base("/knowledge"), { method: "PUT", body: JSON.stringify({ knowledge }) }); }
 export const KNOWLEDGE_MAX_BYTES = 10 * 1024 * 1024;
-async function fileBase64(file: File): Promise<string> {
+async function fileBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
@@ -527,7 +527,20 @@ export function createFromMugoIA(messageId: string, item = 0, edits?: { wa_botao
     { method: "POST", timeoutMs: 180_000, ...(edits ? { body: JSON.stringify(edits) } : {}) });
 }
 export type MugoIAConversation = { id: string; title: string; updated_at: string };
-type MugoIAAttachment = { name: string; data: string };
+type MugoIAAttachment = { name: string; data: string } | { name: string; upload_id: string; size_bytes: number };
+const MUGO_IA_PART_BYTES = 2 * 1024 * 1024;
+
+export async function uploadMugoIAAttachment(file: File): Promise<MugoIAAttachment> {
+  const id = crypto.randomUUID();
+  const path = base(`/mugo-ia/uploads/${id}`);
+  for (let offset = 0, part = 0; offset < file.size; offset += MUGO_IA_PART_BYTES, part += 1) {
+    const dataUrl = await fileBase64(file.slice(offset, offset + MUGO_IA_PART_BYTES));
+    await http<{ ok: true }>(`${path}/${part}`, {
+      method: "PUT", body: JSON.stringify({ data: dataUrl.split(",", 2)[1] }), timeoutMs: 60_000,
+    });
+  }
+  return { name: file.name, upload_id: id, size_bytes: file.size };
+}
 
 export function listMugoIAConversations(offset = 0) {
   return http<{ conversations: MugoIAConversation[]; has_more: boolean }>(

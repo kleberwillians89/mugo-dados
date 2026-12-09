@@ -10,8 +10,9 @@ from datetime import date, datetime, timezone
 from typing import Annotated, Any, Dict, List, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Header, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
+from fastapi.responses import StreamingResponse
 from services.ig_supabase import sb_delete, sb_insert, sb_update
 
 from services.studio_calendar import (
@@ -2167,7 +2168,9 @@ ERRORS.update({
     "OCR_EMPTY": (422, "A IA não conseguiu ler texto nas páginas deste PDF. Confira a qualidade do arquivo ou envie o original."),
     "MUGO_IA_CONTEXT_TOO_LARGE": (422, "O conteúdo ultrapassou a capacidade do modelo. Divida-o em mensagens menores."),
     "MUGO_IA_ATTACHMENT_NOT_FOUND": (404, "Anexo não encontrado."),
-    "MUGO_IA_ATTACHMENT_SIZE": (413, "Envie até 20 MB de anexos por mensagem."),
+    "MUGO_IA_ATTACHMENT_SIZE": (413, "Envie até 100 MB de anexos por mensagem."),
+    "MUGO_IA_ATTACHMENT_INLINE_SIZE": (413, "Atualize a página para enviar anexos maiores que 20 MB."),
+    "MUGO_IA_ATTACHMENT_INCOMPLETE": (409, "O envio do anexo ficou incompleto. Envie a mensagem novamente."),
     "MUGO_IA_ATTACHMENT_TYPE": (422, "Anexe arquivos PDF, PNG ou JPG."),
     "AGENT_QUESTION_EMPTY": (422, "Escreva uma pergunta sobre a marca."),
 })
@@ -2360,11 +2363,23 @@ class MugoIAAttachment(BaseModel):
     data: str = Field(min_length=1)
 
 
+class MugoIAAttachmentReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=255)
+    upload_id: UUID
+    size_bytes: int = Field(ge=1, le=100 * 1024 * 1024)
+
+
+class MugoIAAttachmentPart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    data: str = Field(min_length=1)
+
+
 class MugoIAInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: str = ""
     conversation_id: Optional[UUID] = None
-    attachments: List[MugoIAAttachment] = Field(default_factory=list, max_length=3)
+    attachments: List[MugoIAAttachment | MugoIAAttachmentReference] = Field(default_factory=list, max_length=3)
     # Tela de criação de onde a pessoa chamou a Mugô IA (Briefing, Redação, Social Media…): ela ajuda naquela etapa.
     screen: Optional[str] = Field(default=None, max_length=40)
 
@@ -2403,36 +2418,57 @@ async def read_mugo_ia(client_id: str, conversation_id: Optional[UUID] = None,
     return {"messages": rows[-HISTORY_PAGE:], "has_more": len(rows) > HISTORY_PAGE}
 
 
+@router.put("/mugo-ia/uploads/{upload_id}/{part}")
+async def upload_mugo_ia_attachment_part(client_id: str, upload_id: UUID, body: MugoIAAttachmentPart,
+                                         part: Annotated[int, Path(ge=0, lt=50)],
+                                         authorization: str | None = Header(default=None)):
+    from services.mugo_ia import stage_attachment_part
+    cid = await require_client_read(client_id, authorization)
+    uid = await require_user_id(authorization)
+    try:
+        await stage_attachment_part(cid, uid, str(upload_id), part, body.data)
+    except StudioError as exc:
+        raise _http(exc) from None
+    return {"ok": True}
+
+
 @router.get("/mugo-ia/{message_id}/attachments/{index}")
 async def download_mugo_ia_attachment(client_id: str, message_id: UUID, index: int,
                                       authorization: str | None = Header(default=None)):
-    from services.mugo_ia import get_attachment
+    from services.mugo_ia import attachment_parts, get_attachment
     cid = await require_client_read(client_id, authorization)
     uid = await require_user_id(authorization)
     try:
         content = await get_attachment(cid, uid, str(message_id), index)
     except StudioError as exc:
         raise _http(exc) from None
-    return Response(content=content, media_type="application/octet-stream",
-                    headers={"Cache-Control": "private, no-store", "Content-Disposition": "attachment",
-                             "X-Content-Type-Options": "nosniff"})
+    headers = {"Cache-Control": "private, no-store", "Content-Disposition": "attachment",
+               "X-Content-Type-Options": "nosniff"}
+    if isinstance(content, bytes):
+        return Response(content=content, media_type="application/octet-stream", headers=headers)
+    headers["Content-Length"] = str(content["size_bytes"])
+    return StreamingResponse(attachment_parts(cid, uid, content, message_id=str(message_id)),
+                             media_type="application/octet-stream", headers=headers)
 
 
 @router.post("/mugo-ia")
 async def ask_mugo_ia(client_id: str, body: MugoIAInput, authorization: str | None = Header(default=None)):
     """Pergunta à Mugoverso IA: lê todo o contexto deste cliente (e só dele). O que é só da equipe não vai para o cliente."""
-    from services.mugo_ia import ATTACHMENT_BYTES, LEGACY_CONVERSATION, ask
+    from services.mugo_ia import INLINE_ATTACHMENT_BYTES, LEGACY_CONVERSATION, ask
     from services.library_knowledge import schedule
     cid = await require_client_read(client_id, authorization)
     uid = await require_user_id(authorization)
     team = await is_agency_user(authorization)
     schedule(cid, user_id=uid)  # chamada de dentro de uma tela (Pedir à Mugô IA): também lê o que é novo na Biblioteca
     try:
-        if sum(len(item.data) for item in body.attachments) > 4 * ((ATTACHMENT_BYTES + 2) // 3) + 8:
-            raise StudioError("MUGO_IA_ATTACHMENT_SIZE")
+        if sum(len(item.data) for item in body.attachments if isinstance(item, MugoIAAttachment)) > 4 * ((INLINE_ATTACHMENT_BYTES + 2) // 3) + 8:
+            raise StudioError("MUGO_IA_ATTACHMENT_INLINE_SIZE")
+        upload_ids = [item.upload_id for item in body.attachments if isinstance(item, MugoIAAttachmentReference)]
+        if len(upload_ids) != len(set(upload_ids)):
+            raise StudioError("MUGO_IA_ATTACHMENT_INCOMPLETE")
         return {"ok": True, **await ask(cid, uid, body.question, team=team, person=_person_name(authorization, uid),
                                        screen=body.screen, conversation_id=str(body.conversation_id or LEGACY_CONVERSATION),
-                                       attachments=[item.model_dump() for item in body.attachments])}
+                                       attachments=[item.model_dump(mode="json") for item in body.attachments])}
     except StudioError as exc:
         raise _known(exc) from None
 
