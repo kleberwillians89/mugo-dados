@@ -49,8 +49,11 @@ describe("Inteligência persistida", () => {
     await act(async () => root.render(<MuseCampaignAnalysis clientId="tenant-a" onManage={onManage} />));
     expect(host.textContent).toContain("Nenhum ajuste executável aguardando aprovação");
     expect(host.textContent).not.toContain("Editar com sugestão da IA");
-    const manual = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Ajustar campanha na Meta");
+    const manual = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Revisar sugestão da IA");
     await act(async () => { manual?.click(); });
+    expect(onManage).not.toHaveBeenCalled();
+    const open = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Abrir ajustes da campanha");
+    await act(async () => { open?.click(); });
     expect(onManage).toHaveBeenCalledWith("123");
 
     api.getMediaIntelligence.mockResolvedValue({...EMPTY, status: "completed", reports: [{
@@ -60,7 +63,7 @@ describe("Inteligência persistida", () => {
     await act(async () => root.render(<MuseCampaignAnalysis key="new-report" clientId="tenant-a" onManage={onManage} />));
     expect(host.textContent).toContain("1 ajuste aguardando aprovação");
     const click = async (label: string) => {
-      const button = Array.from(host.querySelectorAll("button")).find(item => item.textContent === label);
+      const button = Array.from(host.querySelectorAll("button")).find(item => item.textContent?.trim() === label);
       expect(button).toBeDefined();
       await act(async () => { button?.click(); });
     };
@@ -98,7 +101,7 @@ describe("Inteligência persistida", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     try {
       await act(async () => root.render(<MuseCampaignAnalysis clientId="tenant-a" onManage={vi.fn()} onGoogle={vi.fn()} />));
-      const edit = Array.from(host.querySelectorAll("button")).find(item => item.textContent === "Editar com sugestão da IA")!;
+      const edit = Array.from(host.querySelectorAll("button")).find(item => item.textContent?.trim() === "Editar com sugestão da IA")!;
       await act(async () => { edit.click(); });
       const drawer = host.querySelector('[role="dialog"]')!;
       expect(drawer.textContent).toContain("Conversões abaixo da meta");

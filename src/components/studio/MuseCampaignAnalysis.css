@@ -35,3 +35,11 @@
 .muse-edit-proposal{display:grid;gap:12px}
 .muse-edit-proposal p{margin:0}
 .muse-edit-proposal label{display:grid;gap:6px;max-width:220px}
+
+.muse-queue-status{border:1px solid #dce3e9;border-radius:12px;padding:14px 16px}
+.muse-queue-status p{margin:4px 0 0}
+.muse-card-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;width:100%}
+.muse-change-preview{background:#edf4f7;padding:6px 10px;border-radius:8px;font-variant-numeric:tabular-nums}
+.muse-recommendation .muse-actions{width:100%;padding-top:10px;border-top:1px solid #e4e9ee}
+.muse-actions .is-primary{display:inline-flex;align-items:center;gap:6px}
+@media(max-width:600px){.muse-actions .is-primary{width:100%;justify-content:center}}
