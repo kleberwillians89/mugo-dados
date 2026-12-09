@@ -2375,6 +2375,13 @@ class MugoIAAttachmentPart(BaseModel):
     data: str = Field(min_length=1)
 
 
+class MugoIAItem(BaseModel):
+    """O que está aberto na tela. Só tipo e id: o conteúdo é lido do banco, com a permissão da própria tela."""
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["briefing", "planejamento", "evento"]
+    id: UUID
+
+
 class MugoIAInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: str = ""
@@ -2382,6 +2389,7 @@ class MugoIAInput(BaseModel):
     attachments: List[MugoIAAttachment | MugoIAAttachmentReference] = Field(default_factory=list, max_length=3)
     # Tela de criação de onde a pessoa chamou a Mugô IA (Briefing, Redação, Social Media…): ela ajuda naquela etapa.
     screen: Optional[str] = Field(default=None, max_length=40)
+    item: Optional[MugoIAItem] = None
 
 
 def _person_name(authorization: str | None, uid: str) -> str:
@@ -2402,20 +2410,53 @@ async def list_mugo_ia_conversations(client_id: str, offset: int = Query(default
     return await conversations(cid, await require_user_id(authorization), offset=offset)
 
 
+def _mugo_conversation(cid: str, uid: str, conversation_id: Optional[UUID], screen: Optional[str],
+                       item_type: Optional[str], item_id: Optional[UUID]) -> str:
+    from services.mugo_ia import LEGACY_CONVERSATION, SCREENS
+    from services.mugo_ia_screen import conversation_for
+    if conversation_id:
+        return str(conversation_id)
+    if screen in SCREENS:
+        return conversation_for(cid, uid, screen, item_type if item_id else None, str(item_id) if item_id else None)
+    return LEGACY_CONVERSATION
+
+
+async def _mugo_item(cid: str, item: Optional[MugoIAItem], authorization: str | None) -> Optional[Dict[str, str]]:
+    """Mesma porta da tela Briefing/Planejamento. Sem acesso (ou item apagado), a conversa segue sem o item."""
+    if item is None:
+        return None
+    from services.mugo_ia_screen import load_item
+    try:
+        await require_client_role(cid, authorization, allowed_roles=MEMBERS)
+        if item.type != "briefing":
+            await _planning_access(authorization, cid)
+        return await load_item(cid, item.type, str(item.id), team=await _brief_team(authorization, cid))
+    except HTTPException as exc:
+        if exc.status_code not in (401, 403, 404):
+            raise
+        return None
+    except StudioError as exc:
+        if exc.code not in ("BRIEF_NOT_FOUND", "PROJECT_NOT_FOUND"):
+            raise
+        return None
+
+
 @router.get("/mugo-ia")
 async def read_mugo_ia(client_id: str, conversation_id: Optional[UUID] = None,
+                       screen: Optional[str] = Query(default=None, max_length=40),
+                       item_type: Optional[Literal["briefing", "planejamento", "evento"]] = None, item_id: Optional[UUID] = None,
                        offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)):
-    from services.mugo_ia import HISTORY_PAGE, LEGACY_CONVERSATION, history
+    from services.mugo_ia import HISTORY_PAGE, history
     from services.market_research import warm
     cid = await require_client_read(client_id, authorization)
     uid = await require_user_id(authorization)
     warm(cid)
     from services.library_knowledge import schedule
     schedule(cid, user_id=uid)
-    rows = await history(cid, uid, limit=HISTORY_PAGE + 1, offset=offset,
-                         conversation_id=str(conversation_id or LEGACY_CONVERSATION),
+    conversation = _mugo_conversation(cid, uid, conversation_id, screen, item_type, item_id)
+    rows = await history(cid, uid, limit=HISTORY_PAGE + 1, offset=offset, conversation_id=conversation,
                          team=await is_agency_user(authorization))
-    return {"messages": rows[-HISTORY_PAGE:], "has_more": len(rows) > HISTORY_PAGE}
+    return {"messages": rows[-HISTORY_PAGE:], "has_more": len(rows) > HISTORY_PAGE, "conversation_id": conversation}
 
 
 @router.put("/mugo-ia/uploads/{upload_id}/{part}")
@@ -2454,7 +2495,7 @@ async def download_mugo_ia_attachment(client_id: str, message_id: UUID, index: i
 @router.post("/mugo-ia")
 async def ask_mugo_ia(client_id: str, body: MugoIAInput, authorization: str | None = Header(default=None)):
     """Pergunta à Mugoverso IA: lê todo o contexto deste cliente (e só dele). O que é só da equipe não vai para o cliente."""
-    from services.mugo_ia import INLINE_ATTACHMENT_BYTES, LEGACY_CONVERSATION, ask
+    from services.mugo_ia import INLINE_ATTACHMENT_BYTES, ask
     from services.library_knowledge import schedule
     cid = await require_client_read(client_id, authorization)
     uid = await require_user_id(authorization)
@@ -2466,8 +2507,12 @@ async def ask_mugo_ia(client_id: str, body: MugoIAInput, authorization: str | No
         upload_ids = [item.upload_id for item in body.attachments if isinstance(item, MugoIAAttachmentReference)]
         if len(upload_ids) != len(set(upload_ids)):
             raise StudioError("MUGO_IA_ATTACHMENT_INCOMPLETE")
-        return {"ok": True, **await ask(cid, uid, body.question, team=team, person=_person_name(authorization, uid),
-                                       screen=body.screen, conversation_id=str(body.conversation_id or LEGACY_CONVERSATION),
+        conversation = _mugo_conversation(cid, uid, body.conversation_id, body.screen,
+                                          body.item.type if body.item else None, body.item.id if body.item else None)
+        item = await _mugo_item(cid, body.item, authorization)
+        return {"ok": True, "conversation_id": conversation, "item": {"title": item["titulo"]} if item else None,
+                **await ask(cid, uid, body.question, team=team, person=_person_name(authorization, uid),
+                                       screen=body.screen, conversation_id=conversation, item=item,
                                        attachments=[item.model_dump(mode="json") for item in body.attachments])}
     except StudioError as exc:
         raise _known(exc) from None

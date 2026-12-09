@@ -118,6 +118,8 @@
 /* Mugô IA nas telas de criação: botão no cabeçalho (ouro envelhecido, como no menu) e conversa em modal. */
 .miaAssistButton{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 14px;border-radius:999px;border:1px solid rgba(183,152,48,.55);
   background:rgba(183,152,48,.12);color:var(--text-primary,#15181b);font:600 14px/1 var(--font-body,inherit);cursor:pointer}
+.miaAssistBar{display:flex;justify-content:flex-end;width:100%;max-width:1280px;margin:0 auto;padding:12px clamp(16px,3vw,40px) 0}
+.miaAssistBar:empty{display:none}
 .miaAssistButton svg{color:#7a6420}
 .miaAssistButton:hover{background:rgba(183,152,48,.2)}
 .miaAssistButton:focus-visible{outline:2px solid #7a6420;outline-offset:2px}
@@ -130,6 +132,7 @@
 .miaAssistTools small{color:var(--text-muted,#6b7075)}
 .miaAssistForm{--mia-accent:var(--accent,#1e3f5a);display:flex;gap:8px;align-items:flex-end;width:100%}
 .miaAssistForm textarea{flex:1;min-width:0;resize:vertical;min-height:44px;border-radius:12px;border:1px solid var(--border-subtle,#d9dde1);padding:10px 12px;font:inherit}
+.drawerPanel .drawerFooter .miaAssistForm .miaSend{flex:0 0 44px;width:44px;min-width:44px;max-width:44px;height:44px}
 .miaCreateList{display:grid;gap:10px;margin-top:12px}
 .miaCreateList .miaCreate{margin-top:0}
 .miaCreateCount{color:var(--text-muted,#6b7075);font-weight:600}

@@ -1,6 +1,7 @@
 import { DataHealthProvider } from "./app/DataHealthContext";
 import { requestNewProject } from "./app/newProjectRequest";
-import { ASSIST_SCREENS, MugoIAAssistContext } from "./components/mugoIA/assist";
+import MugoIAAssist from "./components/mugoIA/MugoIAAssist";
+import { ASSIST_SCREENS, MugoIAAssistContext, assistScreen, type AssistValue } from "./components/mugoIA/assist";
 import { PLANNING_TOOLS } from "./app/planningTools";
 import { DataHealthSummary } from "./components/data/DataFreshness";
 import { markReadStage } from "./app/readPerformance";
@@ -1012,8 +1013,14 @@ function PrivateApp() {
     );
   }
 
+  // Mugô IA em todas as telas (botão no cabeçalho). Criar rascunho segue a permissão da Mugô IA.
+  const assistFor = (target: AppRoute): AssistValue => ASSIST_SCREENS[assistScreen(target)] && canView("mugo_ia")
+    ? { screen: assistScreen(target), canCreate: canEdit("brand_ai") } : null;
+  const assist = assistFor(route);
+
   if (view === "setup") {
     return (
+      <MugoIAAssistContext.Provider value={assistFor("integrations")}>
       <DataHealthProvider clientId={activeClientId} enabled={!!activeClientId && !!session}>
       <div className="appFrame">
         <AppNavigation
@@ -1031,6 +1038,7 @@ function PrivateApp() {
           canView={canView}
         />
         <div className="appFrameMain">
+          <div className="miaAssistBar"><MugoIAAssist /></div>
           <DataHealthSummary />
           <Suspense fallback={<PageLoading />}>
             <Onboarding
@@ -1044,12 +1052,9 @@ function PrivateApp() {
         </div>
       </div>
       </DataHealthProvider>
+      </MugoIAAssistContext.Provider>
     );
   }
-
-  // Mugô IA à mão nas telas de criação (botão no cabeçalho). Criar rascunho segue a permissão da Mugô IA.
-  const assistRoute: AppRoute = route === "approval" ? "calendar" : route;
-  const assist = ASSIST_SCREENS[assistRoute] && canView("mugo_ia") ? { screen: assistRoute, canCreate: canEdit("brand_ai") } : null;
 
   return (
     <DashboardErrorBoundary>
@@ -1091,6 +1096,8 @@ function PrivateApp() {
       ) : route === "integration_health" && (platformAdmin || agencyAdmin) ? (
         <IntegrationHealth onOpen={(clientId, target) => { handleClientChange(clientId); openRoute(target); }} />
       ) : route === "companies" && (platformAdmin || agencyAdmin) ? (
+        <>
+        <div className="miaAssistBar"><MugoIAAssist /></div>
         <Companies
           onLogout={handleLogout}
           onOpenCompany={(company, targetRoute) => void handleOpenCompany(company, targetRoute)}
@@ -1099,6 +1106,7 @@ function PrivateApp() {
           canDeleteCompany={platformAdmin}
           canEditBusinessContext={canManageIntegrations}
         />
+        </>
       ) : (
       <>
       {route === "home" ? (
