@@ -867,7 +867,7 @@ begin
          else null end,
        'contract_configured',cm.client_id is not null,'membership_guard_enabled',cm.membership_guard_enabled,
        'operation_mode',cm.operation_mode,
-       'contract_version',cm.version,
+       'contract_version',cm.version,'contract_modules',cm.module_keys,
        'state',case
          when t.status<>'active' or exists(select 1 from public.organization_provisioning p where p.target_user_id=t.user_id and p.status='pending_first_access')
            then 'member_not_ready'

@@ -184,3 +184,30 @@ class OrganizationRouteTests(unittest.TestCase):
             rpc.assert_awaited_once_with("list_organization_management_contexts",{"p_actor_id":ACTOR,"p_allowed_ids":[ORG]})
             rpc.return_value={"organizations":[{**row,"organization_id":FOREIGN}]}
             self.assertEqual(self.client.get("/api/organizations/mine",headers=HEADERS).status_code,503)
+
+    def test_operational_editor_projects_contract_and_protects_direct_links(self):
+        row = {"client_id":"shop1","state":"unassigned","access_origin":"none",
+               "operation_mode":"independent","membership_guard_enabled":True,
+               "contract_modules":["meta","reports"],"association_version":1,"contract_version":2}
+        direct = {**row,"client_id":"shop2","state":"direct_access_protected","access_origin":"existing_direct"}
+        owned = {**row,"client_id":"shop3","state":"organization_managed","access_origin":"organization","organization_link_id":TARGET}
+        payload = {"organization_id":ORG,"user_id":TARGET,"clients":[row,direct,owned]}
+        path = URL+"/members/"+TARGET+"/operational-state"
+        env={routes.PILOT_ENV:ORG,"ORGANIZATION_OPERATIONAL_PILOT_IDS":ORG,"COMMERCIAL_ENFORCEMENT_TENANTS":"shop1,shop2"}
+        with patch.dict(os.environ,env),patch.object(routes,"get_user_from_bearer",AsyncMock(return_value={"id":ACTOR})),patch.object(routes,"sb_rpc",AsyncMock(return_value=payload)):
+            response=self.client.get(path,headers=HEADERS)
+            self.assertEqual(response.status_code,200)
+            first,second,third=response.json()["clients"]
+            codes={p["code"] for p in first["editable_permissions"]}
+            self.assertIn("meta.view",codes)
+            self.assertIn("social_report.view",codes)
+            self.assertNotIn("social_report.generate",codes)
+            self.assertNotIn("team.view",codes)
+            self.assertNotIn("google.view",codes)
+            self.assertNotIn("contract_modules",first)
+            self.assertEqual(second["editable_permissions"],[])
+            self.assertFalse(second["can_revoke"])
+            self.assertEqual(third["editable_permissions"],[])
+            self.assertTrue(third["can_revoke"])
+        with patch.dict(os.environ,{**env,"ORGANIZATION_OPERATIONAL_PILOT_IDS":""}),patch.object(routes,"get_user_from_bearer",AsyncMock(return_value={"id":ACTOR})),patch.object(routes,"sb_rpc",AsyncMock(return_value=payload)):
+            self.assertTrue(all(not row["editable_permissions"] and not row["can_revoke"] for row in self.client.get(path,headers=HEADERS).json()["clients"]))

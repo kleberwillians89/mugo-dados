@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { OrganizationContext } from "../app/api";
-import { readOrganizationOverview, readOrganizationRoster, readOrganizationOperationalState, type OrganizationOverview, type OrganizationRoster, type OrganizationOperationalState } from "../app/organizations";
+import { readOrganizationOverview, readOrganizationRoster, readOrganizationOperationalState, type OrganizationOverview, type OrganizationRoster, type OrganizationOperationalState, type OperationalCompany } from "../app/organizations";
 import PageHeader from "../components/data/PageHeader";
 import StatusBadge from "../components/StatusBadge";
 import Drawer from "../components/Drawer";
+import OrganizationPermissionsEditor from "../components/team/OrganizationPermissionsEditor";
 import "../styles/users.css";
 
 const roles:Record<string,string>={platform_admin:"Administração Mugô",organization_admin:"Administrador",organization_manager:"Gestor geral",organization_member:"Funcionário"};
@@ -19,6 +20,8 @@ export default function OrganizationWorkspace({organization,userId}:{organizatio
   const [target,setTarget]=useState<string|null>(null);
   const [access,setAccess]=useState<OrganizationOperationalState|null>(null);
   const [accessError,setAccessError]=useState(false);
+  const [editing,setEditing]=useState<OperationalCompany|null>(null);
+  const [accessRevision,setAccessRevision]=useState(0);
 
   useEffect(()=>{
     let alive=true;
@@ -29,13 +32,13 @@ export default function OrganizationWorkspace({organization,userId}:{organizatio
     return ()=>{alive=false;abort.abort();};
   },[org,userId,admin,revision]);
   useEffect(()=>{
-    setAccess(null);setAccessError(false);
+    setAccess(null);setAccessError(false);setEditing(null);
     if(!target||!admin)return;
     let alive=true;
     const abort=new AbortController();
     readOrganizationOperationalState(userId,org,target,abort.signal).then(value=>{if(alive)setAccess(value);}).catch(()=>{if(alive)setAccessError(true);});
     return ()=>{alive=false;abort.abort();};
-  },[org,userId,target,admin]);
+  },[org,userId,target,admin,accessRevision]);
 
   // A roster does not confer operational access. No setActiveClient or
   // navigation into company routes originates in this management view.
@@ -49,8 +52,8 @@ export default function OrganizationWorkspace({organization,userId}:{organizatio
     </div>
     {tab==="companies"||!admin ? (!overview?<p role="status">Carregando empresas…</p>:<div className="usersScroll"><table className="ds-table usersTable"><thead><tr><th>Empresa</th><th>Status</th></tr></thead><tbody>{overview.clients.map(c=><tr key={c.client_id}><td><b>{c.name}</b></td><td><StatusBadge label={c.status==="active"?"Ativa":"Não ativa"} tone={c.status==="active"?"success":"neutral"}/></td></tr>)}</tbody></table>{!overview.clients.length?<p>Nenhuma empresa vinculada.</p>:null}</div>):
       !roster?<p role="status">Carregando Cadastro…</p>:<div className="usersScroll"><table className="ds-table usersTable"><thead><tr><th>Pessoa / referência</th><th>Perfil</th><th>Status</th><th aria-label="Ações"/></tr></thead><tbody>{roster.members.map(m=><tr key={m.user_id}><td><b>{roster.provisioning.find(p=>p.user_id===m.user_id)?.login||m.user_id}</b></td><td>{roles[m.role]||"Funcionário"}</td><td><StatusBadge label={m.status==="active"?"Ativo":"Inativo"} tone={m.status==="active"?"success":"neutral"}/></td><td><button className="ds-button" onClick={()=>setTarget(m.user_id)}>Acessos</button></td></tr>)}</tbody></table></div>}
-    {admin?<Drawer open={Boolean(target)} title="Acessos por empresa" description="Consulta dos vínculos. As permissões preexistentes são protegidas." onClose={()=>setTarget(null)}>
-      {accessError?<p role="alert">Não foi possível verificar os acessos.</p>:!access||access.user_id!==target?<p role="status">Carregando acessos…</p>:<div className="usersScroll"><table className="ds-table usersTable"><thead><tr><th>Empresa</th><th>Acesso</th></tr></thead><tbody>{access.clients.map(c=><tr key={c.client_id}><td>{c.name}</td><td>{states[c.state]||"Indisponível"}{c.organization_codes?.length?<small>{c.organization_codes.length} permissões</small>:null}</td></tr>)}</tbody></table></div>}
+    {admin?<Drawer open={Boolean(target)} title="Acessos por empresa" description="Selecione a empresa. As permissões preexistentes são protegidas." onClose={()=>{setEditing(null);setTarget(null);}}>
+      {accessError?<p role="alert">Não foi possível verificar os acessos.</p>:!access||access.user_id!==target?<p role="status">Carregando acessos…</p>:editing?<OrganizationPermissionsEditor key={editing.client_id} actor={userId} state={access} company={editing} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);setAccess(null);setAccessRevision(r=>r+1);}}/>:<div className="usersScroll"><table className="ds-table usersTable"><thead><tr><th>Empresa</th><th>Acesso</th></tr></thead><tbody>{access.clients.map(c=><tr key={c.client_id}><td>{c.name}</td><td>{states[c.state]||"Indisponível"}{c.organization_codes?.length?<small>{c.organization_codes.length} permissões</small>:null}{(c.editable_permissions?.length||c.can_revoke)?<button type="button" className="ds-button" onClick={()=>setEditing(c)}>{c.editable_permissions?.length?"Permissões":"Revogar"}</button>:null}</td></tr>)}</tbody></table></div>}
     </Drawer>:null}
   </main>;
 }

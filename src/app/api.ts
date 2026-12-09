@@ -2452,9 +2452,16 @@ export function prepareGoogleCampaignAction(
 // Management contexts are a separate namespace, never injected into
 // operational memberships, tenant caches or X-Client-Id.
 export type OrganizationContext = { organization_id: string; name: string; role: "platform_admin" | "organization_admin" | "organization_manager" };
-export async function readOrganizationSession<T>(userId: string, suffix: string, signal?: AbortSignal): Promise<T> {
+async function organizationSessionRequest<T>(userId: string, suffix: string, init: HttpRequestInit): Promise<T> {
   if (!supabase || !userId || isLocalAuthEnabled()) throw new Error("Sessão expirada.");
   const { data, error } = await supabase.auth.getSession();
   if (error || data.session?.user.id !== userId || !data.session.access_token) throw new Error("Sessão alterada.");
-  return executeHttp<T>("/api/organizations" + suffix, { cache: "no-store", signal }, data.session.access_token);
+  return executeHttp<T>("/api/organizations" + suffix, { ...init, cache: "no-store" }, data.session.access_token);
+}
+
+export function readOrganizationSession<T>(userId: string, suffix: string, signal?: AbortSignal): Promise<T> {
+  return organizationSessionRequest<T>(userId,suffix,{signal});
+}
+export function patchOrganizationSession<T>(userId: string, suffix: string, body: unknown): Promise<T> {
+  return organizationSessionRequest<T>(userId,suffix,{method:"PATCH",body:JSON.stringify(body)});
 }

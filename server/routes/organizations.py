@@ -209,10 +209,39 @@ async def operational_state(organization_id: UUID, user_id: UUID,
                             actor: str = Depends(pilot_actor)):
     # This is a classification for the existing Cadastro, not a permission
     # evaluator or a new way to access an operational tenant.
-    return await _call("read_organization_operational_state", {
+    from services.commercial_access import pilot_selected
+    from services.commercial_delegation import eligible_codes
+    from services.team_access import catalog_payload
+
+    result = await _call("read_organization_operational_state", {
         "p_org": str(organization_id), "p_actor_id": actor,
         "p_target_id": str(user_id),
     })
+    if result.get("organization_id") != str(organization_id) or result.get("user_id") != str(user_id) or not isinstance(result.get("clients"), list):
+        raise HTTPException(503, "Cadastro indisponível.")
+    writer_enabled = str(organization_id) in {value.strip() for value in os.getenv("ORGANIZATION_OPERATIONAL_PILOT_IDS", "").split(",")}
+    catalog = catalog_payload()
+    clients = []
+    for original in result["clients"]:
+        if not isinstance(original, dict) or not isinstance(original.get("client_id"), str):
+            raise HTTPException(503, "Cadastro indisponível.")
+        row = dict(original)
+        modules = row.pop("contract_modules", None)
+        scoped = writer_enabled and actor != str(user_id) and row.get("operation_mode") == "independent" and row.get("membership_guard_enabled") is True
+        codes = set()
+        if (scoped and row.get("state") in {"unassigned", "organization_managed"}
+                and pilot_selected(row["client_id"]) and isinstance(modules, list)):
+            try:
+                codes = set(eligible_codes(modules)) - {"team.view", "team.edit", "social_report.generate"}
+            except (ValueError, TypeError):
+                pass
+        row["editable_permissions"] = [
+            {"code": p["code"], "module": p["module"], "label": p["label"]}
+            for p in catalog["permissions"] if p["code"] in codes
+        ]
+        row["can_revoke"] = bool(scoped and row.get("access_origin") == "organization" and row.get("organization_link_id"))
+        clients.append(row)
+    return {**result, "clients": clients}
 
 
 class OperationalChange(BaseModel):
