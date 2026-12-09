@@ -16,6 +16,12 @@ const failureMessages: Record<string, string> = {
   PARTIAL_ANALYSIS: "A última tentativa gerou uma análise parcial.",
 };
 
+function formatGoalValue(metric: "roas" | "cpc", value: number | null) {
+  if (value === null) return "sem dado comparável";
+  return metric === "roas" ? `${value.toLocaleString("pt-BR", {maximumFractionDigits: 2})}×`
+    : value.toLocaleString("pt-BR", {style: "currency", currency: "BRL"});
+}
+
 function inlineText(value: string) {
   return value.split(/(\*\*[^*]+\*\*)/g).map((part, i) => part.startsWith("**") && part.endsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : part);
 }
@@ -51,6 +57,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
   const history = intelligence?.reports ?? [];
   const result = history[0]?.result;
   const summary = result ? diagnosisSummary(result.analysis) : "";
+  const planGoals = result?.snapshot?.plan_goals ?? [];
   const google = result?.snapshot?.sources?.google_ads;
   const meta = result?.snapshot?.sources?.meta;
   const queued = intelligence?.status === "queued";
@@ -193,6 +200,10 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       <h3>O que a análise encontrou</h3>
       <p>{inlineText(summary)}</p>
     </div> : null}
+    {planGoals.map(goal => <p key={goal.metric} className="muse-change-preview">
+      <strong>Cliques no mês</strong> · Meta {goal.target.toLocaleString("pt-BR")} · Realizado {goal.actual === null
+        ? "cobertura insuficiente" : goal.actual.toLocaleString("pt-BR")} até {goal.through.split("-").reverse().join("/")}
+    </p>)}
     {intelligence ? <div className="muse-queue-status">
       <strong>{pending.length ? `${pending.length} ${pending.length === 1 ? "ajuste aguardando aprovação" : "ajustes aguardando aprovação"}` : "Nenhum ajuste executável aguardando aprovação"}</strong>
       {!pending.length ? <p>{recommendations.length || legacySuggestions.length
@@ -213,6 +224,12 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
           </header>
           <p>{proposal.action}</p>
           {proposal.reason ? <p className="ds-caption">{proposal.reason}</p> : null}
+          {proposal.goal_reference ? <p className="muse-change-preview">
+            <strong>{proposal.goal_reference.metric === "roas" ? "ROAS" : "CPC"}</strong>
+            {" · Referência do plano "}{formatGoalValue(proposal.goal_reference.metric, proposal.goal_reference.target)}
+            {" · Realizado na campanha "}{formatGoalValue(proposal.goal_reference.metric, proposal.goal_reference.actual)}
+            {proposal.goal_reference.period ? ` · ${proposal.goal_reference.period.since.split("-").reverse().join("/")} a ${proposal.goal_reference.period.until.split("-").reverse().join("/")}` : ""}
+          </p> : null}
           {proposal.operation === "reduce_budget" ? <p className="muse-change-preview">
             R$ {proposal.current_daily_budget?.toFixed(2)} → R$ {proposal.proposed_daily_budget?.toFixed(2)} por dia
           </p> : null}

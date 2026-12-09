@@ -94,3 +94,41 @@ def projection_limitation(objective: str, params: Mapping[str, float]) -> str | 
     if objective == "alcance" and not (params.get("target_unique_reach") and params.get("planned_frequency")):
         return "Alcance único e impressões são métricas diferentes; informe também a frequência planejada para estimar a pressão de mídia."
     return None
+
+
+def approved_goal_progress(plan: Mapping[str, Any], tracking: Mapping[str, Any]) -> list[dict]:
+    """Compare a monthly click target only with the observed month-to-date volume."""
+    target = plan.get("objective_parameters", {}).get("target_clicks")
+    allocation = plan.get("allocation") or {}
+    included = {channel for channel, budget in allocation.items() if budget > 0}
+    if target is None or not tracking.get("through"):
+        return []
+    observed = {
+        row["channel"]: row["clicks"] for row in tracking.get("channels", [])
+        if row.get("channel") in included and row.get("clicks") is not None
+    }
+    return [{
+        "metric": "clicks", "target": target,
+        "actual": sum(observed.values()) if included and observed.keys() == included else None,
+        "through": tracking["through"],
+    }]
+
+
+def campaign_goal_reference(plan: Mapping[str, Any], campaign: Mapping[str, Any]) -> dict | None:
+    """Use the plan's rate as a reference only for a compatible campaign."""
+    candidates = {
+        ("vendas", "OUTCOME_SALES"): ("target_roas", "roas"),
+        ("trafego", "OUTCOME_TRAFFIC"): ("max_cpc", "cpc"),
+    }
+    reference = candidates.get((plan.get("objective"), campaign.get("objective")))
+    if reference is None:
+        return None
+    key, metric = reference
+    target = plan.get("objective_parameters", {}).get(key)
+    actual = (campaign.get("metrics") or {}).get(metric)
+    if target is None:
+        return None
+    # Zero can come from absent value attribution; don't use it to claim a gap.
+    if isinstance(actual, bool) or not isinstance(actual, (float, int)) or not math.isfinite(actual) or actual <= 0:
+        actual = None
+    return {"metric": metric, "target": target, "actual": actual}
