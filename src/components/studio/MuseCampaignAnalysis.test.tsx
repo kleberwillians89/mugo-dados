@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({getMediaIntelligence: vi.fn(), requestMediaIntelligence: vi.fn()}));
 vi.mock("../../app/api", () => api);
 vi.mock("../../app/activeClient", () => ({getActiveClientId: () => "tenant-a"}));
-vi.mock("../../app/media", () => ({getPlan: vi.fn().mockResolvedValue({})}));
 
 import MuseCampaignAnalysis from "./MuseCampaignAnalysis";
 
@@ -37,6 +36,29 @@ describe("Inteligência persistida", () => {
     expect(host.textContent).toContain("Última análise");
     expect(host.textContent).toContain("Atualizando inteligência");
     expect(api.requestMediaIntelligence).not.toHaveBeenCalled();
+  });
+
+  it("leva sugestões antigas ao editor e exibe aprovação somente para propostas registradas", async () => {
+    const onManage = vi.fn();
+    const suggestion = {campaign_id: "123", campaign_name: "Campanha A", action: "Revisar pausa", reason: "Custo observado"};
+    const report = {days: 30, at: "2026-12-08T12:00:00Z", result: {
+      analysis: "Diagnóstico salvo", campaigns: [], recommendations: [suggestion],
+    }};
+    api.getMediaIntelligence.mockResolvedValue({...EMPTY, status: "completed", reports: [report]});
+    await act(async () => root.render(<MuseCampaignAnalysis clientId="tenant-a" onManage={onManage} />));
+    expect(host.textContent).toContain("Nenhum ajuste executável aguardando aprovação");
+    expect(host.textContent).not.toContain("Revisar e aprovar pausa");
+    const manual = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Ajustar campanha na Meta");
+    await act(async () => { manual?.click(); });
+    expect(onManage).toHaveBeenCalledWith("123");
+
+    api.getMediaIntelligence.mockResolvedValue({...EMPTY, status: "completed", reports: [{
+      ...report, result: {...report.result, snapshot: {}},
+    }], recommendations: [{id: "rec-1", platform: "meta", campaign_id: "123", status: "pendente",
+      proposal: {...suggestion, operation: "pause"}}]});
+    await act(async () => root.render(<MuseCampaignAnalysis key="new-report" clientId="tenant-a" onManage={onManage} />));
+    expect(host.textContent).toContain("1 ajuste aguardando aprovação");
+    expect(host.textContent).toContain("Revisar e aprovar pausa");
   });
 
   it("solicita processamento inicial quando o histórico está vazio", async () => {

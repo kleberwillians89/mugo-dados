@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, Clock, FileText, RefreshCw } from "lucide-react";
 import "./MuseCampaignAnalysis.css";
-import { getPlan, type PlanVsActual } from "../../app/media";
 import { getActiveClientId } from "../../app/activeClient";
 import {
   decideMediaRecommendation, getMediaDecisionHistory, getMediaIntelligence, requestMediaIntelligence,
@@ -21,18 +20,11 @@ function AnalysisText({ value }: { value: string }) {
   })}</div>)}</div>;
 }
 
-export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId: string; onManage?: (campaignId?: string) => void }) {
-  const [plan, setPlan] = useState<PlanVsActual | null>(null);
-  const [planError, setPlanError] = useState(false);
-  useEffect(() => {
-    let active = true;
-    const now = new Date();
-    const month = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
-    setPlan(null); setPlanError(false);
-    getPlan(month).then(value => { if (active && getActiveClientId() === clientId) setPlan(value); })
-      .catch(() => { if (active) setPlanError(true); });
-    return () => { active = false; };
-  }, [clientId]);
+export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
+  clientId: string;
+  onManage?: (campaignId: string) => void;
+  onGoogle?: (campaignId: string) => void;
+}) {
   const [days, setDays] = useState(30);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -136,21 +128,19 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
       setDecisionMessage("Não foi possível consultar o histórico da recomendação.");
     }
   }
-  const activeCount = result?.campaigns.filter(row => typeof row === "object" && row !== null && "status" in row && row.status === "ACTIVE").length ?? 0;
+  const recommendations = [...(intelligence?.recommendations ?? [])].sort((a, b) =>
+    Number(b.status === "pendente") - Number(a.status === "pendente"));
+  const legacySuggestions = result?.snapshot ? [] : result?.recommendations ?? [];
+  const pending = recommendations.filter(item => item.status === "pendente"
+    && (item.platform === "meta" && ["pause", "reduce_budget"].includes(item.proposal.operation ?? "")));
   return <section className="ds-section muse-panel">
     <div className="muse-header">
       <div className="muse-heading"><span className="muse-symbol"><Sparkles size={22}/></span><div>
         <span className="muse-eyebrow">INTELIGÊNCIA DE MÍDIA</span>
-        <h2 className="ds-sectionTitle">Análise de campanhas</h2>
-        <p className="ds-caption">Gestão das campanhas ativas com aprendizado do histórico.</p>
+        <h2 className="ds-sectionTitle">Decisões de campanha</h2>
+        <p className="ds-caption">Revise ações sugeridas e abra os ajustes da campanha.</p>
       </div></div>
       <span className="muse-readonly">{onManage ? "Execução com aprovação" : "Somente leitura"}</span>
-    </div>
-    <div className="muse-plan-context">
-      <strong>Orçamento do mês</strong>
-      {plan?.plan?.status === "aprovado" ? <><p>{plan.plan.budget.toLocaleString("pt-BR", {style:"currency",currency:"BRL"})} · Plano aprovado</p>
-        {plan.channels.map(channel => <p key={channel.channel}>{channel.label}: realizado {channel.spent.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} / planejado {channel.planned_spend == null ? "—" : channel.planned_spend.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</p>)}</> : <p>{planError ? "Não foi possível consultar o planejamento." : plan ? "Nenhum plano aprovado neste mês." : "Consultando planejamento…"}</p>}
-      <small>Referência para revisão humana; ainda não é um limite automático de execução.</small>
     </div>
     <div className="muse-toolbar">
       <label><Clock size={16}/> Período <select value={days} disabled={busy} onChange={e => { setDays(Number(e.target.value)); setError(""); }}>
@@ -163,6 +153,64 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
     {intelligence?.failure ? <p role="status" className="ds-caption">A última tentativa encontrou uma limitação. {intelligence.status === "queued" ? "Nova tentativa agendada." : ""}</p> : null}
     {error ? <p role="alert" className="studioError">{error}</p> : null}
     {busy ? <p role="status" className="muse-empty">Atualizando inteligência… A última análise permanece disponível.</p> : null}
+    <div className="muse-plan-context">
+      <strong>{pending.length ? `${pending.length} ${pending.length === 1 ? "ajuste aguardando aprovação" : "ajustes aguardando aprovação"}` : "Aprovações de campanha"}</strong>
+      {!pending.length ? <p>{intelligence ? "Nenhum ajuste executável aguardando aprovação. Você pode ajustar campanhas manualmente na aba Campanhas." : "Consultando os ajustes disponíveis…"}</p> : null}
+    </div>
+    {decisionMessage ? <p role="status">{decisionMessage}</p> : null}
+    {recommendations.length ? <div className="muse-recommendations">
+      <h3>Recomendações da análise</h3>
+      {recommendations.map((item, index) => {
+        const proposal = item.proposal;
+        return <div className="muse-recommendation" key={item.id}>
+          <small>Prioridade {proposal.priority ?? index + 1} · {item.platform === "google_ads" ? "Google Ads" : "Meta Ads"} · {item.status}</small>
+          <strong>{proposal.campaign_name || item.campaign_id}</strong>
+          {proposal.problem ? <p>{proposal.problem}</p> : null}
+          <p>{proposal.action}</p>
+          <p>{proposal.reason}</p>
+          <p>Risco {proposal.risk}</p>
+          {proposal.expected_impact ? <p>Impacto esperado {proposal.expected_impact}</p> : null}
+          {proposal.operation === "reduce_budget" ? <label>
+            Orçamento diário atual R$ {proposal.current_daily_budget?.toFixed(2)}. Proposta em reais
+            <input type="number" min="0.01" step="0.01"
+              disabled={!onManage || item.status !== "pendente" || pendingDecision !== null}
+              value={budget[item.id] ?? proposal.proposed_daily_budget ?? ""}
+              onChange={event => setBudget(old => ({...old, [item.id]: event.target.value}))}/>
+          </label> : proposal.operation === "pause" ? <p>Campanha ativa → pausada</p> : null}
+          {onManage && item.status === "pendente" ? <div>
+            {item.platform === "meta" && (proposal.operation === "pause" || proposal.operation === "reduce_budget") ? <button className="ds-button is-primary" disabled={pendingDecision !== null}
+              onClick={() => void act(item, "approve")}>{proposal.operation === "pause" ? "Revisar e aprovar pausa" : "Revisar e aprovar redução"}</button> : null}
+            <button className="ds-button" disabled={pendingDecision !== null}
+              onClick={() => void act(item, "dismiss")}>Dispensar</button>
+          </div> : null}
+          {onManage && item.status === "incerta" ? <button className="ds-button" disabled={pendingDecision !== null}
+            onClick={() => void act(item, "reconcile")}>Consultar resultado na Meta</button> : null}
+          {proposal.evidence ? <details><summary>Evidências da campanha</summary>
+            <dl>{Object.entries(proposal.evidence).filter(([, value]) => value != null).map(([key, value]) =>
+              <div key={key}><dt>{key}</dt><dd>{value?.toLocaleString("pt-BR")}</dd></div>)}</dl>
+          </details> : null}
+          <details onToggle={event => { if (event.currentTarget.open) void loadHistory(item.id); }}>
+            <summary>Histórico de decisões</summary>
+            {events[item.id]?.length ? events[item.id].map(event => <p key={event.id}>
+              {new Date(event.created_at).toLocaleString("pt-BR")} · {event.status}
+            </p>) : <p>Nenhum evento registrado.</p>}
+          </details>
+          {onManage && item.platform === "meta" ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Ajustar campanha na Meta</button> : null}
+          {onGoogle && item.platform === "google_ads" ? <button type="button" className="ds-button" onClick={() => onGoogle(item.campaign_id)}>Ajustar campanha no Google Ads</button> : null}
+        </div>;
+      })}
+    </div> : null}
+    {legacySuggestions.length ? <div className="muse-recommendations">
+      <h3>Sugestões do relatório salvo</h3>
+      <p className="ds-caption">Abra a campanha e revise o estado atual antes de ajustar.</p>
+      {legacySuggestions.map((suggestion, index) => <div className="muse-recommendation" key={`${suggestion.campaign_id}:${index}`}>
+        <strong>{suggestion.campaign_name || suggestion.campaign_id}</strong>
+        <p>{suggestion.action}</p>
+        <p>{suggestion.reason}</p>
+        {onManage && /^\d+$/.test(suggestion.campaign_id) ? <button type="button" className="ds-button"
+          onClick={() => onManage(suggestion.campaign_id)}>Ajustar campanha na Meta</button> : null}
+      </div>)}
+    </div> : null}
     {intelligence?.history.length ? <details className="muse-diagnostic">
       <summary>Decisões recentes</summary>
       {intelligence.history.map(event => <p key={event.id}>
@@ -187,50 +235,6 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
         </p>)}
       </details> : null}
       <p className="ds-caption">{result.providers ? result.providers.join(" + ") || "IA indisponível" : "Muse"}{result.partial ? " · Relatório parcial." : ""}</p>
-      <div className="muse-plan-context"><strong>{activeCount} campanhas ativas · {(result.campaigns.length - activeCount)} referências históricas</strong><p>As recomendações operacionais são direcionadas às campanhas ativas. O histórico orienta novos testes.</p></div>
-      
-      {decisionMessage ? <p role="status">{decisionMessage}</p> : null}
-      {intelligence?.recommendations.length ? <div className="muse-recommendations">
-        <h3>Prioridades das campanhas ativas</h3>
-        {intelligence.recommendations.map((item, index) => {
-          const proposal = item.proposal;
-          return <div className="muse-recommendation" key={item.id}>
-            <small>Prioridade {proposal.priority ?? index + 1} · {item.platform === "google_ads" ? "Google Ads" : "Meta Ads"} · {item.status}</small>
-            <strong>{proposal.campaign_name || item.campaign_id}</strong>
-            {proposal.problem ? <p>{proposal.problem}</p> : null}
-            <p>{proposal.action}</p>
-            <p>{proposal.reason}</p>
-            <p>Risco {proposal.risk}</p>
-            {proposal.expected_impact ? <p>Impacto esperado {proposal.expected_impact}</p> : null}
-            {proposal.operation === "reduce_budget" ? <label>
-              Orçamento diário atual R$ {proposal.current_daily_budget?.toFixed(2)}. Proposta em reais
-              <input type="number" min="0.01" step="0.01"
-                disabled={!onManage || item.status !== "pendente" || pendingDecision !== null}
-                value={budget[item.id] ?? proposal.proposed_daily_budget ?? ""}
-                onChange={event => setBudget(old => ({...old, [item.id]: event.target.value}))}/>
-            </label> : proposal.operation === "pause" ? <p>Campanha ativa → pausada</p> : null}
-            {onManage && item.status === "pendente" ? <div>
-              {proposal.operation !== "review" ? <button className="ds-button" disabled={pendingDecision !== null}
-                onClick={() => void act(item, "approve")}>Aprovar ajuste</button> : null}
-              <button className="ds-button" disabled={pendingDecision !== null}
-                onClick={() => void act(item, "dismiss")}>Dispensar</button>
-            </div> : null}
-            {onManage && item.status === "incerta" ? <button className="ds-button" disabled={pendingDecision !== null}
-              onClick={() => void act(item, "reconcile")}>Consultar resultado na Meta</button> : null}
-            {proposal.evidence ? <details><summary>Evidências da campanha</summary>
-              <dl>{Object.entries(proposal.evidence).filter(([, value]) => value != null).map(([key, value]) =>
-                <div key={key}><dt>{key}</dt><dd>{value?.toLocaleString("pt-BR")}</dd></div>)}</dl>
-            </details> : null}
-            <details onToggle={event => { if (event.currentTarget.open) void loadHistory(item.id); }}>
-              <summary>Histórico de decisões</summary>
-              {events[item.id]?.length ? events[item.id].map(event => <p key={event.id}>
-                {new Date(event.created_at).toLocaleString("pt-BR")} · {event.status}
-              </p>) : <p>Nenhum evento registrado.</p>}
-            </details>
-            {onManage && item.platform === "meta" ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Abrir campanha</button> : null}
-          </div>;
-        })}
-      </div> : null}
       {intelligence?.evaluations.length ? <details className="muse-diagnostic">
         <summary>Otimizações em acompanhamento</summary>
         {intelligence.evaluations.map(item => <p key={item.recommendation_id + item.days}>
@@ -239,8 +243,6 @@ export default function MuseCampaignAnalysis({ clientId, onManage }: { clientId:
       </details> : null}
       <details className="muse-diagnostic"><summary>Diagnóstico completo e evidências</summary><AnalysisText value={result.analysis}/></details>
       <details className="muse-diagnostic"><summary>Histórico de análises ({history.length})</summary>{history.map((entry, i) => <details key={entry.at + i}><summary>{new Date(entry.at).toLocaleString("pt-BR")} · {entry.days} dias</summary><AnalysisText value={entry.result.analysis}/></details>)}</details>
-      {!intelligence?.recommendations.length ? <p className="ds-caption">Nenhuma recomendação operacional validada para campanhas ativas neste relatório.</p> : null}
-      {onManage ? <button type="button" className="ds-button is-primary" onClick={() => onManage()}>Gerenciar campanhas no MugôVerso</button> : null}
       <p className="ds-caption muse-note">Análise gerada por IA. Revise as recomendações antes de alterar campanhas.</p>
     </div> : !busy && !error ? <div className="muse-empty">A primeira análise aparece aqui quando o processamento terminar.</div> : null}
   </section>;
