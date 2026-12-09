@@ -7,12 +7,14 @@ create schema auth;
 grant usage on schema auth,public to migrator,service_role,authenticated,anon;
 grant create on schema public to migrator;
 grant create on database postgres to migrator;
-create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz);
+create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,last_sign_in_at timestamptz,created_at timestamptz default clock_timestamp());
 grant select,update on auth.users to migrator;
 create table public.clients(id text primary key,name text not null,status text not null default 'active');
 grant select on public.clients to service_role,migrator;
 create table public.client_memberships(user_id uuid,client_id text,role text,status text);
 create table public.platform_admins(user_id uuid primary key,role text not null);
+create table public.client_member_permissions(user_id uuid,client_id text,permission_code text);
+grant select,update on public.client_member_permissions to migrator;
 grant select,update on public.platform_admins,public.client_memberships to migrator;
 grant select on public.platform_admins,public.client_memberships to service_role;
 grant references on auth.users,public.clients to migrator;
@@ -344,3 +346,48 @@ begin
 end $$;
 reset role;
 select 'organization invitation expiry assertions passed' as result;
+
+-- Direct provisioning is inert until a verified first-access flow exists.
+set role service_role;
+do $$
+declare
+ admin uuid:='15151515-1515-4515-8515-151515151515';
+ org uuid; req uuid:='aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa';
+ l text:='mgi-demo-abcdef123456'; result jsonb;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ begin perform public.provision_organization_member(org,'13131313-1313-4313-8313-131313131313',req,l,null); raise exception 'unauthorized reserve'; exception when insufficient_privilege then null; end;
+ result:=public.provision_organization_member(org,admin,req,l,null);
+ assert (result->>'new_reservation')::boolean;
+ result:=public.provision_organization_member(org,admin,req,'mgi-demo-abcdef123457',null);
+ assert not (result->>'new_reservation')::boolean and result->>'login'=l;
+ begin perform public.provision_organization_member(org,admin,req,l,'13131313-1313-4313-8313-131313131313'); raise exception 'existing account claimed'; exception when insufficient_privilege then null; end;
+ begin perform public.create_organization_invitation(org,admin,l||'@acesso.mugo.ag',repeat('8',64)); raise exception 'reserved login invited'; exception when invalid_parameter_value then null; end;
+end $$;
+reset role;
+insert into auth.users(id,email,email_confirmed_at) values ('18181818-1818-4818-8818-181818181818','mgi-demo-abcdef123456@acesso.mugo.ag',now());
+set role service_role;
+do $$
+declare
+ org uuid; root uuid:='66666666-6666-4666-8666-666666666666';
+ admin uuid:='15151515-1515-4515-8515-151515151515';
+ target uuid:='18181818-1818-4818-8818-181818181818';
+ req uuid:='aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa'; l text:='mgi-demo-abcdef123456'; result jsonb;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ result:=public.provision_organization_member(org,admin,req,l,target);
+ assert result->>'status'='pending_first_access';
+ assert (select status='inactive' and role='organization_member' from public.organization_memberships where organization_id=org and user_id=target);
+ assert public.read_organization_roster(org,admin)->'provisioning'->0->>'login'=l;
+ begin perform public.change_organization_member(org,root,target,1,'organization_admin','active'); raise exception 'pending account activated'; exception when insufficient_privilege then null; end;
+ begin perform public.create_organization(root,'Pending admin',target); raise exception 'pending account became initial admin'; exception when insufficient_privilege then null; end;
+ begin perform public.provision_organization_member(org,admin,req,l,target); raise exception 'replayed finish'; exception when insufficient_privilege then null; end;
+ begin perform public.read_organization_overview_scope(org,target); raise exception 'pending overview access'; exception when insufficient_privilege then null; end;
+ assert (select count(*)=4 from public.client_memberships);
+end $$;
+reset role;
+do $$ begin
+ assert not has_function_privilege('authenticated','public.provision_organization_member(uuid,uuid,uuid,text,uuid)','EXECUTE');
+ assert not has_table_privilege('service_role','public.organization_provisioning','INSERT');
+end $$;
+select 'organization direct provisioning assertions passed' as result;
