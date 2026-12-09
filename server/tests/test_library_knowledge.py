@@ -1,4 +1,4 @@
-"""A IA lê a Biblioteca: documentos enviados viram Conhecimento da marca, sem repetir e só da pasta da empresa."""
+"""Library extraction prepares reference material, never automatic brand rules."""
 import os
 import sys
 import unittest
@@ -39,16 +39,19 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
         lk._FAILED.clear()
         lk._RUNNING.clear()
 
-    async def test_reads_teaches_and_skips_large(self):
+    async def test_reads_as_reference_and_skips_large(self):
         todo = [item("Roove_plan.pdf"), item("Catalogo.pdf", size_bytes=50 * 1024 * 1024)]
-        learn = AsyncMock(return_value={"document": {"id": "d1", "status": "aprendido"}})
+        save = AsyncMock(return_value={"id": "d1", "status": "referencia"})
         with patch.object(lk, "pending", AsyncMock(return_value=todo)), patch.object(lk, "sb_select", AsyncMock(return_value=[])), patch.object(lk, "_download", AsyncMock(return_value=b"%PDF")), \
                 patch("services.brand_knowledge.extract_text", return_value="Plano de campanha Black Friday da Roove " * 3), \
-                patch("services.brand_knowledge.learn", learn):
+                patch("services.brand_knowledge.save_source", save), patch("services.brand_knowledge.learn", AsyncMock()) as learn:
             out = await lk.sync("roove", user_id="u1")
         self.assertEqual([r["name"] for r in out["read"]], ["Roove_plan.pdf"])
         self.assertEqual(out["skipped"][0]["reason"], "maior que 10 MB")
-        self.assertEqual(learn.await_args.kwargs["kind"], "institucional")
+        self.assertEqual(save.await_args.kwargs["kind"], "institucional")
+        self.assertEqual(save.await_args.kwargs["status"], "referencia")
+        self.assertEqual(out["read"][0]["status"], "referencia")
+        learn.assert_not_awaited()
 
     async def test_scanned_pdf_goes_to_ocr_and_failures_are_not_retried(self):
         empty = StudioError("DOC_EMPTY")
@@ -63,6 +66,28 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
             second = await lk.sync("roove")
         self.assertEqual(first["skipped"][0]["reason"], "arquivo protegido ou corrompido")
         self.assertEqual((second["skipped"], download.await_count), ([], 1))
+
+    async def test_reference_is_saved_directly_without_consolidation_or_retry(self):
+        from services import brand_knowledge as bk
+        with patch.object(lk, "sb_select", AsyncMock(return_value=[])), \
+                patch.object(lk, "_download", AsyncMock(return_value=b"%PDF")), \
+                patch.object(lk, "_text", AsyncMock(return_value="Material informativo da marca, ainda sem validação.")), \
+                patch.object(bk, "sb_insert", AsyncMock(side_effect=lambda table,row: {**row,"id":"reference"})) as insert, \
+                patch.object(bk, "sb_insert_many", AsyncMock()) as chunks, \
+                patch.object(bk, "sb_rpc", AsyncMock()) as write_memory, \
+                patch("services.studio_llm.llm_json", AsyncMock()) as llm:
+            out = await lk.learn_one("roove", item("Manual.pdf"), user_id="u")
+        self.assertEqual(out["status"],"referencia")
+        self.assertEqual(insert.await_args.args[1]["status"],"referencia")
+        self.assertEqual(insert.await_args.args[1]["client_id"],"roove")
+        self.assertEqual(chunks.await_args.args[1][0]["client_id"],"roove")
+        write_memory.assert_not_awaited()
+        llm.assert_not_awaited()
+        self.assertEqual(lk.pending_items([item("Manual.pdf")],{"Manual.pdf"}),[])
+        with patch.object(bk,"sb_select",AsyncMock(return_value=[])) as select:
+            await bk.retry_failed("roove")
+        self.assertEqual(select.await_args.kwargs["filters"]["client_id"],"eq.roove")
+        self.assertNotIn("referencia",select.await_args.kwargs["filters"]["or"])
 
     async def test_excluded_source_is_not_downloaded_or_learned(self):
         with patch.object(lk, "sb_select", AsyncMock(return_value=[{"id": "excluded"}])), patch.object(lk, "_download", AsyncMock()) as download:
