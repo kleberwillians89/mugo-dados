@@ -2116,7 +2116,7 @@ ERRORS.update({
     "OCR_EMPTY": (422, "A IA não conseguiu ler texto nas páginas deste PDF. Confira a qualidade do arquivo ou envie o original."),
     "MUGO_IA_CONTEXT_TOO_LARGE": (422, "O conteúdo ultrapassou a capacidade do modelo. Divida-o em mensagens menores."),
     "MUGO_IA_ATTACHMENT_NOT_FOUND": (404, "Anexo não encontrado."),
-    "MUGO_IA_ATTACHMENT_SIZE": (413, "Envie até 2 MB de anexos por mensagem."),
+    "MUGO_IA_ATTACHMENT_SIZE": (413, "Envie até 20 MB de anexos por mensagem."),
     "MUGO_IA_ATTACHMENT_TYPE": (422, "Anexe arquivos PDF, PNG ou JPG."),
     "AGENT_QUESTION_EMPTY": (422, "Escreva uma pergunta sobre a marca."),
 })
