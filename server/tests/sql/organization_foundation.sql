@@ -6,14 +6,19 @@ create role migrator nosuperuser;
 create schema auth;
 grant usage on schema auth,public to migrator,service_role,authenticated,anon;
 grant create on schema public to migrator;
+grant create on database postgres to migrator;
 create table auth.users(id uuid primary key);
 create table public.clients(id text primary key,name text not null,status text not null default 'active');
 grant select on public.clients to service_role,migrator;
 create table public.client_memberships(user_id uuid,client_id text,role text,status text);
+create table public.platform_admins(user_id uuid primary key,role text not null);
+grant select,update on public.platform_admins,public.client_memberships to migrator;
 grant references on auth.users,public.clients to migrator;
 insert into auth.users values ('11111111-1111-4111-8111-111111111111'),('22222222-2222-4222-8222-222222222222'),('33333333-3333-4333-8333-333333333333'),('44444444-4444-4444-8444-444444444444'),('55555555-5555-4555-8555-555555555555');
 insert into public.clients(id,name) select x,x from unnest(array['shop1','shop2','shop3','shop4','foreign','legacy']) x;
 insert into public.client_memberships values ('11111111-1111-4111-8111-111111111111','legacy','viewer','active'),('44444444-4444-4444-8444-444444444444','shop1','client_admin','active'),('33333333-3333-4333-8333-333333333333','shop2','viewer','active');
+insert into auth.users values ('66666666-6666-4666-8666-666666666666'),('77777777-7777-4777-8777-777777777777'),('88888888-8888-4888-8888-888888888888');
+insert into public.platform_admins values ('66666666-6666-4666-8666-666666666666','platform_admin');
 set role migrator;
 alter default privileges in schema public grant all on tables to anon,authenticated,service_role;
 \ir ../../../supabase/migrations/20270202003400_000228_organization_foundation.sql
@@ -61,7 +66,7 @@ end $$;
 do $$
 declare t text; r text; p text;
 begin
- foreach t in array array['organizations','organization_clients','organization_memberships'] loop
+ foreach t in array array['organizations','organization_clients','organization_memberships','organization_audit_events'] loop
   foreach r in array array['anon','authenticated','service_role'] loop
    foreach p in array array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] loop
     assert has_table_privilege(r,'public.'||t,p) = (r='service_role' and p='SELECT'), 'unexpected grant: '||r||' '||t||' '||p;
@@ -126,3 +131,96 @@ end $$;
 reset role;
 do $$ begin assert (select count(*)=3 from public.client_memberships); end $$;
 select 'organization foundation assertions passed' as result;
+
+-- Administrative commands: no direct writes, no privilege inheritance, no
+-- arbitrary external directory, transactional audit and optimistic version.
+set role service_role;
+do $$
+declare
+ root uuid:='66666666-6666-4666-8666-666666666666';
+ admin uuid:='77777777-7777-4777-8777-777777777777';
+ colleague uuid:='88888888-8888-4888-8888-888888888888';
+ external_user uuid:='55555555-5555-4555-8555-555555555555';
+ org uuid;
+ result jsonb;
+ n integer;
+begin
+ begin perform public.create_organization(admin,'Unauthorized',colleague); raise exception 'non-global provision allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.create_organization(root,'Internal target',root); raise exception 'internal enrollment allowed'; exception when insufficient_privilege then null; end;
+ org:=(public.create_organization(root,'Carteira sintética',admin)->>'organization_id')::uuid;
+ assert (select count(*)=1 from public.organization_memberships where organization_id=org and role='organization_admin');
+ assert (select count(*)=1 from public.organization_audit_events where organization_id=org and event_type='created');
+ begin perform public.change_organization_member(org,admin,colleague,0,'organization_member','active'); raise exception 'local directory enrollment allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_member(org,root,admin,1,'organization_member','active'); raise exception 'last admin demoted'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_member(org,root,admin,1,'organization_admin','inactive'); raise exception 'last admin revoked'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_member(org,root,colleague,0,'agency_admin','active'); raise exception 'global role accepted'; exception when invalid_parameter_value then null; end;
+ begin perform public.change_organization_member(org,root,root,0,'organization_admin','active'); raise exception 'self mutation allowed'; exception when invalid_parameter_value then null; end;
+ result:=public.change_organization_member(org,root,colleague,0,'organization_member','active');
+ assert (result->>'version')::integer=1;
+ begin perform public.change_organization_member(org,colleague,admin,1,'organization_member','active'); raise exception 'employee admin allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_member(org,external_user,admin,1,'organization_member','active'); raise exception 'foreign manager write allowed'; exception when insufficient_privilege then null; end;
+ result:=public.change_organization_member(org,admin,colleague,1,'organization_manager','active');
+ assert (result->>'version')::integer=2;
+ begin perform public.change_organization_member(org,colleague,admin,1,'organization_admin','inactive'); raise exception 'manager write allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_member(org,admin,colleague,1,'organization_admin','active'); raise exception 'stale member write allowed'; exception when serialization_failure then null; end;
+ result:=public.change_organization_member(org,admin,colleague,2,'organization_admin','active');
+ assert (result->>'version')::integer=3;
+ result:=public.change_organization_member(org,colleague,admin,1,'organization_admin','inactive');
+ assert result->>'status'='inactive';
+ begin perform public.change_organization_member(org,admin,colleague,3,'organization_member','active'); raise exception 'revoked admin write allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.change_organization_member(org,colleague,admin,2,'organization_admin','active'); raise exception 'local re-enrollment allowed'; exception when insufficient_privilege then null; end;
+ result:=public.change_organization_member(org,root,admin,2,'organization_member','active');
+ assert (result->>'version')::integer=3;
+ begin perform public.change_organization_client(org,colleague,'legacy',0,'active'); raise exception 'local portfolio transfer allowed'; exception when insufficient_privilege then null; end;
+ result:=public.change_organization_client(org,root,'legacy',0,'active');
+ assert (result->>'version')::integer=1;
+ begin perform public.change_organization_client(org,root,'foreign',0,'active'); raise exception 'cross portfolio transfer allowed'; exception when unique_violation then null; end;
+ begin perform public.change_organization_client(org,root,'missing',0,'active'); raise exception 'missing client allowed'; exception when foreign_key_violation then null; end;
+ begin perform public.change_organization_client(org,root,'legacy',0,'inactive'); raise exception 'stale client write allowed'; exception when serialization_failure then null; end;
+ result:=public.change_organization_client(org,root,'legacy',1,'inactive');
+ assert (result->>'version')::integer=2;
+ assert (select count(*)=8 from public.organization_audit_events where organization_id=org);
+ assert (select count(*)=1 from public.organization_memberships where organization_id=org and status='active' and role='organization_admin');
+ begin update public.organization_memberships set role='organization_admin' where organization_id=org; raise exception 'direct write allowed'; exception when insufficient_privilege then null; end;
+ begin delete from public.organization_audit_events where organization_id=org; raise exception 'audit delete allowed'; exception when insufficient_privilege then null; end;
+ begin perform mugo_organization_private.is_global(root); raise exception 'helper execution allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+do $$ begin
+ assert (select count(*)=3 from public.client_memberships);
+ assert not has_function_privilege('authenticated','public.create_organization(uuid,text,uuid)','EXECUTE');
+ assert not has_function_privilege('anon','public.change_organization_member(uuid,uuid,uuid,bigint,text,text)','EXECUTE');
+ assert not has_schema_privilege('authenticated','mugo_organization_private','USAGE');
+ begin delete from auth.users where id='88888888-8888-4888-8888-888888888888'; raise exception 'last admin auth cascade allowed'; exception when foreign_key_violation then null; end;
+end $$;
+select 'organization administrative assertions passed' as result;
+
+-- A real failure in the audit writer must roll back the administrative change.
+create function public.fixture_reject_org_audit() returns trigger language plpgsql as $$
+begin raise exception 'fixture audit failure' using errcode='P0001'; end;
+$$;
+create trigger fixture_reject_org_audit before insert on public.organization_audit_events
+ for each row execute function public.fixture_reject_org_audit();
+set role service_role;
+do $$
+declare
+ org uuid;
+begin
+ select id into org from public.organizations where name='Carteira sintética';
+ begin
+  perform public.change_organization_member(org,'66666666-6666-4666-8666-666666666666','77777777-7777-4777-8777-777777777777',3,'organization_manager','active');
+  raise exception 'audit failure did not roll back' using errcode='XX000';
+ exception when raise_exception then assert sqlerrm='fixture audit failure'; end;
+ assert (select version=3 and role='organization_member' from public.organization_memberships
+   where organization_id=org and user_id='77777777-7777-4777-8777-777777777777');
+ assert (select count(*)=8 from public.organization_audit_events where organization_id=org);
+ begin
+  perform public.create_organization('66666666-6666-4666-8666-666666666666','Orphan fixture','99999999-9999-4999-8999-999999999999');
+  raise exception 'unknown identity accepted';
+ exception when foreign_key_violation then null; end;
+ assert not exists(select 1 from public.organizations where name='Orphan fixture');
+end $$;
+reset role;
+drop trigger fixture_reject_org_audit on public.organization_audit_events;
+drop function public.fixture_reject_org_audit();
+select 'organization audit rollback assertions passed' as result;
