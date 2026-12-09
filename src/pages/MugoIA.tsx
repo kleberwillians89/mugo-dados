@@ -38,7 +38,8 @@ const gapLabel = (gap: string) => GAP_LABEL[gap] || gap.replace(/_/g, " ");
 export { AnswerBody } from "../components/mugoIA/AnswerBody";
 import { AnswerBody } from "../components/mugoIA/AnswerBody";
 
-const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+const MAX_ATTACHMENT_MB = 20;
+const MAX_ATTACHMENT_BYTES = MAX_ATTACHMENT_MB * 1024 * 1024;
 const ATTACHMENT_LABEL = "Analise os anexos enviados.";
 
 function encodeAttachment(file: File): Promise<{ name: string; data: string }> {
@@ -173,7 +174,7 @@ export default function MugoIA({ canManage, isAgency }: { canManage: boolean; is
       return;
     }
     if (next.length > 3 || next.reduce((size, file) => size + file.size, 0) > MAX_ATTACHMENT_BYTES) {
-      setError("Envie até 3 anexos, com até 2 MB no total por mensagem.");
+      setError(`Envie até 3 anexos, com até ${MAX_ATTACHMENT_MB} MB no total por mensagem.`);
       return;
     }
     setFiles(next);
