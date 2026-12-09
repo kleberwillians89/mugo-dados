@@ -322,24 +322,11 @@ async def _analysis(client_id: str) -> Dict[str, Any]:
 
 
 async def approval_learnings(client_id: str, *, days: int = 180) -> Dict[str, Any]:
-    """O que o cliente aprovou (exemplo a seguir) e o que pediu para mudar (a evitar)."""
-    from .studio_calendar import ITEMS_TABLE
+    """Current final evidence only; plans are not approved deliverables."""
+    from .editorial_final_evidence import recent_editorial_evidence, piece_signals
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
-    approved = await sb_select(ITEMS_TABLE, select="format,pillar,title,hook,caption_draft,reviewed_by", limit=8,
-                               filters={"client_id": f"eq.{client_id}", "status": "in.(aprovado,publicado)", "reviewed_at": f"gte.{since}"},
-                               order="reviewed_at.desc")
-    adjusted = await sb_select(ITEMS_TABLE, select="format,title,review_note", limit=8,
-                               filters={"client_id": f"eq.{client_id}", "status": "eq.rejeitado", "reviewed_at": f"gte.{since}",
-                                        "review_note": "not.is.null"}, order="reviewed_at.desc")
-    # Aprovação do próprio cliente pesa mais: vem primeiro.
-    approved.sort(key=lambda r: 0 if str(r.get("reviewed_by") or "").startswith("cliente:") else 1)
-    return {
-        "aprovados": [{"formato": r.get("format"), "pilar": clean_text(r.get("pillar"), 80), "pauta": clean_text(r.get("title"), 200),
-                       "gancho": clean_text(r.get("hook"), 200), "legenda": clean_text(r.get("caption_draft"), 400),
-                       "pelo_cliente": str(r.get("reviewed_by") or "").startswith("cliente:")} for r in approved[:5]],
-        "ajustes_pedidos": [{"formato": r.get("format"), "pauta": clean_text(r.get("title"), 200),
-                             "comentario": clean_text(r.get("review_note"), 300)} for r in adjusted[:6] if clean_text(r.get("review_note"), 300)],
-    }
+    evidence = await recent_editorial_evidence(client_id, since=since, include_plans=True)
+    return {**piece_signals(evidence["pieces"]), "decisoes_de_planejamento": evidence["plans"]}
 
 
 # --------------------------------------------------------------------------
@@ -483,7 +470,10 @@ async def build_content_intelligence(client_id: str, *, days: int = 90, use_cach
     key = f"{client_id}:{days}"
     cached = _CACHE.get(key)
     if use_cache and cached and time.monotonic() - cached[0] < CACHE_SECONDS:
-        return cached[1]
+        # Only other sources are cached. Never reuse invalidated approvals.
+        gaps = [g for g in cached[1].get("lacunas", []) if g != "aprendizados_de_aprovacao"]
+        fresh = await _safe("aprendizados_de_aprovacao", gaps, lambda: approval_learnings(client_id), {})
+        return {**cached[1], "aprendizados": fresh, "lacunas": sorted(set(gaps))}
     today = datetime.now(SAO_PAULO).date()
     start, end = (today - timedelta(days=days - 1)).isoformat(), today.isoformat()
     gaps: List[str] = []
@@ -549,7 +539,7 @@ async def build_content_intelligence(client_id: str, *, days: int = 90, use_cach
         "lacunas":sorted(set(gaps) | _empty_sections(profile, business, snap, posts, goals)),
         "_client_id": client_id,  # só para o registro de tamanho do contexto; não vai para a IA
     }
-    _CACHE[key] = (time.monotonic(), package)
+    _CACHE[key] = (time.monotonic(), {k: v for k, v in package.items() if k != "aprendizados"})
     return package
 
 

@@ -175,11 +175,12 @@ def test_sinais_de_uso_so_da_empresa_e_desde_o_ultimo_aprendizado():
             return [{"title": "Post", "review_note": "Sem emoji"}, {"title": "Post 2", "review_note": "Ligue 11 98765-4321"}]
         return []
     since = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
-    with patch.object(bs, "sb_select", select):
+    with patch.object(bs, "sb_select", select), patch("services.editorial_final_evidence.recent_editorial_evidence", AsyncMock(return_value={"pieces": [], "plans": []})):
         out = run(bs.usage_signals("aurora", since=since))
     assert all(f["client_id"] == "eq.aurora" for _, f in seen)
     assert out["desde"] == since
-    assert out["ajustes_pedidos"] == [{"pauta": "Post", "pedido": "Sem emoji"}]  # o com telefone sai
+    assert out["ajustes_pedidos"] == []  # estados antigos não são evidência final
+    assert all(table != "studio_calendar_items" for table, _ in seen)
 
 
 # ---------------------------------------------------------------- saúde do contexto
