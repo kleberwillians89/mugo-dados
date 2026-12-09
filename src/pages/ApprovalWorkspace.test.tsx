@@ -334,6 +334,16 @@ describe("ApprovalWorkspace", () => {
     expect(crm.listCrmTasks).toHaveBeenCalledWith("client_review");
   });
 
+  it("vincula a decisão final à revisão recebida, sem alterar a fila", async () => {
+    const revision = "2026-11-20T12:00:00Z";
+    studio.getPipeline.mockResolvedValue({ items: [{ ...item("f1", "com_cliente", "Final"), review_revision: revision }] });
+    await render("final", false);
+    const approve = [...host.querySelectorAll("button")].find(node => node.textContent?.trim() === "Aprovar agora")!;
+    await act(async () => { approve.click(); await Promise.resolve(); });
+    expect(studio.decideCalendarItem).toHaveBeenCalledWith("f1", "aprovado", undefined, revision);
+    expect(studio.updateCalendarItem).not.toHaveBeenCalled();
+  });
+
   it("alterna visualização e abre o Calendário existente", async () => {
     const open = vi.fn();
     await act(async () => root.render(<ApprovalWorkspace mode="final" isAgency={false} canDeleteCalendarContent={false} canDeleteTaskContent={false} onOpenCalendar={open} />));

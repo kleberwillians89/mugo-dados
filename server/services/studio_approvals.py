@@ -27,7 +27,7 @@ from .studio_calendar import ITEMS_TABLE, StudioError, parse_month
 REQUESTS = "studio_approval_requests"
 EVENTS = "studio_approval_events"
 LINK_DAYS = 14
-PUBLIC_FIELDS = "id,scheduled_at,format,pillar,title,hook,caption_draft,art_url,status"
+PUBLIC_FIELDS = "id,scheduled_at,format,pillar,title,hook,caption_draft,art_url,status,updated_at"
 
 
 def frontend_base_url() -> str:
@@ -177,7 +177,7 @@ async def public_view(token: str) -> Dict[str, Any]:
     # Preserve the approval itself, but never disclose an inconsistent
     # managed-media reference through its external bearer link.
     items = [
-        {**item, "art_url": None}
+        {**item, "art_url": None, "updated_at": None}
         if any(not media_reference_allowed(link, request["client_id"])
                for link in str(item.get("art_url") or "").split())
         else item
@@ -188,6 +188,7 @@ async def public_view(token: str) -> Dict[str, Any]:
     latest: Dict[str, Dict[str, Any]] = {}
     for event in events:
         latest.setdefault(str(event["item_id"]), event)
+    from .final_piece_capture import revision
     return {
         "client_name": await _client_name(request["client_id"]),
         "month": request["month"],
@@ -195,20 +196,21 @@ async def public_view(token: str) -> Dict[str, Any]:
         "status": request["status"],
         "expires_at": request["expires_at"],
         "items": [{**{k: item.get(k) for k in ("id", "scheduled_at", "format", "pillar", "title", "hook", "caption_draft", "art_url")},
+                   **({"review_revision": revision(item)} if revision(item) else {}),
                    "decision": (latest.get(str(item["id"])) or {}).get("action"),
                    "comment": (latest.get(str(item["id"])) or {}).get("comment")} for item in items],
     }
 
 
 async def public_decide(token: str, item_id: str, *, action: str, comment: Optional[str],
-                        reviewer_name: Optional[str]) -> Dict[str, Any]:
+                        reviewer_name: Optional[str], review_revision: Optional[str] = None) -> Dict[str, Any]:
     if action not in {"aprovado", "ajuste_solicitado"}:
         raise StudioError("ACTION_INVALID")
     request = await _open_request(token)
     ids = {str(i) for i in request.get("item_ids") or []}
     if str(item_id) not in ids:
         raise StudioError("LINK_UNAVAILABLE")
-    active = await sb_select(ITEMS_TABLE, select="id", limit=1,
+    active = await sb_select(ITEMS_TABLE, select="*" if review_revision else "id", limit=1,
                              filters={"client_id": f"eq.{request['client_id']}", "id": f"eq.{item_id}", "deleted_at": "is.null"})
     if not active:
         raise StudioError("LINK_UNAVAILABLE")
@@ -224,8 +226,12 @@ async def public_decide(token: str, item_id: str, *, action: str, comment: Optio
                               patch=patch)
     if not updated:
         raise StudioError("LINK_UNAVAILABLE")
-    await sb_insert(EVENTS, {"request_id": request["id"], "client_id": request["client_id"], "item_id": str(item_id),
+    event = await sb_insert(EVENTS, {"request_id": request["id"], "client_id": request["client_id"], "item_id": str(item_id),
                              "action": action, "comment": comment, "reviewer_name": reviewer})
+    if review_revision and isinstance(event, dict) and event.get("id") and isinstance(updated, list):
+        from .final_piece_capture import record
+        await record(request["client_id"], str(item_id), active[0], updated[0],
+                     viewed=review_revision, status=patch["status"], link_event_id=str(event["id"]), comment=comment)
     from .studio_team import notify_team
     item = (await sb_select(ITEMS_TABLE, select="id,title,scheduled_at", limit=1,
                             filters={"client_id": f"eq.{request['client_id']}", "id": f"eq.{item_id}", "deleted_at": "is.null"}) or [{"id": item_id}])[0]
