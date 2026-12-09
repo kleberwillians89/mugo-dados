@@ -98,18 +98,18 @@ export default function GoogleCampaignQuickActions({ clientId, onIntelligence, c
             {campaign.status === "ENABLED" ? "Ativa" : "Pausada"} · {money(campaign.budget_micros, campaign.currency)}/dia
             {campaign.budget_shared ? " · Orçamento compartilhado ou indisponível" : ""}
           </small></div>
-          {canAct && !locked ? <div>
+          {canAct && !locked ? <div className="mediaCampaignActions">
             <button type="button" className="ds-button" disabled={pending}
               onClick={() => void execute(campaign, campaign.status === "ENABLED" ? "pause" : "activate")}>
               {campaign.status === "ENABLED" ? "Pausar" : "Reativar"}
             </button>
-            {campaign.budget_micros && !campaign.budget_shared && campaign.currency ? <label>
+            {campaign.budget_micros && !campaign.budget_shared && campaign.currency ? <div className="mediaGoogleBudget"><label>
               Novo orçamento diário ({campaign.currency})
               <input type="number" min="0.01" step="0.01" value={budget[campaign.id] ?? ""}
-                onChange={event => setBudget(old => ({...old, [campaign.id]: event.target.value}))}/>
+                onChange={event => setBudget(old => ({...old, [campaign.id]: event.target.value}))}/></label>
               <button type="button" className="ds-button" disabled={pending || !budget[campaign.id]}
                 onClick={() => void execute(campaign, "budget")}>Revisar orçamento</button>
-            </label> : null}
+            </div> : null}
           </div> : null}
           {canAct && decision?.status === "incerta" ? <button type="button" className="ds-button" disabled={pending}
             onClick={() => void reconcile(decision.id)}>Consultar resultado no Google Ads</button> : null}

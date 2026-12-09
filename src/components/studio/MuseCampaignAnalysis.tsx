@@ -116,6 +116,7 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
   const [decisionMessage, setDecisionMessage] = useState("");
   const [pendingDecision, setPendingDecision] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [legacyReview, setLegacyReview] = useState<MediaRecommendation["proposal"] | null>(null);
   const [editingGoogleId, setEditingGoogleId] = useState<string | null>(null);
   const editingGoogle = intelligence?.recommendations.find(item => item.id === editingGoogleId && item.platform === "google_ads");
   const [editedBudget, setEditedBudget] = useState("");
@@ -176,59 +177,76 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
       </div></div>
       <span className="muse-readonly">{onManage ? "Execução com aprovação" : "Somente leitura"}</span>
     </div>
+    <div className="muse-toolbar">
+      <label><Clock size={16}/> Período <select value={days} disabled={submitting || queued || running} onChange={e => { setDays(Number(e.target.value)); setError(""); }}>
+        <option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option>
+      </select></label>
+      <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {submitting ? "Solicitando…" : running ? "Analisando…" : due ? "Tentar agora" : queued ? "Na fila" : result ? "Atualizar com IA" : "Analisar com IA"}</button>
+    </div>
+    {history[0] ? <p className="ds-caption">Última análise {new Date(history[0].at).toLocaleString("pt-BR")}</p> : null}
+    {intelligence?.next_update ? <p className="ds-caption">{queued ? "Disponível para processamento a partir de" : "Próxima atualização prevista"} {new Date(intelligence.next_update).toLocaleString("pt-BR")}</p> : null}
+    {intelligence?.failure ? <p role="status" className="ds-caption">{failureMessages[intelligence.failure] ?? "A última tentativa não concluiu a análise."} {queued ? "Nova tentativa agendada." : ""}</p> : null}
+    {error ? <p role="alert" className="studioError">{error}</p> : null}
+    {running ? <p role="status" className="muse-empty">Atualizando inteligência… {result ? "A última análise permanece disponível." : ""}</p> : null}
+    {queued ? <p role="status" className="muse-empty">{due ? "A análise está pronta para uma nova tentativa." : "Análise na fila."} Você já pode ajustar campanhas.</p> : null}
     {summary ? <div className="muse-summary">
       <h3>O que a análise encontrou</h3>
       <p>{inlineText(summary)}</p>
     </div> : null}
-    <div className="muse-plan-context">
-      <strong>{pending.length ? `${pending.length} ${pending.length === 1 ? "ajuste aguardando aprovação" : "ajustes aguardando aprovação"}` : "Aprovações de campanha"}</strong>
-      {!pending.length ? <p>{intelligence ? "Nenhum ajuste executável aguardando aprovação. Você pode ajustar campanhas manualmente na aba Campanhas." : "Consultando os ajustes disponíveis…"}</p> : null}
-    </div>
+    {intelligence ? <div className="muse-queue-status">
+      <strong>{pending.length ? `${pending.length} ${pending.length === 1 ? "ajuste aguardando aprovação" : "ajustes aguardando aprovação"}` : "Nenhum ajuste executável aguardando aprovação"}</strong>
+      {!pending.length ? <p>{recommendations.length || legacySuggestions.length
+        ? "Revise as sugestões abaixo ou ajuste as campanhas manualmente."
+        : "Quando a análise trouxer sugestões, os botões de edição aparecerão nos cards."}</p> : null}
+    </div> : null}
     {decisionMessage ? <p role="status">{decisionMessage}</p> : null}
     {recommendations.length ? <div className="muse-recommendations">
       <h3>Recomendações da análise</h3>
-      {recommendations.map((item, index) => {
+      {recommendations.map((item) => {
         const proposal = item.proposal;
-        return <div className="muse-recommendation" key={item.id}>
-          <small>Prioridade {proposal.priority ?? index + 1} · {item.platform === "google_ads" ? "Google Ads" : "Meta Ads"} · {item.status}</small>
-          <strong>{proposal.campaign_name || item.campaign_id}</strong>
-          {proposal.problem ? <p>{proposal.problem}</p> : null}
+        const actionableMeta = item.platform === "meta" && item.status === "pendente"
+          && (proposal.operation === "pause" || proposal.operation === "reduce_budget");
+        return <article className="muse-recommendation" key={item.id}>
+          <header className="muse-card-heading">
+            <strong>{proposal.campaign_name || item.campaign_id}</strong>
+            <small>{item.platform === "google_ads" ? "Google Ads" : "Meta Ads"} · {item.status}</small>
+          </header>
           <p>{proposal.action}</p>
-          <p>{proposal.reason}</p>
-          {onManage && item.status === "pendente" ? <div className="muse-actions">
-            {item.platform === "meta" && (proposal.operation === "pause" || proposal.operation === "reduce_budget") ?
-              <button type="button" className="ds-button is-primary" disabled={pendingDecision !== null} onClick={() => {
+          {proposal.reason ? <p className="ds-caption">{proposal.reason}</p> : null}
+          {proposal.operation === "reduce_budget" ? <p className="muse-change-preview">
+            R$ {proposal.current_daily_budget?.toFixed(2)} → R$ {proposal.proposed_daily_budget?.toFixed(2)} por dia
+          </p> : null}
+          <footer className="muse-actions">
+            {onManage && actionableMeta ? <button type="button" className="ds-button is-primary"
+              disabled={pendingDecision !== null} onClick={() => {
                 setEditedBudget(String(proposal.proposed_daily_budget ?? ""));
                 setEditError("");
                 setEditingId(item.id);
-              }}>Editar com sugestão da IA</button> : null}
-            <button className="ds-button" disabled={pendingDecision !== null}
-              onClick={() => void act(item, "dismiss")}>Dispensar</button>
-          </div> : null}
-          {onManage && item.status === "incerta" ? <button className="ds-button" disabled={pendingDecision !== null}
-            onClick={() => void act(item, "reconcile")}>Consultar resultado na Meta</button> : null}
-          {proposal.risk || proposal.expected_impact ? <details>
-            <summary>Risco e impacto esperado</summary>
-            {proposal.risk ? <p>{proposal.risk}</p> : null}
-            {proposal.expected_impact ? <p>{proposal.expected_impact}</p> : null}
-          </details> : null}
-          {proposal.evidence ? <details><summary>Evidências da campanha</summary>
-            <dl>{Object.entries(proposal.evidence).filter(([, value]) => value != null).map(([key, value]) =>
-              <div key={key}><dt>{key}</dt><dd>{value?.toLocaleString("pt-BR")}</dd></div>)}</dl>
-          </details> : null}
+              }}><Sparkles size={15} aria-hidden="true" /> Editar com sugestão da IA</button> : null}
+            {onGoogle && item.platform === "google_ads" ? <button type="button"
+              className={onManage ? "ds-button is-primary" : "ds-button"}
+              onClick={() => onManage ? setEditingGoogleId(item.id) : onGoogle(item.campaign_id)}>
+              {onManage ? <><Sparkles size={15} aria-hidden="true" /> Editar com sugestão da IA</> : "Consultar campanha"}
+            </button> : null}
+            {onManage && item.platform === "meta" ? <button type="button" className="ds-button"
+              onClick={() => onManage(item.campaign_id)}>Ajustar campanha na Meta</button> : null}
+            {onManage && item.status === "pendente" ? <button type="button" className="ds-button"
+              disabled={pendingDecision !== null} onClick={() => void act(item, "dismiss")}>Dispensar</button> : null}
+            {onManage && item.status === "incerta" ? <button type="button" className="ds-button" disabled={pendingDecision !== null}
+              onClick={() => void act(item, "reconcile")}>Consultar resultado na Meta</button> : null}
+          </footer>
           <details onToggle={event => { if (event.currentTarget.open) void loadHistory(item.id); }}>
-            <summary>Histórico de decisões</summary>
+            <summary>Evidências e histórico</summary>
+            {proposal.problem ? <p>{proposal.problem}</p> : null}
+            {proposal.risk ? <p>Risco {proposal.risk}</p> : null}
+            {proposal.expected_impact ? <p>Impacto esperado {proposal.expected_impact}</p> : null}
+            {proposal.evidence ? <dl>{Object.entries(proposal.evidence).filter(([, value]) => value != null).map(([key, value]) =>
+              <div key={key}><dt>{key}</dt><dd>{value?.toLocaleString("pt-BR")}</dd></div>)}</dl> : null}
             {events[item.id]?.length ? events[item.id].map(event => <p key={event.id}>
               {new Date(event.created_at).toLocaleString("pt-BR")} · {event.status}
             </p>) : <p>Nenhum evento registrado.</p>}
           </details>
-          {onManage && item.platform === "meta" ? <button type="button" className="ds-button" onClick={() => onManage(item.campaign_id)}>Ajustar campanha na Meta</button> : null}
-          {onGoogle && item.platform === "google_ads" ? <button type="button"
-            className={onManage ? "ds-button is-primary" : "ds-button"}
-            onClick={() => onManage ? setEditingGoogleId(item.id) : onGoogle(item.campaign_id)}>
-            {onManage ? "Editar com sugestão da IA" : "Consultar campanha no Google Ads"}
-          </button> : null}
-        </div>;
+        </article>;
       })}
     </div> : null}
     {legacySuggestions.length ? <div className="muse-recommendations">
@@ -239,21 +257,9 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
         <p>{suggestion.action}</p>
         <p>{suggestion.reason}</p>
         {onManage && /^\d+$/.test(suggestion.campaign_id) ? <button type="button" className="ds-button"
-          onClick={() => onManage(suggestion.campaign_id)}>Ajustar campanha na Meta</button> : null}
+          onClick={() => setLegacyReview(suggestion)}>Revisar sugestão da IA</button> : null}
       </div>)}
     </div> : null}
-    <div className="muse-toolbar">
-      <label><Clock size={16}/> Período <select value={days} disabled={submitting || queued || running} onChange={e => { setDays(Number(e.target.value)); setError(""); }}>
-        <option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option>
-      </select></label>
-      <button type="button" className="ds-button is-primary muse-action" disabled={busy} onClick={() => void run()}>{busy ? <RefreshCw size={16} className="muse-spin"/> : <Sparkles size={16}/>} {submitting ? "Solicitando…" : running ? "Analisando…" : due ? "Tentar agora" : queued ? "Na fila" : result ? "Atualizar análise" : "Analisar campanhas com IA"}</button>
-    </div>
-    {history[0] ? <p className="ds-caption">Última análise {new Date(history[0].at).toLocaleString("pt-BR")}</p> : null}
-    {intelligence?.next_update ? <p className="ds-caption">{queued ? "Disponível para processamento a partir de" : "Próxima atualização prevista"} {new Date(intelligence.next_update).toLocaleString("pt-BR")}</p> : null}
-    {intelligence?.failure ? <p role="status" className="ds-caption">{failureMessages[intelligence.failure] ?? "A última tentativa não concluiu a análise."} {queued ? "Nova tentativa agendada." : ""}</p> : null}
-    {error ? <p role="alert" className="studioError">{error}</p> : null}
-    {running ? <p role="status" className="muse-empty">Atualizando inteligência… {result ? "A última análise permanece disponível." : ""}</p> : null}
-    {queued ? <p role="status" className="muse-empty">{due ? "A análise está pronta para uma nova tentativa." : "Análise na fila."} Você já pode ajustar campanhas.</p> : null}
     {intelligence?.history.length ? <details className="muse-diagnostic">
       <summary>Decisões recentes</summary>
       {intelligence.history.map(event => <p key={event.id}>
@@ -317,6 +323,17 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle }: {
         <p><strong>Motivo</strong> {editingGoogle.proposal.reason}</p>
         <GoogleCampaignQuickActions key={editingGoogle.id} clientId={clientId}
           campaignId={editingGoogle.campaign_id} expectedAccountId={editingGoogle.account_id} lockCampaign canAct={!!onManage} />
+      </div> : null}
+    </Drawer>
+    <Drawer open={!!legacyReview && !!onManage} title="Revisar sugestão da IA"
+      description={legacyReview?.campaign_name || legacyReview?.campaign_id}
+      onClose={() => setLegacyReview(null)}
+      footer={legacyReview && onManage ? <button type="button" className="ds-button is-primary"
+        onClick={() => onManage(legacyReview.campaign_id)}>Abrir ajustes da campanha</button> : null}>
+      {legacyReview ? <div className="muse-edit-proposal">
+        <p>{legacyReview.action}</p>
+        <p>{legacyReview.reason}</p>
+        <p className="ds-caption">Confira o estado atual da campanha antes de aplicar o ajuste.</p>
       </div> : null}
     </Drawer>
   </section>;

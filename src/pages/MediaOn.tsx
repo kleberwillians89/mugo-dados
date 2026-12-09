@@ -313,11 +313,14 @@ export default function MediaOn({ canManage, canManageCampaigns = canManage, can
       {canManage && clientId ? <div className="mediaAnalysisHead">
         <h2>Ajustar campanhas</h2>
         <p>Escolha uma plataforma para revisar status e orçamento.</p>
+        <div className="mediaOperationsBar">
         <div className="mediaCreateChannels" role="group" aria-label="Plataforma dos ajustes">
           <button type="button" className="ds-button" aria-pressed={!showGoogleActions}
             onClick={() => setShowGoogleActions(false)}>Meta Ads</button>
           <button type="button" className="ds-button" aria-pressed={showGoogleActions}
             onClick={() => { setGoogleCampaignId(undefined); setShowGoogleActions(true); }}>Google Ads</button>
+        </div>
+          <button type="button" className="ds-button is-primary" onClick={() => setTab("inteligencia")}>Ver sugestões da IA</button>
         </div>
       </div> : null}
       {canManage && !showGoogleActions ? <MediaClientCampaigns onIntelligence={() => setTab("inteligencia")} onManage={canManageCampaigns ? (campaignId) => { setReviewCampaignId(campaignId); setPrepare(null); setBuilding(true); setCreationChannel("meta"); } : undefined} /> : null}

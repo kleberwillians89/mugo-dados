@@ -2157,3 +2157,10 @@
 .mediaPlanAnswers h3{font-size:16px;margin:0 0 8px}
 .mediaPlanAnswers p,.mediaPlanAnswers li{font-size:14px;line-height:1.5}
 .mediaPlanAnswers ul,.mediaPlanAnswers ol{padding-left:18px}
+
+.mediaOperationsBar,.mediaCampaignActions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.mediaOperationsBar{justify-content:space-between;margin-top:12px}
+.mediaCampaignActions{min-width:150px}
+.mediaGoogleBudget{display:flex;align-items:end;flex-wrap:wrap;gap:8px}
+.mediaGoogleBudget label{display:grid;gap:4px}
+.mediaGoogleBudget input{width:9rem;max-width:100%}
