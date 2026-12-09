@@ -158,6 +158,14 @@ REVIEWED_ROUTES = {
     # customers.view code granted by Email Marketing is not sufficient.
     ("GET", "/api/customers", "routes.customers", "customers_list"): (("crm",), ("customers.view",)),
     ("GET", "/api/customers/{customer_id}", "routes.customers", "customers_detail"): (("crm",), ("customers.view",)),
+    # Existing editorial reads: preserve the customer-visible calendar and
+    # approval-thread filters. Library and References retain Calendar access.
+    ("GET", "/api/clients/{client_id}/studio/calendar", "routes.studio", "read_calendar"): (("social_media",), ("calendar.view",)),
+    ("GET", "/api/clients/{client_id}/studio/library", "routes.studio", "read_library"): (("social_media",), ("calendar.view",)),
+    ("GET", "/api/clients/{client_id}/studio/references", "routes.studio", "read_references"): (("social_media",), ("calendar.view",)),
+    ("GET", "/api/clients/{client_id}/studio/calendar/items/{item_id}/references", "routes.studio", "read_item_references"): (("social_media",), ("calendar.view",)),
+    ("GET", "/api/clients/{client_id}/studio/calendar/items/{item_id}/comments", "routes.studio", "read_item_comments"): (("social_media",), ("final_approval.view",)),
+    ("GET", "/api/clients/{client_id}/studio/approvals", "routes.studio", "read_approvals"): (("social_media",), ("calendar.view",)),
     # Manual creation is independent of Briefing, other sources and paid AI.
     ("POST", "/api/clients/{client_id}/studio/documents", "routes.content_ops", "create_document"): (("social_media",), ("social_media.view", "social_media.edit")),
     ("POST", "/api/clients/{client_id}/studio/projects/{kind}", "routes.studio", "create_project_route"): (("planning",), ("tasks.view", "tasks.edit")),

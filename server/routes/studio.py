@@ -327,6 +327,43 @@ async def read_central(client_id: str, month: str, authorization: str | None = H
                                task_scope=await _task_scope(authorization, cid))
 
 
+async def _local_read_media_guard(cid: str, authorization: str | None, rows: List[Dict[str, Any]], *, family: str) -> None:
+    """Fail closed on inconsistent historical managed references in the pilot.
+
+    Do not change legitimate payloads, legacy visibility, or public sharing.
+    This is not a new grant; the caller has already passed the canonical gate.
+    """
+    from services.commercial_access import pilot_selected, local_editorial_artifact_access
+    if not pilot_selected(cid) or not await local_editorial_artifact_access(cid, await require_user_id(authorization)):
+        return
+    from services.storage_identity import media_reference_allowed, own_object_url
+    from services.private_library import private_path
+    for row in rows:
+        if family == "calendar":
+            if row.get("client_id") != cid:
+                raise HTTPException(503, "Não foi possível verificar os dados desta empresa.")
+            urls = str(row.get("art_url") or "").split()
+            options = row.get("reels_options")
+            if isinstance(options, dict) and options.get("cover_url"):
+                urls.append(str(options["cover_url"]))
+        else:
+            url = row.get("url") or ""
+            if family == "library":
+                if row.get("client_id") != cid:
+                    raise HTTPException(503, "Não foi possível verificar os dados desta empresa.")
+                if row.get("kind") == "arquivo":
+                    if private_path(url, cid) or own_object_url(url, cid, prefix="studio-library"):
+                        continue
+                    raise HTTPException(503, "Não foi possível verificar o arquivo desta empresa.")
+            if family == "references" and row.get("kind") == "arte":
+                if own_object_url(url, cid, prefix="studio-refs"):
+                    continue
+                raise HTTPException(503, "Não foi possível verificar a referência desta empresa.")
+            urls = [url]
+        if any(not media_reference_allowed(url, cid) for url in urls):
+            raise HTTPException(503, "Não foi possível verificar o arquivo desta empresa.")
+
+
 @router.get("/calendar")
 async def read_calendar(client_id: str, month: str, authorization: str | None = Header(default=None)):
     cid = await require_client_read(client_id, authorization)
@@ -338,6 +375,7 @@ async def read_calendar(client_id: str, month: str, authorization: str | None = 
     if not await is_agency_user(authorization):
         # Cliente vê o que está com ele, o ajuste que pediu, o aprovado e o publicado; rascunho fica com a Mugô.
         items = await client_items(cid, items)
+    await _local_read_media_guard(cid, authorization, items, family="calendar")
     return {"month": target.isoformat(), "items": items}
 
 
@@ -877,6 +915,7 @@ async def read_references(client_id: str, authorization: str | None = Header(def
     uid = await require_user_id(authorization)
     agency = await is_agency_user(authorization)
     rows = await list_references(cid)
+    await _local_read_media_guard(cid, authorization, rows, family="references")
     return {"references": [{**{k: v for k, v in r.items() if k != "author_id"},
                             "can_delete": agency or str(r.get("author_id") or "") == uid} for r in rows]}
 
@@ -917,6 +956,7 @@ async def read_item_references(client_id: str, item_id: UUID, authorization: str
     except StudioError as exc:
         raise _http(exc) from None
     rows = await list_references(cid, str(item_id))
+    await _local_read_media_guard(cid, authorization, rows, family="references")
     return {"references": [{**{k: v for k, v in r.items() if k != "author_id"},
                             "can_delete": agency or str(r.get("author_id") or "") == uid} for r in rows]}
 
@@ -2685,7 +2725,9 @@ async def read_library(client_id: str, response: Response, authorization: str | 
     team = await is_agency_user(authorization, cid)
     from services.private_library import browser_items
     try:
-        items = await browser_items(cid, await list_items(cid, user_id=uid, team=team))
+        rows = await list_items(cid, user_id=uid, team=team)
+        await _local_read_media_guard(cid, authorization, rows, family="library")
+        items = await browser_items(cid, rows)
     except StudioError as exc:
         raise _known(exc) from None
     if any(row.get("private_file") for row in items):
