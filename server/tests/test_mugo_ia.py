@@ -1,4 +1,5 @@
 """Mugoverso IA: responde tudo do mundo do cliente com o contexto inteiro dele, sem vazar o que é só da equipe."""
+import base64
 import io
 import sys
 import unittest
@@ -47,18 +48,18 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AskTests(unittest.IsolatedAsyncioTestCase):
-    async def ask(self, answer, team=True):
+    async def ask(self, answer, team=True, question="  Quanto  faturamos? ", **options):
         context = {"package": PACKAGE, "live": {"clipping": [{"manchete": "x"}]}, "gaps": []}
         inserts = AsyncMock(return_value={"id": "m2"})
-        with patch.object(mi, "history", AsyncMock(return_value=[])), \
+        with patch.object(mi, "history", AsyncMock(side_effect=[[], [{"role": "user", "content": "O lançamento vai ser em janeiro."}]])), \
              patch.object(mi, "gather_context", AsyncMock(return_value=context)) as gather, \
              patch("services.brand_knowledge.search_chunks", AsyncMock(return_value=[{"content": "Preços", "document_id": "d1"}])), \
              patch.object(mi, "_client_name", AsyncMock(return_value="Ruah")), \
              patch.object(mi, "_doc_names", AsyncMock(return_value={"d1": "Tabela 2026.pdf"})), \
              patch("services.studio_engines.throttle"), \
              patch("services.studio_llm.llm_json", AsyncMock(return_value=answer)) as llm, \
-             patch.object(mi, "sb_insert", inserts):
-            out = await mi.ask("ruah", "u1", "  Quanto  faturamos? ", team=team)
+             patch.object(mi, "sb_insert_many", inserts):
+            out = await mi.ask("ruah", "u1", question, team=team, **options)
         return out, llm, inserts, gather
 
     async def test_answer_carries_sources_follow_ups_and_coverage(self):
@@ -69,7 +70,7 @@ class AskTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("sem_metas_no_mes", out["coverage"]["gaps"])
         self.assertIn("Ruah", llm.await_args.kwargs["instructions"])
         self.assertEqual(gather.await_args.kwargs["team"], True)
-        user_row, bot_row = inserts.await_args_list[0].args[1], inserts.await_args_list[1].args[1]
+        user_row, bot_row = inserts.await_args.args[1]
         self.assertEqual(user_row["content"], "Quanto faturamos?")
         self.assertEqual(user_row["meta"], {"channel": "mugo_ia"})
         self.assertEqual(bot_row["meta"]["channel"], "mugo_ia")
@@ -80,7 +81,7 @@ class AskTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(mi, "history", AsyncMock(return_value=[])), patch.object(mi, "gather_context", AsyncMock(return_value=context)), \
              patch("services.brand_knowledge.search_chunks", AsyncMock(return_value=[])), patch.object(mi, "_client_name", AsyncMock(return_value="Curavino")), \
              patch.object(mi, "_doc_names", AsyncMock(return_value={})), patch("services.studio_engines.throttle"), \
-             patch("services.studio_llm.llm_json", llm), patch.object(mi, "sb_insert", AsyncMock(return_value={"id": "m"})):
+             patch("services.studio_llm.llm_json", llm), patch.object(mi, "sb_insert_many", AsyncMock(return_value={"id": "m"})):
             await mi.ask("curavino", "u1", "Como estamos?", team=True, person="Kleber Willians")
         text = llm.await_args.kwargs["instructions"]
         for part in ("Mugoverso IA da marca Curavino", "Kleber", "leve, com humor sutil", "colega da equipe Mugô", "O que eu faria agora"):
@@ -100,6 +101,34 @@ class AskTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(StudioError) as raised:
             await self.ask({**ANSWER, "answer": "  "})
         self.assertEqual(raised.exception.code, "AI_INVALID_OUTPUT")
+
+    async def test_long_messages_use_other_conversations_and_save_with_thread(self):
+        question = "Ideias para o lançamento: " + "detalhe " * 1200 + "FIM"
+        thread = "75c8a09f-d152-43e9-9cf1-b2b19df3071c"
+        out, llm, inserts, _ = await self.ask(ANSWER, question=question, conversation_id=thread)
+        self.assertTrue(llm.await_args.kwargs["prompt"].endswith(question))
+        self.assertIn("O lançamento vai ser em janeiro.", llm.await_args.kwargs["prompt"])
+        user, bot = inserts.await_args.args[1]
+        self.assertEqual(user["content"], question)
+        self.assertEqual(user["mugo_conversation_id"], thread)
+        self.assertEqual(bot["mugo_conversation_id"], thread)
+        self.assertEqual(out["user_message_id"], user["id"])
+
+    async def test_attachments_are_saved_and_private(self):
+        files = [{"name": "foto.png", "data": base64.b64encode(b"example").decode()}]
+        with patch.object(mi, "read_attachments", AsyncMock(return_value=(["Imagem 1: foto.png"], ["data:image/jpeg;base64,test"]))):
+            out, llm, inserts, _ = await self.ask(ANSWER, question="", attachments=files)
+        user, _ = inserts.await_args.args[1]
+        self.assertEqual(user["mugo_attachments"], files)
+        self.assertEqual(user["meta"]["attachments"], ["foto.png"])
+        self.assertEqual(llm.await_args.kwargs["images"], ["data:image/jpeg;base64,test"])
+        with patch.object(mi, "sb_select", AsyncMock(return_value=[user])) as select:
+            self.assertEqual(await mi.get_attachment("ruah", "u1", out["user_message_id"], 0), b"example")
+            self.assertEqual(select.await_args.kwargs["filters"]["user_id"], "eq.u1")
+            self.assertEqual(select.await_args.kwargs["filters"]["client_id"], "eq.ruah")
+        with patch.object(mi, "sb_select", AsyncMock(return_value=[])):
+            with self.assertRaisesRegex(StudioError, "MUGO_IA_ATTACHMENT_NOT_FOUND"):
+                await mi.get_attachment("ruah", "u2", out["user_message_id"], 0)
 
     async def test_history_is_separated_from_the_brand_agent(self):
         with patch.object(mi, "sb_select", AsyncMock(return_value=[{"id": "2"}, {"id": "1"}])) as sel:

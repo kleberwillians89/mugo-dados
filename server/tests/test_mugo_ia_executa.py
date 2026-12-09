@@ -150,7 +150,7 @@ class AskTests(unittest.IsolatedAsyncioTestCase):
                 patch("services.mugo_ia_web.research", AsyncMock(return_value={"status": "not_needed", "sources": []})), \
                 patch("services.market_research.get", AsyncMock(return_value=market)), \
                 patch("services.studio_engines.throttle"), patch("services.studio_llm.llm_json", llm), \
-                patch.object(mi, "sb_insert", AsyncMock(return_value={"id": "m9"})):
+                patch.object(mi, "sb_insert_many", AsyncMock(return_value={"id": "m9"})):
             out = await mi.ask("roove", "u1", "Cria um e-mail de Black Friday", team=True)
         self.assertEqual([a["tipo"] for a in out["acoes"]], ["email", "whatsapp_modelo"])
         self.assertIn("Pesquisa de mercado", " ".join(out["sources"]))
@@ -226,7 +226,7 @@ class LevelUpTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(mi, "_client_name", AsyncMock(return_value="Roove")), patch.object(mi, "_doc_names", AsyncMock(return_value={})), \
                 patch("services.mugo_ia_web.research", AsyncMock(return_value={"status": "not_needed", "sources": []})), \
                 patch("services.market_research.get", AsyncMock(return_value={})), patch("services.studio_engines.throttle"), \
-                patch("services.studio_llm.llm_json", llm), patch.object(mi, "sb_insert", AsyncMock(return_value={"id": "m"})):
+                patch("services.studio_llm.llm_json", llm), patch.object(mi, "sb_insert_many", AsyncMock(return_value={"id": "m"})):
             out = await mi.ask("roove", "u1", "Oi", team=True)
         self.assertEqual(out["answer"], "ok")
         self.assertEqual(calls, [mi.model(), mi.FALLBACK_MODEL])
