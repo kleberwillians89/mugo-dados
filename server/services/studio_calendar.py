@@ -721,7 +721,7 @@ def clean_creative_direction(value: Any) -> Dict[str, Any]:
 ART_URL_MAX_LENGTH = 4000
 
 
-def clean_art_url(value: Any) -> Optional[str]:
+def clean_art_url(value: Any, *, client_id: Optional[str] = None) -> Optional[str]:
     """Link(s) da arte (Canva, Google Drive ou outro https). Vazio limpa o campo; http, javascript: etc. são recusados."""
     # Um link por linha = um slide do carrossel, na ordem (até 12). Primeiro link é a capa.
     links = [part.strip() for part in re.split(r"[\s]+", str(value or "")) if part.strip()]
@@ -729,6 +729,10 @@ def clean_art_url(value: Any) -> Optional[str]:
         return None
     if len(links) > 12 or any(not re.match(r"^https://\S+$", link) for link in links):
         raise StudioError("ART_URL_INVALID")
+    if client_id is not None:
+        from .storage_identity import media_reference_allowed
+        if any(not media_reference_allowed(link, client_id) for link in links):
+            raise StudioError("ART_URL_INVALID")
     text = "\n".join(links)
     if len(text) > ART_URL_MAX_LENGTH:  # migração 000072 (antes 1000): cabe carrossel de arquivos enviados pelo modal
         raise StudioError("ART_URL_INVALID")
@@ -764,7 +768,7 @@ async def update_item(client_id: str, item_id: str, patch: Dict[str, Any], *, us
                       expected_review_revision: Optional[str] = None) -> Dict[str, Any]:
     clean = {k: v for k, v in patch.items() if k in EDITABLE and v is not None}
     if "art_url" in clean:
-        clean["art_url"] = clean_art_url(clean["art_url"])
+        clean["art_url"] = clean_art_url(clean["art_url"], client_id=client_id)
     if "collaborators" in clean:
         from .ig_publish import clean_collaborators
         clean["collaborators"] = clean_collaborators(clean["collaborators"])
@@ -773,7 +777,7 @@ async def update_item(client_id: str, item_id: str, patch: Dict[str, Any], *, us
         clean["product_tags"] = clean_product_tags(clean["product_tags"])
     if "reels_options" in clean:
         from .ig_reels import clean_reels_options
-        clean["reels_options"] = clean_reels_options(clean["reels_options"])
+        clean["reels_options"] = clean_reels_options(clean["reels_options"], client_id=client_id)
     if "creative_direction" in clean:
         clean["creative_direction"] = clean_creative_direction(clean["creative_direction"])
     for key, limit in (("script", 6000), ("visual_idea", 3000)):
@@ -944,7 +948,7 @@ def _item_row(client_id: str, data: Dict[str, Any], *, user_id: str, origin: str
         "pillar": data.get("pillar"), "title": data["title"], "hook": data.get("hook"),
         "caption_draft": data.get("caption_draft"), "rationale": data.get("rationale"),
         "status": "rascunho", "origin": origin, "created_by": user_id,
-        "art_url": clean_art_url(data.get("art_url")),
+        "art_url": clean_art_url(data.get("art_url"), client_id=client_id),
     }
     if matrix_opportunity_id:
         row["matrix_opportunity_id"] = matrix_opportunity_id
@@ -965,7 +969,7 @@ def _item_row(client_id: str, data: Dict[str, Any], *, user_id: str, origin: str
         row["product_tags"] = clean_product_tags(data["product_tags"])
     if data.get("reels_options"):
         from .ig_reels import clean_reels_options
-        options = clean_reels_options(data["reels_options"])
+        options = clean_reels_options(data["reels_options"], client_id=client_id)
         if options:  # só manda a coluna (migração 000131) quando a tela escolheu algo
             row["reels_options"] = options
     if data.get("creative_direction"):

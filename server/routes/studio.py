@@ -1492,7 +1492,8 @@ async def public_monthly_report(token: str):
 
 
 @public_router.get("/{token}")
-async def public_approval(token: str):
+async def public_approval(token: str, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
     try:
         return await public_view(token)
     except StudioError as exc:

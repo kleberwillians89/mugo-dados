@@ -7,13 +7,13 @@ não passa pelo servidor (vídeo de Reels é grande demais para o plano do Rende
 from __future__ import annotations
 
 import os
-import re
 import uuid
 from typing import Dict
 
 import httpx
 
 from .studio_calendar import StudioError
+from .storage_identity import tenant_segment
 
 ALLOWED = {"image/jpeg": "jpg", "video/mp4": "mp4", "video/quicktime": "mov"}
 
@@ -26,8 +26,16 @@ async def upload_target(client_id: str, item_id: str, content_type: str) -> Dict
     ext = ALLOWED.get(str(content_type or "").lower())
     if not ext:
         raise StudioError("ART_TYPE_INVALID")
-    safe_client = re.sub(r"[^a-zA-Z0-9_-]", "", client_id)[:80]
-    safe_item = re.sub(r"[^a-fA-F0-9-]", "", item_id)[:40] or "nova"
+    safe_client = tenant_segment(client_id)
+    if not safe_client:
+        raise StudioError("ART_URL_INVALID")
+    if item_id:
+        try:
+            if str(uuid.UUID(item_id)) != item_id:
+                raise ValueError("noncanonical item")
+        except (ValueError, TypeError, AttributeError):
+            raise StudioError("ART_URL_INVALID") from None
+    safe_item = item_id or "nova"
     path = f"studio-art/{safe_client}/{safe_item}/{uuid.uuid4().hex}.{ext}"
     return await signed_upload_target(_bucket(), path, content_type)
 

@@ -52,3 +52,57 @@ def own_object_url(url: str, client_id: str, *, prefix: str) -> str | None:
         return canonical if url == canonical else None
     except (TypeError, ValueError):
         return None
+
+
+# These namespaces are allocated by the Mugoverso server. A public object
+# is not automatically authorized for attachment to a different company.
+_TENANT_MEDIA_PREFIXES = frozenset({
+    "studio-art", "studio-library", "studio-refs", "clients", "ig-publish", "creator-kits",
+})
+_PUBLIC_MEDIA_ROUTES = ("/storage/v1/object/public/", "/storage/v1/render/image/public/")
+
+
+def media_reference_allowed(url: str, client_id: str) -> bool:
+    """Keep external links intact; enforce ownership for managed storage media.
+
+    This is a reference boundary, not a substitute for a private bucket.
+    Shared creator thumbnails and other unclassified public namespaces retain
+    their existing distribution semantics. Temporary/private first-party
+    object URLs cannot be persisted as editorial/publication references.
+    """
+    try:
+        base = urlsplit((os.getenv("SUPABASE_URL") or "").rstrip("/"))
+        parsed = urlsplit(url)
+        if not base.hostname or (parsed.hostname or "").rstrip(".") != base.hostname.rstrip("."):
+            return True  # Drive, Canva, and other legitimate external links.
+        # Check ambiguity before the prefix test: browsers can normalize dot
+        # segments and gateways can decode escaped path components.
+        if (parsed.scheme != "https" or parsed.netloc != base.netloc
+                or parsed.username or parsed.password
+                or any(ord(c) <= 32 or ord(c) == 127 for c in url)
+                or not re.fullmatch(r"[A-Za-z0-9_./-]*", parsed.path)
+                or any(part in (".", "..") for part in parsed.path.split("/"))
+                or "//" in parsed.path):
+            return False
+        if not parsed.path.startswith("/storage/"):
+            return True
+        if parsed.path.endswith("/"):
+            return False
+        route = next((prefix for prefix in _PUBLIC_MEDIA_ROUTES if parsed.path.startswith(prefix)), None)
+        if not route:
+            return False
+        parts = parsed.path[len(route):].split("/")
+        if len(parts) < 3:
+            return False
+        bucket, family = parts[:2]
+        media_bucket = (os.getenv("IG_MEDIA_BUCKET") or "ig-media").strip()
+        safe = tenant_segment(client_id)
+        if bucket == media_bucket and family in _TENANT_MEDIA_PREFIXES:
+            return bool(safe and len(parts) >= 4 and parts[2] == safe)
+        if bucket == "email-marketing-images" and family == "email-marketing":
+            return bool(safe and len(parts) >= 4 and parts[2] == safe.encode().hex())
+        if bucket == "studio-assets":
+            return False
+        return True
+    except (TypeError, ValueError):
+        return False

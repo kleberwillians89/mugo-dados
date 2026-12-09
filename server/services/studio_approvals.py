@@ -173,6 +173,16 @@ async def public_view(token: str) -> Dict[str, Any]:
     items = await sb_select(ITEMS_TABLE, select=PUBLIC_FIELDS,
                             filters={"client_id": f"eq.{request['client_id']}", "id": f"in.({','.join(ids)})", "deleted_at": "is.null"},
                             order="scheduled_at.asc", limit=len(ids))
+    from .storage_identity import media_reference_allowed
+    # Preserve the approval itself, but never disclose an inconsistent
+    # managed-media reference through its external bearer link.
+    items = [
+        {**item, "art_url": None}
+        if any(not media_reference_allowed(link, request["client_id"])
+               for link in str(item.get("art_url") or "").split())
+        else item
+        for item in items
+    ]
     events = await sb_select(EVENTS, select="item_id,action,comment,created_at",
                              filters={"request_id": f"eq.{request['id']}"}, order="created_at.desc", limit=500)
     latest: Dict[str, Dict[str, Any]] = {}

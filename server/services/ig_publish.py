@@ -298,6 +298,17 @@ async def _set(item: Dict[str, Any], patch: Dict[str, Any], *, expect: Optional[
 
 async def publish_item(item: Dict[str, Any], *, creds_cache: Dict[str, Any]) -> str:
     from .studio_calendar import AUTO_PUBLISH_CHANNELS, CHANNEL_LABELS
+    # Recheck persisted references at the last boundary before publication.
+    # This also covers old rows that predate the editor's ownership checks.
+    from .storage_identity import media_reference_allowed
+    client_id = item["client_id"]
+    links = str(item.get("art_url") or "").split()
+    options = item.get("reels_options")
+    if isinstance(options, dict) and options.get("cover_url"):
+        links.append(str(options["cover_url"]))
+    if any(not media_reference_allowed(link, client_id) for link in links):
+        await _set(item, {"publish_status": "falhou", "publish_error": "Arquivo fora do armazenamento autorizado desta empresa."})
+        return "falhou"
     channel = str(item.get("channel") or "instagram")
     if channel == "tiktok":
         from fastapi import HTTPException

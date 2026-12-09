@@ -142,7 +142,7 @@ async def commit_import(client_id: str, items: List[Dict[str, Any]], *, approved
         row = {"client_id": client_id, "month": when.date().replace(day=1).isoformat(), "scheduled_at": when.isoformat(),
                "channel": "instagram", "format": item["format"], "title": title,
                "caption_draft": (str(item.get("caption") or "").strip()[:4000] or None),
-               "art_url": clean_art_url(item.get("art_url")), "origin": "importado", "batch_id": batch,
+               "art_url": clean_art_url(item.get("art_url"), client_id=client_id), "origin": "importado", "batch_id": batch,
                "created_by": user_id, "status": "aprovado" if approved else "rascunho"}
         if approved:
             row.update(reviewed_by=f"importado:{user_id}", reviewed_at=now)
