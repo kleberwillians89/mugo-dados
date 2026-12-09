@@ -145,6 +145,9 @@ class TenantAiRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
     def test_limits_and_model_allowlist(self):
         self.assertEqual(ai_runtime.bounded_output_tokens("chat", 9000, "gpt-4.1-mini"), 4096)
+        self.assertEqual(ai_runtime.bounded_output_tokens("mugo_ia", 9000, "gpt-5"), 9000)
+        self.assertEqual(ai_runtime.bounded_output_tokens("mugo_ia", 14000, "gpt-5"), 14000)
+        self.assertEqual(ai_runtime.bounded_output_tokens("mugo_ia", 20000, "gpt-5"), 14000)
         with self.assertRaises(ai_runtime.AiRuntimeError):
             ai_runtime.validate_model("unapproved-model")
 

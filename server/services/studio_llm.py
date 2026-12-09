@@ -127,9 +127,13 @@ async def _llm_json_once(*, instructions: str, prompt: str, schema_name: str, sc
         runtime = await resolve(client_id, requested_model=model)
     except AiRuntimeError as exc:
         raise StudioError(exc.code, exc.message) from None
+    operation = "mugo_ia" if schema_name == "mugo_ia" else "default"
+    for schema_kind in ("matrix", "calendar", "chat"):
+        if schema_kind in schema_name:
+            operation = schema_kind
+            break
     if runtime.provider != "openai":
         from .ai_providers import structured_json
-        operation = "matrix" if "matrix" in schema_name else "calendar" if "calendar" in schema_name else "chat" if "chat" in schema_name else "default"
         try:
             return await structured_json(runtime, instructions=f"{instructions}\n\n{CREATIVE_GUIDANCE}" if guidance else instructions,
                                          prompt=prompt, schema=schema, feature=schema_name, operation=operation,
@@ -151,7 +155,6 @@ async def _llm_json_once(*, instructions: str, prompt: str, schema_name: str, sc
     }
     if _accepts_temperature(chosen):
         payload["temperature"] = temperature
-    operation = "matrix" if "matrix" in schema_name else "calendar" if "calendar" in schema_name else "chat" if "chat" in schema_name else "default"
     payload["max_output_tokens"] = bounded_output_tokens(operation, max_output_tokens, chosen)
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
