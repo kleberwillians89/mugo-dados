@@ -2114,6 +2114,10 @@ ERRORS.update({
     "OCR_PDF_ONLY": (422, "A leitura com IA aceita PDF, JPG, JPEG ou PNG."),
     "IMAGE_UNREADABLE": (422, "Imagem inválida, corrompida ou grande demais para leitura."),
     "OCR_EMPTY": (422, "A IA não conseguiu ler texto nas páginas deste PDF. Confira a qualidade do arquivo ou envie o original."),
+    "MUGO_IA_CONTEXT_TOO_LARGE": (422, "O conteúdo ultrapassou a capacidade do modelo. Divida-o em mensagens menores."),
+    "MUGO_IA_ATTACHMENT_NOT_FOUND": (404, "Anexo não encontrado."),
+    "MUGO_IA_ATTACHMENT_SIZE": (413, "Envie até 2 MB de anexos por mensagem."),
+    "MUGO_IA_ATTACHMENT_TYPE": (422, "Anexe arquivos PDF, PNG ou JPG."),
     "AGENT_QUESTION_EMPTY": (422, "Escreva uma pergunta sobre a marca."),
 })
 
@@ -2299,9 +2303,17 @@ async def clear_brand_agent(client_id: str, authorization: str | None = Header(d
     return {"ok": True}
 
 
+class MugoIAAttachment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=255)
+    data: str = Field(min_length=1)
+
+
 class MugoIAInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    question: str = Field(min_length=1, max_length=1500)
+    question: str = ""
+    conversation_id: Optional[UUID] = None
+    attachments: List[MugoIAAttachment] = Field(default_factory=list, max_length=3)
     # Tela de criação de onde a pessoa chamou a Mugô IA (Briefing, Redação, Social Media…): ela ajuda naquela etapa.
     screen: Optional[str] = Field(default=None, max_length=40)
 
@@ -2316,30 +2328,60 @@ def _person_name(authorization: str | None, uid: str) -> str:
     return " ".join(str(meta.get("full_name") or meta.get("name") or "").split())[:80]
 
 
+@router.get("/mugo-ia/conversations")
+async def list_mugo_ia_conversations(client_id: str, offset: int = Query(default=0, ge=0),
+                                    authorization: str | None = Header(default=None)):
+    from services.mugo_ia import conversations
+    cid = await require_client_read(client_id, authorization)
+    return await conversations(cid, await require_user_id(authorization), offset=offset)
+
+
 @router.get("/mugo-ia")
-async def read_mugo_ia(client_id: str, authorization: str | None = Header(default=None)):
-    """Conversa desta pessoa com a Mugoverso IA desta empresa (privada de cada pessoa)."""
-    from services.mugo_ia import history
+async def read_mugo_ia(client_id: str, conversation_id: Optional[UUID] = None,
+                       offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)):
+    from services.mugo_ia import HISTORY_PAGE, LEGACY_CONVERSATION, history
     from services.market_research import warm
     cid = await require_client_read(client_id, authorization)
-    warm(cid)  # começa a pesquisa de mercado do dia enquanto a pessoa escreve
     uid = await require_user_id(authorization)
+    warm(cid)
     from services.library_knowledge import schedule
-    schedule(cid, user_id=uid)  # e lê os documentos novos da Biblioteca: ninguém precisa abrir o Contexto da Marca antes
-    return {"messages": await history(cid, uid)}
+    schedule(cid, user_id=uid)
+    rows = await history(cid, uid, limit=HISTORY_PAGE + 1, offset=offset,
+                         conversation_id=str(conversation_id or LEGACY_CONVERSATION),
+                         team=await is_agency_user(authorization))
+    return {"messages": rows[-HISTORY_PAGE:], "has_more": len(rows) > HISTORY_PAGE}
+
+
+@router.get("/mugo-ia/{message_id}/attachments/{index}")
+async def download_mugo_ia_attachment(client_id: str, message_id: UUID, index: int,
+                                      authorization: str | None = Header(default=None)):
+    from services.mugo_ia import get_attachment
+    cid = await require_client_read(client_id, authorization)
+    uid = await require_user_id(authorization)
+    try:
+        content = await get_attachment(cid, uid, str(message_id), index)
+    except StudioError as exc:
+        raise _http(exc) from None
+    return Response(content=content, media_type="application/octet-stream",
+                    headers={"Cache-Control": "private, no-store", "Content-Disposition": "attachment",
+                             "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/mugo-ia")
 async def ask_mugo_ia(client_id: str, body: MugoIAInput, authorization: str | None = Header(default=None)):
     """Pergunta à Mugoverso IA: lê todo o contexto deste cliente (e só dele). O que é só da equipe não vai para o cliente."""
-    from services.mugo_ia import ask
+    from services.mugo_ia import ATTACHMENT_BYTES, LEGACY_CONVERSATION, ask
     from services.library_knowledge import schedule
     cid = await require_client_read(client_id, authorization)
     uid = await require_user_id(authorization)
     team = await is_agency_user(authorization)
     schedule(cid, user_id=uid)  # chamada de dentro de uma tela (Pedir à Mugô IA): também lê o que é novo na Biblioteca
     try:
-        return {"ok": True, **await ask(cid, uid, body.question, team=team, person=_person_name(authorization, uid), screen=body.screen)}
+        if sum(len(item.data) for item in body.attachments) > 4 * ((ATTACHMENT_BYTES + 2) // 3) + 8:
+            raise StudioError("MUGO_IA_ATTACHMENT_SIZE")
+        return {"ok": True, **await ask(cid, uid, body.question, team=team, person=_person_name(authorization, uid),
+                                       screen=body.screen, conversation_id=str(body.conversation_id or LEGACY_CONVERSATION),
+                                       attachments=[item.model_dump() for item in body.attachments])}
     except StudioError as exc:
         raise _known(exc) from None
 
@@ -2367,10 +2409,11 @@ async def create_from_mugo_ia(client_id: str, message_id: UUID, item: int = 0, b
 
 
 @router.delete("/mugo-ia")
-async def clear_mugo_ia(client_id: str, authorization: str | None = Header(default=None)):
-    from services.mugo_ia import clear
+async def clear_mugo_ia(client_id: str, conversation_id: Optional[UUID] = None,
+                        authorization: str | None = Header(default=None)):
+    from services.mugo_ia import LEGACY_CONVERSATION, clear
     cid = await require_client_read(client_id, authorization)
-    await clear(cid, await require_user_id(authorization))
+    await clear(cid, await require_user_id(authorization), str(conversation_id or LEGACY_CONVERSATION))
     return {"ok": True}
 
 

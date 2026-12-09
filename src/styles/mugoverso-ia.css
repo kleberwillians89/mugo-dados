@@ -140,3 +140,17 @@
 .miaCreateButton input{min-height:38px;border-radius:10px;border:1px solid var(--border-subtle,#d9dde1);padding:0 10px;font:inherit;color:var(--text-primary,#15181b)}
 .miaCreateButton small{grid-column:1/-1;color:var(--text-muted,#6b7075)}
 @media(max-width:640px){.miaCreateButton{grid-template-columns:1fr}}
+
+.miaHistory{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:12px}
+.miaHistory select{flex:1;min-width:120px;max-width:100%;padding:7px 12px;border:1px solid var(--mia-line);border-radius:10px;background:var(--mia-soft);color:var(--mia-ink);font:inherit;font-size:13px}
+.miaGhost:disabled,.miaAttach:disabled{opacity:.45;cursor:default}
+.miaEarlier{display:flex;margin:0 auto 24px}
+.miaComposer textarea{min-width:0}
+.miaAttach{flex:none;display:grid;place-items:center;width:36px;height:38px;padding:0;border:0;border-radius:50%;background:var(--mia-soft);color:var(--mia-accent);cursor:pointer}
+.miaUser:has(.miaAttachments){flex-direction:column;align-items:flex-end;gap:6px}
+.miaAttachments{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0;max-width:100%}
+.miaAttachments li{display:flex;align-items:center;gap:6px;max-width:100%;overflow-wrap:anywhere;border-radius:10px;background:var(--mia-soft);padding:5px 10px;color:var(--mia-muted);font-size:13px}
+.miaAttachments svg{flex:none}
+.miaAttachments button{display:grid;place-items:center;flex:none;padding:3px;border:0;background:transparent;color:inherit;cursor:pointer}
+.miaPending{margin-bottom:8px}
+.miaAttachments .miaDownload{display:block;min-width:0;text-align:left;text-decoration:underline;overflow-wrap:anywhere}

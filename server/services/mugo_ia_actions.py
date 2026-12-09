@@ -149,6 +149,8 @@ async def execute(client_id: str, message_id: str, *, user_id: str, author: str 
                   edits: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     message = await _message(client_id, user_id, message_id)
     meta = dict(message.get("meta") or {})
+    if meta.get("team") is True and not team:
+        raise StudioError("MUGO_IA_ACTION_NOT_FOUND", "Proposta não encontrada.")
     actions = _actions(meta)
     if not 0 <= item < len(actions) or actions[item].get("tipo") not in ROUTES:
         raise StudioError("MUGO_IA_ACTION_NOT_FOUND", "Essa resposta não tem nada para criar.")

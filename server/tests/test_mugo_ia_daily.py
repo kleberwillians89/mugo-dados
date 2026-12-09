@@ -63,7 +63,7 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
              patch.object(mi, "_client_name", AsyncMock(return_value="Curavino")), \
              patch("services.mugo_ia_web.research", AsyncMock(return_value={"status": "not_needed", "sources": []})), \
              patch("services.studio_engines.throttle"), patch("services.studio_llm.llm_json", llm), \
-             patch.object(mi, "sb_insert", AsyncMock(return_value={"id": "m"})):
+             patch.object(mi, "sb_insert_many", AsyncMock(return_value={"id": "m"})):
             return await mi.ask("curavino", "u1", "quanto eu vendi hoje e qual meu roas dos ultimos 10 dias", team=True)
 
     async def test_cut_answer_is_retried_with_more_room(self):
