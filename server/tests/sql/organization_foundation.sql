@@ -415,7 +415,7 @@ begin
 end $$;
 reset role;
 do $$ begin
- assert not has_function_privilege('authenticated','public.provision_organization_member(uuid,uuid,uuid,text,uuid)','EXECUTE');
+ assert not has_function_privilege('authenticated','public.provision_organization_member(uuid,uuid,uuid,text,uuid,jsonb,boolean)','EXECUTE');
  assert not has_table_privilege('service_role','public.organization_provisioning','INSERT');
 end $$;
 select 'organization direct provisioning assertions passed' as result;
@@ -802,3 +802,141 @@ begin
 end $$;
 reset role;
 select 'organization display-name projection assertions passed' as result;
+
+-- Direct creation with planned company access, server-verified first access,
+-- platform test-account waiver, cancellation and in-app invitation delivery.
+set role service_role;
+do $$
+declare
+ org uuid; admin uuid:='15151515-1515-4515-8515-151515151515'; root uuid:='66666666-6666-4666-8666-666666666666';
+ result jsonb;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ begin perform public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000001','mgi-bad-000000000001',null,'[{"client_id":"org-unit-b","codes":["meta.view"]}]'); raise exception 'non-independent planned'; exception when insufficient_privilege then null; end;
+ begin perform public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000001','mgi-bad-000000000001',null,'[{"client_id":"foreign","codes":["meta.view"]}]'); raise exception 'foreign planned'; exception when insufficient_privilege then null; end;
+ begin perform public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000001','mgi-bad-000000000001',null,'[{"client_id":"org-unit-e","codes":["team.edit"]}]'); raise exception 'team.edit planned'; exception when insufficient_privilege then null; end;
+ begin perform public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000001','mgi-bad-000000000001',null,'[{"client_id":"org-unit-e","codes":["meta.view"],"role":"client_admin"}]'); raise exception 'extra planned key'; exception when invalid_parameter_value then null; end;
+ begin perform public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000001','mgi-bad-000000000001',null,'[{"client_id":"org-unit-e","codes":["meta.view"],"departments":["Diretoria"]}]'); raise exception 'unknown department'; exception when invalid_parameter_value then null; end;
+ begin perform public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000001','mgi-bad-000000000001',null,null,true); raise exception 'local waiver'; exception when insufficient_privilege then null; end;
+ assert not exists(select 1 from public.organization_provisioning where request_id='cccccccc-0000-4000-8000-000000000001');
+ result:=public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000002','mgi-func-0000000000a2',null,
+   '[{"client_id":"org-unit-e","codes":["meta.view"],"departments":["Mídia"]}]');
+ assert (result->>'new_reservation')::boolean and result->>'first_access'='required';
+ assert (select planned_access->0->>'client_id'='org-unit-e' from public.organization_provisioning where request_id='cccccccc-0000-4000-8000-000000000002');
+ result:=public.provision_organization_member(org,root,'cccccccc-0000-4000-8000-000000000003','mgi-demo-0000000000a3',null,null,true);
+ assert result->>'first_access'='waived_for_test';
+ result:=public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000004','mgi-skip-0000000000a4',null,'[{"client_id":"org-unit-e","codes":["meta.view"]}]');
+ result:=public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000005','mgi-cancel-0000000000a5',null,null);
+end $$;
+reset role;
+insert into auth.users(id,email,email_confirmed_at) values
+ ('a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2','mgi-func-0000000000a2@acesso.mugo.ag',now()),
+ ('a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3','mgi-demo-0000000000a3@acesso.mugo.ag',now()),
+ ('a4a4a4a4-a4a4-4a4a-8a4a-a4a4a4a4a4a4','mgi-skip-0000000000a4@acesso.mugo.ag',now()),
+ ('a5a5a5a5-a5a5-4a5a-8a5a-a5a5a5a5a5a5','mgi-cancel-0000000000a5@acesso.mugo.ag',now());
+set role service_role;
+do $$
+declare
+ org uuid; other uuid; admin uuid:='15151515-1515-4515-8515-151515151515'; root uuid:='66666666-6666-4666-8666-666666666666';
+ func uuid:='a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2'; demo uuid:='a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3';
+ skip uuid:='a4a4a4a4-a4a4-4a4a-8a4a-a4a4a4a4a4a4'; cancel uuid:='a5a5a5a5-a5a5-4a5a-8a5a-a5a5a5a5a5a5';
+ result jsonb;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ select id into other from public.organizations where name='Outra organização';
+ perform public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000002','mgi-func-0000000000a2',func);
+ perform public.provision_organization_member(org,root,'cccccccc-0000-4000-8000-000000000003','mgi-demo-0000000000a3',demo);
+ perform public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000004','mgi-skip-0000000000a4',skip);
+ perform public.provision_organization_member(org,admin,'cccccccc-0000-4000-8000-000000000005','mgi-cancel-0000000000a5',cancel);
+ -- Pending: no rights, and the identity is quarantined from every writer.
+ assert not exists(select 1 from public.client_memberships where user_id in (func,demo,skip,cancel));
+ result:=public.read_organization_first_access(func,array[org]);
+ assert (result->>'pending')::boolean and result->>'login'='mgi-func-0000000000a2' and result::text not like '%planned%';
+ assert not (public.read_organization_first_access(func,array[other])->>'pending')::boolean;
+ -- No login yet: the server cannot have verified a password change.
+ begin perform public.complete_organization_first_access(func,array[org],array['org-unit-e'],'password_changed'); raise exception 'completed without sign-in'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+update auth.users set last_sign_in_at=now() where id in ('a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2','a4a4a4a4-a4a4-4a4a-8a4a-a4a4a4a4a4a4','a5a5a5a5-a5a5-4a5a-8a5a-a5a5a5a5a5a5');
+set role service_role;
+do $$
+declare
+ org uuid; other uuid; admin uuid:='15151515-1515-4515-8515-151515151515';
+ func uuid:='a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2'; demo uuid:='a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3';
+ skip uuid:='a4a4a4a4-a4a4-4a4a-8a4a-a4a4a4a4a4a4'; cancel uuid:='a5a5a5a5-a5a5-4a5a-8a5a-a5a5a5a5a5a5';
+ result jsonb; audits int;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ select id into other from public.organizations where name='Outra organização';
+ begin perform public.complete_organization_first_access(func,array[other],array['org-unit-e'],'password_changed'); raise exception 'org outside pilot'; exception when insufficient_privilege then null; end;
+ begin perform public.complete_organization_first_access(func,array[org],array['org-unit-e'],'waived_for_test'); raise exception 'waiver forged'; exception when insufficient_privilege then null; end;
+ begin perform public.complete_organization_first_access(demo,array[org],array[]::text[],'password_changed'); raise exception 'waived mode mismatch'; exception when insufficient_privilege then null; end;
+ begin perform public.complete_organization_first_access(admin,array[org],array[]::text[],'password_changed'); raise exception 'non-provisioned completed'; exception when insufficient_privilege then null; end;
+ select count(*) into audits from public.organization_audit_events where organization_id=org;
+ result:=public.complete_organization_first_access(func,array[org],array['org-unit-e'],'password_changed');
+ assert result->'applied'='["org-unit-e"]'::jsonb and result->'skipped'='[]'::jsonb, result::text;
+ assert (select status='active' and version=2 from public.organization_memberships where organization_id=org and user_id=func);
+ assert (select organization_origin=org and role='viewer' and not access_total from public.client_memberships where user_id=func and client_id='org-unit-e');
+ assert (select array_agg(permission_code)=array['meta.view'] from public.client_member_permissions where user_id=func);
+ assert (select array_agg(department)=array['Mídia'] from public.tenant_member_departments where user_id=func and client_id='org-unit-e');
+ assert not exists(select 1 from public.client_memberships where user_id=func and client_id<>'org-unit-e');
+ assert exists(select 1 from public.organization_audit_events where organization_id=org and event_type='first_access_completed' and target_id=func::text and after_state->>'mode'='password_changed');
+ assert (select count(*) from public.organization_audit_events where organization_id=org)=audits+3;
+ assert (public.complete_organization_first_access(func,array[org],array['org-unit-e'],'password_changed')->>'already_completed')::boolean;
+ assert not (public.read_organization_first_access(func,array[org])->>'pending')::boolean;
+ -- Commercial allowlist not enabled: account active, grant skipped and reported.
+ result:=public.complete_organization_first_access(skip,array[org],array[]::text[],'password_changed');
+ assert result->'applied'='[]'::jsonb and result->'skipped'->0->>'reason'='not_enabled';
+ assert not exists(select 1 from public.client_memberships where user_id=skip);
+ -- Platform test account: explicit waiver, no sign-in required.
+ result:=public.complete_organization_first_access(demo,array[org],array[]::text[],'waived_for_test');
+ assert result->>'status'='completed';
+ assert exists(select 1 from public.organization_audit_events where event_type='first_access_completed' and target_id=demo::text and after_state->>'mode'='waived_for_test');
+ -- Cancelled: stays quarantined forever; cannot be completed or receive rights.
+ begin perform public.cancel_organization_provisioning(org,'13131313-1313-4313-8313-131313131313','cccccccc-0000-4000-8000-000000000005'); raise exception 'employee cancelled'; exception when insufficient_privilege then null; end;
+ begin perform public.cancel_organization_provisioning(other,admin,'cccccccc-0000-4000-8000-000000000005'); raise exception 'foreign cancel'; exception when insufficient_privilege then null; end;
+ assert public.cancel_organization_provisioning(org,admin,'cccccccc-0000-4000-8000-000000000005')->>'status'='cancelled';
+ begin perform public.cancel_organization_provisioning(org,admin,'cccccccc-0000-4000-8000-000000000002'); raise exception 'completed cancelled'; exception when insufficient_privilege then null; end;
+ begin perform public.complete_organization_first_access(cancel,array[org],array[]::text[],'password_changed'); raise exception 'cancelled completed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+do $$ begin
+ begin
+  insert into public.client_memberships(user_id,client_id,role,status) values('a5a5a5a5-a5a5-4a5a-8a5a-a5a5a5a5a5a5','legacy','viewer','active');
+  raise exception 'cancelled identity granted by legacy writer';
+ exception when insufficient_privilege then null; end;
+ begin
+  update auth.users set email='other@example.test' where id='a5a5a5a5-a5a5-4a5a-8a5a-a5a5a5a5a5a5';
+  raise exception 'cancelled identity e-mail changed';
+ exception when insufficient_privilege then null; end;
+end $$;
+-- In-app invitation delivery to the verified e-mail, without the secret.
+insert into auth.users(id,email,email_confirmed_at) values
+ ('b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1','convidado@example.test',now()),
+ ('b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2','naoconfirmado@example.test',null);
+set role service_role;
+do $$
+declare org uuid; other uuid; admin uuid:='15151515-1515-4515-8515-151515151515'; result jsonb;
+begin
+ select id into org from public.organizations where name='Other invite fixture';
+ select id into other from public.organizations where name='Outra organização';
+ perform public.create_organization_invitation(org,admin,'Convidado@Example.test',repeat('0',63)||'1');
+ perform public.create_organization_invitation(org,admin,'naoconfirmado@example.test',repeat('0',63)||'2');
+ result:=public.list_my_organization_invitations('b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1',array[org]);
+ assert jsonb_array_length(result->'invitations')=1 and result->'invitations'->0->>'organization_id'=org::text;
+ assert result::text not like '%cccc%' and result::text not like '%token%' and result::text not like '%example.test%';
+ assert public.list_my_organization_invitations('b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1',array[other])->'invitations'='[]'::jsonb;
+ assert public.list_my_organization_invitations('b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2',array[org])->'invitations'='[]'::jsonb;
+ assert public.list_my_organization_invitations(admin,array[org])->'invitations'='[]'::jsonb;
+end $$;
+reset role;
+do $$ begin
+ assert not has_function_privilege('authenticated','public.complete_organization_first_access(uuid,uuid[],text[],text)','EXECUTE');
+ assert not has_function_privilege('anon','public.complete_organization_first_access(uuid,uuid[],text[],text)','EXECUTE');
+ assert not has_function_privilege('authenticated','public.read_organization_first_access(uuid,uuid[])','EXECUTE');
+ assert not has_function_privilege('authenticated','public.cancel_organization_provisioning(uuid,uuid,uuid)','EXECUTE');
+ assert not has_function_privilege('authenticated','public.list_my_organization_invitations(uuid,uuid[])','EXECUTE');
+ assert not has_function_privilege('service_role','mugo_organization_private.normalize_planned_access(uuid,jsonb)','EXECUTE');
+ assert not has_table_privilege('service_role','public.organization_provisioning','UPDATE');
+end $$;
+select 'organization direct creation and first access assertions passed' as result;

@@ -50,6 +50,11 @@ class ClientChange(BaseModel):
     status: Literal["active", "inactive"]
 
 
+def _operational_ids() -> set[str]:
+    from services.organization_provisioning import OPERATIONAL_ENV, _uuid_set
+    return _uuid_set(OPERATIONAL_ENV)
+
+
 def _pilot_ids() -> set[str]:
     allowed = set()
     for value in os.getenv(PILOT_ENV, "").split(","):
@@ -128,6 +133,66 @@ async def my_management_contexts(authorization: str | None = Header(default=None
     ):
         raise HTTPException(503, "Organizações indisponíveis.")
     return {"organizations": [{"organization_id": row["organization_id"], "name": row["name"], "role": row["role"]} for row in rows]}
+
+
+class FirstAccessChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=8, max_length=200)
+    new_password_confirmation: str = Field(min_length=8, max_length=200)
+
+
+def _access_error(exc) -> HTTPException:
+    # Stable, sanitized messages only; never echo credentials.
+    return HTTPException(exc.status_code, exc.message)
+
+
+@router.get("/first-access")
+async def first_access_state(authorization: str | None = Header(default=None)):
+    allowed = sorted(_pilot_ids())
+    if not allowed:
+        return {"pending": False}
+    actor = await _verified_actor(authorization)
+    state = await _call("read_organization_first_access", {"p_actor": actor, "p_allowed_orgs": allowed})
+    if state.get("pending") is not True:
+        return {"pending": False}
+    return {"pending": True, "organization_name": state.get("organization_name"), "login": state.get("login"),
+            "first_access": state.get("first_access")}
+
+
+@router.post("/first-access")
+async def complete_first_access(body: FirstAccessChange, authorization: str | None = Header(default=None)):
+    from services.client_access import AccessError
+    from services.organization_provisioning import complete_first_access as complete
+
+    allowed = sorted(_pilot_ids())
+    if not allowed:
+        raise HTTPException(404, "Recurso indisponível.")
+    try:
+        user = await get_user_from_bearer(authorization)
+    except Exception:
+        raise HTTPException(503, "Não foi possível validar o acesso.") from None
+    if not user:
+        raise HTTPException(401, "Autenticação obrigatória.")
+    try:
+        return await complete(call=_call, user=user, authorization=authorization,
+                              current_password=body.current_password, new_password=body.new_password,
+                              confirmation=body.new_password_confirmation, allowed_orgs=allowed)
+    except AccessError as exc:
+        raise _access_error(exc) from None
+
+
+@router.get("/invitations/mine")
+async def my_invitations(authorization: str | None = Header(default=None)):
+    allowed = sorted(_pilot_ids())
+    if not allowed:
+        return {"invitations": []}
+    actor = await _verified_actor(authorization)
+    result = await _call("list_my_organization_invitations", {"p_actor": actor, "p_allowed_orgs": allowed})
+    rows = result.get("invitations")
+    if not isinstance(rows, list) or any(not isinstance(r, dict) or r.get("organization_id") not in allowed for r in rows):
+        raise HTTPException(503, "Convites indisponíveis.")
+    return {"invitations": [{k: r.get(k) for k in ("invitation_id", "organization_id", "organization_name", "expires_at")} for r in rows]}
 
 
 @router.get("/{organization_id}/overview")
@@ -209,8 +274,7 @@ async def operational_state(organization_id: UUID, user_id: UUID,
                             actor: str = Depends(pilot_actor)):
     # This is a classification for the existing Cadastro, not a permission
     # evaluator or a new way to access an operational tenant.
-    from services.commercial_access import pilot_selected
-    from services.commercial_delegation import eligible_codes
+    from services.organization_provisioning import editable_codes
     from services.team_access import catalog_payload
     from services.member_departments import DEPARTMENTS
 
@@ -220,22 +284,17 @@ async def operational_state(organization_id: UUID, user_id: UUID,
     })
     if result.get("organization_id") != str(organization_id) or result.get("user_id") != str(user_id) or not isinstance(result.get("clients"), list):
         raise HTTPException(503, "Cadastro indisponível.")
-    writer_enabled = str(organization_id) in {value.strip() for value in os.getenv("ORGANIZATION_OPERATIONAL_PILOT_IDS", "").split(",")}
     catalog = catalog_payload()
     clients = []
     for original in result["clients"]:
         if not isinstance(original, dict) or not isinstance(original.get("client_id"), str):
             raise HTTPException(503, "Cadastro indisponível.")
+        codes = editable_codes(str(organization_id), original) if (
+            actor != str(user_id) and original.get("state") in {"unassigned", "organization_managed"}) else set()
         row = dict(original)
-        modules = row.pop("contract_modules", None)
+        row.pop("contract_modules", None)
+        writer_enabled = str(organization_id) in _operational_ids()
         scoped = writer_enabled and actor != str(user_id) and row.get("operation_mode") == "independent" and row.get("membership_guard_enabled") is True
-        codes = set()
-        if (scoped and row.get("state") in {"unassigned", "organization_managed"}
-                and pilot_selected(row["client_id"]) and isinstance(modules, list)):
-            try:
-                codes = set(eligible_codes(modules)) - {"team.view", "team.edit", "social_report.generate"}
-            except (ValueError, TypeError):
-                pass
         row["editable_permissions"] = [
             {"code": p["code"], "module": p["module"], "label": p["label"]}
             for p in catalog["permissions"] if p["code"] in codes
@@ -298,3 +357,70 @@ async def change_operational_access(organization_id: UUID, user_id: UUID, client
         })
     finally:
         invalidate(client_id, str(user_id))
+
+
+class PlannedAccess(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    client_id: str = Field(min_length=1, max_length=120)
+    codes: list[str] = Field(min_length=1, max_length=40)
+    departments: list[str] = Field(default_factory=list, max_length=11)
+
+
+class MemberCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    request_id: str = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+    name: str = Field(min_length=1, max_length=120)
+    login: str = Field(min_length=3, max_length=14)
+    password: str = Field(min_length=8, max_length=200)
+    password_confirmation: str = Field(min_length=8, max_length=200)
+    companies: list[PlannedAccess] = Field(default_factory=list, max_length=50)
+    waive_first_access: bool = False
+
+
+@router.get("/{organization_id}/provisioning-options")
+async def provisioning_options(organization_id: UUID, actor: str = Depends(pilot_actor)):
+    from services.organization_provisioning import editable_codes
+    from services.team_access import catalog_payload
+    from services.member_departments import DEPARTMENTS
+    from services.organization_provisioning import waiver_allowed
+
+    result = await _call("read_organization_provisioning_options", {"p_org": str(organization_id), "p_actor_id": actor})
+    if result.get("organization_id") != str(organization_id) or not isinstance(result.get("clients"), list):
+        raise HTTPException(503, "Cadastro indisponível.")
+    catalog = catalog_payload()
+    clients = []
+    for row in result["clients"]:
+        if not isinstance(row, dict) or not isinstance(row.get("client_id"), str):
+            raise HTTPException(503, "Cadastro indisponível.")
+        codes = editable_codes(str(organization_id), row)
+        clients.append({"client_id": row["client_id"], "name": row.get("name"),
+                        "editable_permissions": [{"code": p["code"], "module": p["module"], "label": p["label"]}
+                                                 for p in catalog["permissions"] if p["code"] in codes],
+                        "department_options": list(DEPARTMENTS) if codes else []})
+    return {"organization_id": str(organization_id), "clients": clients,
+            "waiver_available": waiver_allowed(str(organization_id))}
+
+
+@router.post("/{organization_id}/members", status_code=201)
+async def create_member(organization_id: UUID, body: MemberCreate, actor: str = Depends(pilot_actor)):
+    from services.client_access import AccessError
+    from services.organization_provisioning import create_member as create
+
+    clients = [item.client_id for item in body.companies]
+    if len(set(clients)) != len(clients):
+        raise HTTPException(422, "Confira as empresas informadas.")
+    try:
+        return await create(call=_call, organization_id=str(organization_id), actor_id=actor,
+                            request_id=str(UUID(body.request_id)), name=body.name, alias=body.login,
+                            password=body.password, confirmation=body.password_confirmation,
+                            planned=[item.model_dump() for item in body.companies],
+                            waive=body.waive_first_access, allowed_orgs=sorted(_pilot_ids()))
+    except AccessError as exc:
+        raise _access_error(exc) from None
+
+
+@router.post("/{organization_id}/provisioning/{request_id}/cancel")
+async def cancel_provisioning(organization_id: UUID, request_id: UUID, actor: str = Depends(pilot_actor)):
+    return await _call("cancel_organization_provisioning", {
+        "p_org": str(organization_id), "p_actor_id": actor, "p_request_id": str(request_id),
+    })
