@@ -29,7 +29,7 @@ beforeEach(()=>{
 });
 afterEach(()=>{act(()=>root.unmount());host.remove();vi.resetAllMocks();});
 const show=async(node:React.ReactNode)=>{await act(async()=>root.render(node));await act(async()=>{});};
-const click=async(label:string)=>{const btn=[...host.querySelectorAll("button")].find(b=>b.textContent===label);expect(btn).toBeTruthy();await act(async()=>btn!.click());};
+const click=async(label:string)=>{const btn=[...host.querySelectorAll("button")].find(b=>b.textContent===label||b.querySelector(".orgExecutiveCompanyName")?.textContent===label);expect(btn).toBeTruthy();await act(async()=>btn!.click());};
 describe("Organization workspace",()=>{
   it("manager sees portfolio only, without fetching the roster or operational state",async()=>{
     await show(<OrganizationWorkspace organization={{...org,role:"organization_manager"}} userId="manager"/>);
@@ -39,7 +39,7 @@ describe("Organization workspace",()=>{
     expect(api.readOrganizationRoster).not.toHaveBeenCalled();
     expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
     expect(host.querySelector("a")).toBeNull();
-    expect(host.textContent).toContain("Visão consolidada");
+    expect(host.textContent).toContain("Indicadores operacionais");
     expect(host.textContent).toContain("Refações solicitadas pelo cliente");
     expect(host.textContent).not.toContain("Aprovados × alterações");
     expect(host.textContent).not.toContain("Fee mensal");
@@ -111,4 +111,43 @@ it("opens a company only with a separately authorized operational membership",as
   await show(<OrganizationWorkspace organization={org} userId="admin" operationalClientIds={["shop1"]} onOpenCompany={openCompany}/>);
   await click("Acessar Dashboard da empresa");
   expect(openCompany).toHaveBeenCalledWith("shop1");
+});
+
+it("shows a clearly labelled synthetic portfolio without consulting private finance",async()=>{
+  const demoOrg="9e5a0000-0000-4000-8000-000000000001";
+  const ids=["demo-rede-shopping-1","demo-rede-shopping-2"];
+  api.readOrganizationExecutive.mockImplementationOnce((_actor,org,month)=>Promise.resolve({organization_id:org,month,
+    clients:ids.map((id,i)=>({client_id:id,name:"Shopping "+(i+1),status:"active",metrics:{registered_deliveries:i?70:45,registered_client_requests:i?21:4,unclassified_completed_tasks:0,media_spend_cents:i?4000000:5000000,coverage:"demo"}})),
+    demo_finance:{management_model:"network",portfolio_direct_cost_cents:3100000,companies:ids.map((id,i)=>({client_id:id,fee_cents:i?2000000:2500000,margin_bps:i?-500:6000,planned_work_count:i?45:50,team_size:i?8:5,fte_bps:i?55000:25000})),external_revenue_cents:4500000,external_direct_cost_cents:3100000,external_contribution_cents:1400000,external_margin_bps:3111,unique_allocated_workers:8}}));
+  await show(<OrganizationWorkspace organization={{organization_id:demoOrg,name:"Rede Shopping",role:"organization_admin"}} userId="demo-viewer"/>);
+  expect(host.textContent).toContain("Ambiente demonstrativo · dados fictícios");
+  expect(host.textContent).toContain("Indicadores financeiros");
+  expect(host.textContent).not.toContain("Receita própria");
+  await click("Operacional");
+  expect(host.textContent).toContain("Trabalhos executados");
+  expect(host.textContent).not.toContain("Cobertura parcial");
+  expect(readFinance).not.toHaveBeenCalled();
+  await click("Shopping 2");
+  expect(host.textContent).toContain("25 acima do planejamento");
+  expect(host.textContent).not.toContain("Margem");
+  expect(host.textContent).not.toContain("Acessar Dashboard da empresa");
+});
+
+it("compares ten agency clients by one measure, preserves selection across tabs and hides unknown margin",async()=>{
+  const ids=Array.from({length:10},(_,i)=>"client-"+i);
+  api.readOrganizationExecutive.mockImplementationOnce((_actor,org,month)=>Promise.resolve({organization_id:org,month,
+    clients:ids.map((id,i)=>({client_id:id,name:"Cliente "+i,status:"active",metrics:{registered_deliveries:i+1,registered_client_requests:i,unclassified_completed_tasks:0,media_spend_cents:null,coverage:"partial"}}))}));
+  vi.mocked(readFinance).mockImplementationOnce(async(_actor,org,month)=>({organization_id:org,month,snapshot:{management_model:"agency",roster_reviewed:true},calculated:{management_model:"agency",companies:ids.map((id,i)=>({client_id:id,fee_cents:2000000,media_spend_cents:5000000,media_revenue_cents:750000,own_revenue_cents:2750000,margin_bps:i===0?-500:i===9?null:i*100,team_size:5,fte_bps:25000,contracted_work_count:45})),external_revenue_cents:27500000,unique_allocated_workers:8}} as unknown as Awaited<ReturnType<typeof readFinance>>));
+  await show(<OrganizationWorkspace organization={org} userId="admin"/>);
+  expect(host.textContent).toContain("Indicadores financeiros");
+  expect(host.querySelectorAll(".orgExecutiveCompany")).toHaveLength(10);
+  expect(host.querySelector(".orgExecutiveTrack.is-diverging")).not.toBeNull();
+  expect(host.querySelector(".orgExecutiveCompany:last-child")?.textContent).toContain("Cliente 9");
+  await click("Cliente 0");
+  expect(host.textContent).toContain("Receita adicional sobre mídia");
+  await click("Operacional");
+  expect(host.textContent).toContain("Trabalhos contratados");
+  expect(host.textContent).not.toContain("Receita própria total");
+  expect(host.querySelector(".orgExecutiveCompany[aria-pressed=true]")?.textContent).toContain("Cliente 0");
+  expect(host.querySelector("table")).toBeNull();
 });

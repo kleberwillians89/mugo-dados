@@ -86,3 +86,44 @@ moeda, conta e cobertura. Nenhum valor fictício substitui dados ausentes.
 Esta entrega continua draft, não aplicar 000231/000232 nem habilitar
 financeiro até a homologação; a cobertura desses indicadores precisa ser
 resolvida antes do aceite comercial.
+
+
+## Rede Shopping — demonstração exclusivamente sintética
+
+Cenário fixo de leitura, identificado na interface em todas as competências.
+Somente o UUID reservado da Rede Shopping com exatamente as duas unidades
+ativas reservadas pode recebê-lo, e somente depois da autorização normal
+do RPC gerencial. Nenhuma linha é gravada em cadastro financeiro, nenhuma
+identidade real é usada, nenhum acesso é concedido, e nenhuma chamada de
+mídia é efetuada. O cálculo usa a função financeira existente sobre oito
+profissionais fictícios em memória, retornando apenas agregados. A origem
+fictícia nunca é aplicada a uma carteira real ou mista. Os valores reais
+não preenchidos continuam ausentes; o financeiro real depende de sua
+autorização explícita. O cenário demonstra a comparação do escopo
+contratado e não certifica a cobertura dos indicadores operacionais reais.
+
+## Visão Financeiro / Operacional — modelo aprovado
+
+O comparativo apresenta uma métrica por vez, com barras horizontais,
+ordenamento, busca por nome e detalhe individual. Valores negativos
+aparecem à esquerda do zero; valores ausentes não são zero. A visualização
+financeira depende da autorização financeira ou do cenário sintético
+isolado já documentado. O dashboard permanece somente leitura.
+
+O modelo gerencial é declarado no cadastro financeiro da competência
+(`agency` ou `network`); não se presume um tipo para dados reais. O tipo
+fica na revisão histórica, e não altera outras competências. A rede usa
+centros internos, sem fee, comissão ou margem contratual; o escopo vira
+planejamento opcional de entregas. A Rede Shopping demonstra esse modelo
+com R$ 31 mil de custos diretos e R$ 90 mil de mídia, sem receita fictícia
+de agência. Para agência, a remuneração adicional de mídia pode ser
+inexistente, incluída no fee ou percentual sobre base contratual declarada.
+O cálculo em centavos arredonda a remuneração uma única vez, e a margem
+usa receita própria (fee + remuneração adicional), nunca a verba de mídia.
+Termos desconhecidos não produzem receita ou margem definitiva. O
+investimento declarado no mês é separado dos demais custos diretos; a
+base da comissão é declarada separadamente, pois pode divergir do gasto.
+Não inferir moeda, base de remuneração, cobertura ou percentual pelas
+integrações. A automação das métricas reais continua pendente. Nenhuma
+nova migration é necessária para os campos opcionais do snapshot JSON
+versionado. Nenhuma alteração no fluxo operacional.

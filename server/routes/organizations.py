@@ -237,7 +237,8 @@ async def executive(organization_id: UUID, month: date, actor: str = Depends(pil
     })
     if result.get("organization_id") != str(organization_id) or result.get("month") != month.strftime("%Y-%m"):
         raise HTTPException(503, "Dashboard indisponível.")
-    return result
+    from services.rede_shopping_executive import scenario
+    return scenario(result, month)
 
 
 async def finance_actor(organization_id: UUID, authorization: str | None = Header(default=None)) -> str:

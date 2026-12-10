@@ -88,3 +88,33 @@ class FinanceTests(unittest.TestCase):
         for v in (-1,1.5,True,1000001):
             with self.assertRaises(ValidationError):c("x",contracted_work_count=v)
         with self.assertRaises(ValidationError):c("x",None,kind="internal",contracted_work_count=5)
+
+
+    def test_agency_commission_uses_explicit_base_not_media_spend(self):
+        snap=MonthlyFinance(month=date(2026,12,1),management_model="agency",roster_reviewed=True,
+          workers=[w(cost=2100000,alloc=[a("x",10000)])],
+          companies=[c("x",2000000,media_spend_cents=6000000,media_remuneration="percentage",media_rate_bps=1500,media_base_cents=5000000)])
+        r=calculate_month(snap,company_ids={"x"},worker_ids={A})
+        self.assertEqual(r["external_revenue_cents"],2750000)
+        self.assertEqual(r["external_media_revenue_cents"],750000)
+        self.assertEqual(r["external_contribution_cents"],650000)
+        self.assertEqual(r["external_margin_bps"],2364)
+        self.assertEqual(r["portfolio_media_spend_cents"],6000000)
+
+    def test_agency_missing_terms_vs_included(self):
+        for mode,expected in [(None,None),("included",500000),("none",500000),("percentage",None)]:
+            snap=MonthlyFinance(month=date(2026,12,1),management_model="agency",roster_reviewed=True,companies=[c("x",media_remuneration=mode)])
+            r=calculate_month(snap,company_ids={"x"},worker_ids=set())
+            self.assertEqual(r["external_revenue_cents"],expected)
+
+    def test_network_never_has_fake_fee_or_commission(self):
+        with self.assertRaises(ValidationError):
+            MonthlyFinance(month=date(2026,12,1),management_model="network",companies=[c("x")])
+        for kw in ({"media_remuneration":"included"},{"media_rate_bps":1000},{"target_margin_bps":1000}):
+            with self.assertRaises(ValidationError):c("x",None,kind="internal",**kw)
+        snap=MonthlyFinance(month=date(2026,12,1),management_model="network",roster_reviewed=True,companies=[c("x",None,other=100000,kind="internal",media_spend_cents=300000,planned_work_count=50)])
+        r=calculate_month(snap,company_ids={"x"},worker_ids=set())
+        self.assertIsNone(r["external_revenue_cents"])
+        self.assertIsNone(r["external_margin_bps"])
+        self.assertEqual(r["portfolio_direct_cost_cents"],100000)
+        self.assertEqual(r["portfolio_media_spend_cents"],300000)

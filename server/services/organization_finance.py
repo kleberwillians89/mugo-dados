@@ -50,6 +50,11 @@ class ClientCost(StrictModel):
     other_direct_cost_cents: int | None = Field(default=None, ge=0, le=MAX_MONEY)
     target_margin_bps: int | None = Field(default=None, ge=0, le=BPS)
     contracted_work_count: int | None = Field(default=None, ge=0, le=1000000)
+    planned_work_count: int | None = Field(default=None, ge=0, le=1000000)
+    media_spend_cents: int | None = Field(default=None, ge=0, le=MAX_MONEY)
+    media_remuneration: Literal["none", "included", "percentage"] | None = None
+    media_rate_bps: int | None = Field(default=None, ge=0, le=BPS)
+    media_base_cents: int | None = Field(default=None, ge=0, le=MAX_MONEY)
 
     @model_validator(mode="after")
     def no_internal_fee(self):
@@ -57,12 +62,18 @@ class ClientCost(StrictModel):
             raise ValueError("internal cost center does not have a contracted work limit")
         if self.kind == "internal" and self.fee_cents is not None:
             raise ValueError("internal cost center does not have an external fee")
+        if self.kind == "internal" and any(v is not None for v in
+                (self.media_remuneration, self.media_rate_bps, self.media_base_cents, self.target_margin_bps)):
+            raise ValueError("internal center cannot earn agency remuneration")
+        if self.media_remuneration != "percentage" and (self.media_rate_bps is not None or self.media_base_cents is not None):
+            raise ValueError("percentage terms require percentage mode")
         return self
 
 
 class MonthlyFinance(StrictModel):
     month: date
     roster_reviewed: bool = False
+    management_model: Literal["agency", "network"] | None = None
     workers: list[WorkerCost] = Field(default_factory=list, max_length=1000)
     companies: list[ClientCost] = Field(default_factory=list, max_length=200)
 
@@ -74,6 +85,8 @@ class MonthlyFinance(StrictModel):
             raise ValueError("duplicate worker")
         if len({c.client_id for c in self.companies}) != len(self.companies):
             raise ValueError("duplicate company")
+        if self.management_model == "network" and any(c.kind != "internal" for c in self.companies):
+            raise ValueError("network units must be internal centers")
         return self
 
 
@@ -140,10 +153,24 @@ def calculate_month(snapshot: MonthlyFinance, *, company_ids: set[str], worker_i
         other = c.other_direct_cost_cents if c else None
         team_cost = row["known_team_cost_cents"] if snapshot.roster_reviewed and not row["unknown_cost_workers"] else None
         direct = team_cost + other if team_cost is not None and other is not None else None
-        contribution = fee - direct if kind == "external" and fee is not None and direct is not None else None
-        margin = ratio_bps(contribution,fee) if contribution is not None else None
+        # Verba do anunciante is never itself revenue. Only an explicitly
+        # configured contractual remuneration is counted, once. A declared
+        # base may differ from the advertising platform spend.
+        mode = c.media_remuneration if c else None
+        commission = None
+        if kind == "external":
+            if mode in ("none", "included") or (mode is None and snapshot.management_model is None):
+                commission = 0
+            elif mode == "percentage" and c.media_rate_bps is not None and c.media_base_cents is not None:
+                commission = (c.media_base_cents * c.media_rate_bps + BPS // 2) // BPS
+        own_revenue = fee + commission if fee is not None and commission is not None else None
+        contribution = own_revenue - direct if own_revenue is not None and direct is not None else None
+        margin = ratio_bps(contribution,own_revenue) if contribution is not None else None
         target = c.target_margin_bps if c else None
-        row.update(kind=kind,fee_cents=fee,other_direct_cost_cents=other,team_cost_cents=team_cost,
+        row.update(kind=kind,fee_cents=fee,media_spend_cents=c.media_spend_cents if c else None,
+                   media_remuneration=mode,media_rate_bps=c.media_rate_bps if c else None,
+                   media_base_cents=c.media_base_cents if c else None,media_revenue_cents=commission,
+                   own_revenue_cents=own_revenue,planned_work_count=c.planned_work_count if c else None,other_direct_cost_cents=other,team_cost_cents=team_cost,
                    direct_cost_cents=direct,contribution_cents=contribution,margin_bps=margin,
                    contracted_work_count=c.contracted_work_count if c else None,
                    target_margin_bps=target,below_target=margin<target if margin is not None and target is not None else None)
@@ -151,11 +178,17 @@ def calculate_month(snapshot: MonthlyFinance, *, company_ids: set[str], worker_i
     internal = [r for r in rows.values() if r["kind"]=="internal"]
     unclassified = [r for r in rows.values() if r["kind"]=="unclassified"]
     external_complete = bool(external) and not unclassified and all(r["contribution_cents"] is not None for r in external)
-    revenue = sum(r["fee_cents"] for r in external) if external_complete else None
+    revenue = sum(r["own_revenue_cents"] for r in external) if external_complete else None
     costs = sum(r["direct_cost_cents"] for r in external) if external_complete else None
     result = revenue-costs if external_complete else None
     internal_cost = sum(r["direct_cost_cents"] for r in internal) if all(r["direct_cost_cents"] is not None for r in internal) else None
+    def complete_sum(items, key):
+        return sum(r[key] for r in items) if items and all(r[key] is not None for r in items) else None
     return {"month":snapshot.month.isoformat(),"roster_reviewed":snapshot.roster_reviewed,
+            "management_model":snapshot.management_model,
+            "portfolio_direct_cost_cents":complete_sum(list(rows.values()),"direct_cost_cents"),
+            "portfolio_media_spend_cents":complete_sum(list(rows.values()),"media_spend_cents"),
+            "external_media_revenue_cents":complete_sum(external,"media_revenue_cents") if not unclassified else None,
             "companies":list(rows.values()),"external_revenue_cents":revenue,"external_direct_cost_cents":costs,
             "external_contribution_cents":result,"external_margin_bps":ratio_bps(result,revenue) if result is not None else None,
             "internal_direct_cost_cents":internal_cost,"unclassified_company_count":len(unclassified),

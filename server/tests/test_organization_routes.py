@@ -55,6 +55,21 @@ class OrganizationRouteTests(unittest.TestCase):
             self.assertEqual(self.client.get(URL+"/executive?month=2026-12-02",headers=HEADERS).status_code,422)
             rpc.assert_not_awaited()
 
+    def test_demo_data_is_returned_only_after_authorized_rpc(self):
+        from services.rede_shopping_executive import ORGANIZATION_ID, SHOP1, SHOP2
+        result={"organization_id":ORGANIZATION_ID,"month":"2026-12","clients":[{"client_id":cid,"name":cid,"status":"active","metrics":{}} for cid in (SHOP1,SHOP2)]}
+        url="/api/organizations/"+ORGANIZATION_ID+"/executive?month=2026-12-01"
+        with patch.dict(os.environ,{routes.PILOT_ENV:ORGANIZATION_ID,"ORGANIZATION_FINANCE_PILOT_IDS":""}),patch.object(routes,"get_user_from_bearer",AsyncMock(return_value={"id":ACTOR})),patch.object(routes,"sb_rpc",AsyncMock(return_value=result)) as rpc:
+            r=self.client.get(url,headers=HEADERS)
+            self.assertEqual(r.status_code,200)
+            self.assertEqual(r.json()["demo_finance"]["portfolio_direct_cost_cents"],3100000)
+            self.assertIsNone(r.json()["demo_finance"]["external_revenue_cents"])
+            rpc.assert_awaited_once_with("read_organization_executive",{"p_organization_id":ORGANIZATION_ID,"p_actor_id":ACTOR,"p_month":"2026-12-01"})
+            rpc.side_effect=httpx.HTTPStatusError("denied",request=httpx.Request("POST","https://fixture.invalid"),response=httpx.Response(403,json={"code":"42501"}))
+            denied=self.client.get(url,headers=HEADERS)
+            self.assertEqual(denied.status_code,403)
+            self.assertNotIn("demo_finance",denied.json())
+
     def test_default_off_and_exact_allowlist(self):
         for allow in ("", "*", FOREIGN, ORG + "x"):
             with patch.dict(os.environ, {routes.PILOT_ENV: allow}), patch.object(routes, "get_user_from_bearer", AsyncMock()) as auth, patch.object(routes, "sb_rpc", AsyncMock()) as rpc:
