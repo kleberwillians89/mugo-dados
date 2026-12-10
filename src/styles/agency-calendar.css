@@ -1,4 +1,3 @@
-
 .agencyCalendar{background:var(--ds-surface,#fff);border:1px solid var(--ds-border,#ddd);border-radius:12px;padding:16px}
 .agencyCalendar header,.agencyCalendarDate{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .agencyCalendar header h2{text-transform:capitalize;font-size:20px}
@@ -130,4 +129,28 @@
 @media (max-width: 520px) {
   .agencyTasksPage .agencyCalendar { padding: 10px; }
   .agencyTasksForm { grid-template-columns: minmax(0, 1fr); }
+}
+
+.agencyTasksPage .kanban.taskBoard {
+  grid-auto-columns: minmax(min(100%, 190px), 1fr);
+}
+.agencyTasksPage .taskBoard .kanbanCol {
+  min-width: 0;
+}
+.agencyTasksPage .taskBoard .kanbanCol header {
+  gap: 6px;
+}
+.agencyTasksPage .taskBoard .taskCard {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.agencyTasksPage .taskCard .taskAssigneeBadge {
+  min-width: 0;
+  margin-right: 0;
+}
+.agencyTasksPage .taskCard select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
