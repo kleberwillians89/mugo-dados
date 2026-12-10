@@ -194,7 +194,8 @@ async def run_weekly(client_id: Optional[str] = None) -> Dict[str, Any]:
     Não grava na memória e não avança o marco do aprendizado: isso só acontece quando alguém confirma."""
     from .ig_supabase import sb_insert, sb_select, sb_update
     week = week_key()
-    clients = [client_id] if client_id else await _weekly_clients()
+    from .rede_shopping_demo import is_demo
+    clients = [cid for cid in ([client_id] if client_id else await _weekly_clients()) if not is_demo(cid)]
     created = skipped = empty = failed = 0
     for cid in clients:
         try:

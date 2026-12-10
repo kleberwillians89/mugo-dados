@@ -87,7 +87,8 @@ async def _active_clients() -> List[str]:
 
 async def prefill_all(client_id: Optional[str] = None) -> Dict[str, Any]:
     """Grava os campos vazios do contexto de cada marca ativa (os preenchidos ficam como estão)."""
-    clients = [client_id] if client_id else await _active_clients()
+    from .rede_shopping_demo import is_demo
+    clients = [cid for cid in ([client_id] if client_id else await _active_clients()) if not is_demo(cid)]
     counts = {"clients": len(clients), "updated": 0, "complete": 0, "failed": 0, "fields": 0}
     for cid in clients:
         try:

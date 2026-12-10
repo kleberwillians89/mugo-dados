@@ -272,9 +272,10 @@ async def close_all(now: Optional[datetime] = None) -> Dict[str, Any]:
     month = (now.date().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
     clients = await sb_select("clients", select="id", limit=500)
     out = {"month": month, "closed": 0, "skipped": 0, "errors": 0}
+    from .rede_shopping_demo import is_demo
     for c in clients:
         cid = str(c.get("id") or "")
-        if not cid:
+        if not cid or is_demo(cid):
             continue
         if await get_row(cid, month):
             out["skipped"] += 1

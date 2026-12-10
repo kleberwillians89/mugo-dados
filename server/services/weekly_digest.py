@@ -76,7 +76,8 @@ async def run_client(client_id: str) -> Dict[str, Any]:
 
 
 async def run_weekly_digest(client_id: str | None = None) -> Dict[str, Any]:
-    clients = [client_id] if client_id else await paid_clients()
+    from .rede_shopping_demo import is_demo
+    clients = [cid for cid in ([client_id] if client_id else await paid_clients()) if not is_demo(cid)]
     results = [await run_client(c) for c in clients]
     statuses = [s for r in results if isinstance(r.get("message"), list) for s in r["message"]]
     # Log público do Actions: só contagens, sem id de empresa (o detalhe fica em studio_messages).

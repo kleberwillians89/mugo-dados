@@ -1,33 +1,33 @@
-# Rede Shopping — base de demonstração local
+# Rede Shopping — duas unidades
 
 ## Material preparado
 
-A base reproduz uma organização fictícia com quatro empresas (Shopping Modelo 1–4 — Demo). A fonte editorial é o Shopping Modelo do iAgência: perfil de marca, posicionamento, tom, público, três pilares, restrições e 16 pautas fictícias. As pautas de agosto de 2026 são reaproveitadas no mês da execução, para demonstrar o calendário. São exemplos históricos adaptados, não campanhas reais; antes de uma apresentação comercial, revisar a sazonalidade.
+A organização **Rede Shopping** possui somente **Shopping 1** e **Shopping 2**. A fonte editorial é o Shopping Modelo do iAgência (agosto/2026), adaptada para demonstrar perfil de marca, contexto estratégico, público, pilares editoriais, calendário e fluxo de aprovação. As pautas são exemplos fictícios, não campanhas em andamento; revisar sazonalidade antes de uma apresentação comercial.
 
-O script `supabase/demo_seeds/rede_shopping_local.sql` usa IDs próprios e determinísticos e cria apenas a organização, quatro empresas, vínculos organizacionais, perfis, contextos, rascunhos, tarefas e eventos sintéticos. Nenhum usuário, associação de usuário, contrato comercial, integração, credencial, token, job de envio ou publicação é criado. Eventos não representam resultados de clientes reais. A base não inclui métricas externas, fotos ou dados de performance do iAgência.
+| Unidade | Tarefas (incluindo histórico) | Pautas em rascunho | Eventos sintéticos |
+|---|---:|---:|---:|
+| Shopping 1 | 36 | 16 | 28 |
+| Shopping 2 | 41 | 16 | 34 |
+| Total | 77 | 32 | 62 |
 
-## Execução segura
+Não existem contas, vínculos operacionais, contratos comerciais, conexões de provedores, credenciais, envios, publicações nem indicadores de performance reais neste material.
 
-O seed não é uma migration. Execute somente em PostgreSQL descartável chamado `mugo_rede_shopping_demo`, previamente inicializado com as migrations do Mugoverso e os schemas de suporte. O script aborta se o nome do banco divergir ou se os IDs da demonstração já existirem. Não renomear banco existente para contornar a proteção. A operação é transacional; nenhuma conta ou acesso é concedido automaticamente.
+## Infraestrutura e publicação
+
+A pedido do responsável, não contratar outro Supabase ou serviço recorrente. A demonstração será uma organização no projeto mugo-dados existente. A carteira da organização Mugô deverá excluir os IDs da Rede Shopping. Preservar clientes e permissões atuais.
+
+IDs reservados: `demo-rede-shopping-1`, `demo-rede-shopping-2`; organização `9e5a0000-0000-4000-8000-000000000001`. A proteção usa apenas esses dois IDs, sem afetar outros clientes, inclusive Pace. O interruptor de IA permanece desligado para esses IDs, inclusive com a IA da plataforma ligada. Os jobs revisados de aprendizado, relatórios, estratégia mensal, clipping, contexto, histórico, avisos, sincronização por conexões, saúde da marca e resumo semanal ignoram as unidades. O envio de notificação de tarefa pelo remetente compartilhado é bloqueado. Não cadastrar conexões, contatos de envio ou automações para essas unidades; as proteções desta entrega não certificam todos os fluxos operacionais nem permitem concluir que todos os custos manuais estão bloqueados.
+
+A fundação 000228 e o Dashboard 000230 já estão na base principal. A consulta de produção (somente leitura) confirmou 12 clientes, nenhum conflito com os dois IDs/nomes ou a organização. A visibilidade segue as regras existentes: administradores globais e administradores legados de agência já têm acesso global a empresas ativas; nenhum outro vínculo será criado pelo seed. Antes da publicação, validar esse escopo com o responsável e manter a lista de organizações do piloto restrita à Rede Shopping. Não conceder acesso financeiro ou operacional adicional. Não ativar operação, first-access waiver, IA financeira ou outras flags. A #922 financeira permanece separada em draft.
+
+Ordem: merge das proteções após CI verde; confirmar que o backend publicado e a main utilizada pelos jobs incluem a mudança; preparar transação de implantação específica para o projeto principal, com verificação de colisões e invariantes dos clientes existentes; cadastrar os dois shoppings sem contas nem integrações; ativar apenas a visão gerencial do piloto e homologar usando acessos já autorizados. A criação de usuários fictícios para o aceite completo permanece pendente. O seed local abaixo não é um script de produção.
+
+## Execução local e validação
+
+`supabase/demo_seeds/rede_shopping_local.sql` é um seed exclusivo de PostgreSQL descartável chamado `mugo_rede_shopping_demo`, não uma migration. O script aborta em outro banco ou se houver registros pré-existentes com os IDs reservados. Não remover nem contornar essa proteção.
 
 ```sh
 psql -d mugo_rede_shopping_demo -v ON_ERROR_STOP=1 -f supabase/demo_seeds/rede_shopping_local.sql
 ```
 
-## Validação realizada
-
-Em PostgreSQL 17 isolado, as 220 migrations passaram em sequência com bootstrap sintético para Auth/Storage. Depois, o seed foi executado com sucesso na estrutura integral:
-
-| Unidade | Tarefas (incluindo histórico) | Pautas em rascunho | Eventos sintéticos |
-|---|---:|---:|---:|
-| Modelo 1 | 36 | 16 | 28 |
-| Modelo 2 | 41 | 16 | 34 |
-| Modelo 3 | 46 | 16 | 39 |
-| Modelo 4 | 51 | 16 | 43 |
-| Total | 174 | 64 | 144 |
-
-Zero usuários Auth, zero vínculos operacionais. O contêiner foi encerrado após o teste. A demonstração ainda não foi acessada em navegador autenticado, nem instalada em produção.
-
-## Próximo marco
-
-Homologar tarefas, aprovações, departamentos e Storage para o piloto comercial; preparar contas fictícias pelo Cadastro existente, em ambiente controlado, e validar o Dashboard organizacional com elas. Não ativar as flags de organização para clientes reais enquanto as operações não forem homologadas. A incorporação de indicadores consolidados de performance é uma entrega distinta. Para publicação da demo, adaptar e revisar o seed de implantação e usar autorização explícita; este seed local permanece isolado.
+Em PostgreSQL 17 isolado, as 220 migrations foram executadas com bootstrap sintético de Auth e Storage. O seed de duas unidades passou e os totais acima foram confirmados: zero usuários Auth, zero vínculos de clientes e zero conexões de integração. O contêiner de validação foi encerrado. Quatro testes específicos de proteção da demo e a suíte de interruptor de IA passaram. A prévia antiga no Mac não foi alterada e ainda contém quatro unidades sem contas de homologação. Nenhum dado foi gravado em produção.

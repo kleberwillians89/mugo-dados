@@ -71,7 +71,8 @@ def summarize(companies: List[Dict[str, Any]]) -> Dict[str, int]:
 
 async def _companies() -> List[Dict[str, Any]]:
     rows = await sb_select("clients", select="id,name,status", order="name.asc", limit=1000)
-    return [r for r in rows if str(r.get("status") or "").lower() in CRON_OPERATIONAL_STATUSES]
+    from .rede_shopping_demo import is_demo
+    return [r for r in rows if not is_demo(r.get("id")) and str(r.get("status") or "").lower() in CRON_OPERATIONAL_STATUSES]
 
 
 async def _failures(since: str) -> Dict[tuple, int]:

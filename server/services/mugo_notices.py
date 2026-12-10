@@ -372,7 +372,8 @@ async def _send_urgent(client_id: str, n: Dict[str, Any]) -> int:
 async def run_all() -> Dict[str, Any]:
     rows = await sb_select("clients", select="id,status", limit=1000)
     from .clients import is_operational
-    clients = [str(r["id"]) for r in rows if r.get("id") and is_operational(r)]
+    from .rede_shopping_demo import is_demo
+    clients = [str(r["id"]) for r in rows if r.get("id") and is_operational(r) and not is_demo(r["id"])]
     total = {"clients": len(clients), "notices": 0, "resolved": 0, "whatsapp": 0, "errors": 0}
     for cid in clients:
         try:
