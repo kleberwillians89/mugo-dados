@@ -13,6 +13,7 @@ import {
   isLocalAuthEnabled,
   supabase,
 } from "./app/supabase";
+import type { FirstAccessState, MyOrganizationInvitation } from "./app/organizations";
 import { type OrganizationContext, getMyPendingInvitations, listClients, openPlatformCompany, setApiAccessToken, type ClientMembership, type PendingInvitation, type PlatformCompany } from "./app/api";
 import {
   getCurrentAppRoute,
@@ -67,6 +68,8 @@ const ChatWidget = lazy(() => import("./components/studio/ChatWidget"));
 const Creators = lazy(() => import("./pages/Creators"));
 const Users = lazy(() => import("./pages/Users"));
 const OrganizationWorkspace = lazy(() => import("./pages/OrganizationWorkspace"));
+const OrganizationFirstAccess = lazy(() => import("./pages/OrganizationAccountActions").then(m => ({ default: m.OrganizationFirstAccess })));
+const OrganizationInvitations = lazy(() => import("./pages/OrganizationAccountActions").then(m => ({ default: m.OrganizationInvitations })));
 const Automations = lazy(() => import("./pages/Automations"));
 const ClientTasksPage = lazy(() => import("./pages/Tasks").then((m) => ({ default: m.ClientTasksPage })));
 const Campaigns = lazy(() => import("./pages/Campaigns"));
@@ -301,7 +304,8 @@ function PrivateApp() {
   const [authInitializing, setAuthInitializing] = useState(true);
   const [localMode, setLocalMode] = useState(() => isLocalAuthEnabled());
   const [clients, setClients] = useState<ClientMembership[]>([]);
-  const [management, setManagement] = useState<{userId:string;items:OrganizationContext[];failed?:boolean}|null>(null);
+  const [management, setManagement] = useState<{userId:string;items:OrganizationContext[];failed?:boolean;firstAccess?:FirstAccessState|null;invitations?:MyOrganizationInvitation[]}|null>(null);
+  const [organizationInvitesSkipped,setOrganizationInvitesSkipped]=useState<string|null>(null);
   const [selectedOrganization,setSelectedOrganization] = useState<{userId:string;id:string}|null>(null);
   const managementPilot = import.meta.env.VITE_ORGANIZATION_PILOT === "true";
   const [managementRevision,setManagementRevision]=useState(0);
@@ -314,8 +318,17 @@ function PrivateApp() {
     let alive=true;
     const abort=new AbortController();
     setManagement(null);
-    import("./app/organizations").then(({listOrganizationContexts})=>listOrganizationContexts(sessionUserId,abort.signal))
-      .then(items=>{if(alive)setManagement({userId:sessionUserId,items});})
+    // Account-scoped pending steps (first access, invitations) are read with the
+    // same verified session; their failure never grants anything.
+    import("./app/organizations").then(async ({listOrganizationContexts,readFirstAccess,listMyOrganizationInvitations})=>{
+      const [items,firstAccess,invitations]=await Promise.all([
+        listOrganizationContexts(sessionUserId,abort.signal),
+        readFirstAccess(sessionUserId,abort.signal).catch(()=>null),
+        listMyOrganizationInvitations(sessionUserId,abort.signal).catch(()=>[]),
+      ]);
+      return {items,firstAccess:firstAccess?.pending?firstAccess:null,invitations};
+    })
+      .then(({items,firstAccess,invitations})=>{if(alive)setManagement({userId:sessionUserId,items,firstAccess,invitations});})
       .catch(()=>{if(alive)setManagement({userId:sessionUserId,items:[],failed:true});});
     return ()=>{alive=false;abort.abort();};
   },[managementPilot,localMode,sessionUserId,managementRevision]);
@@ -1054,6 +1067,13 @@ function PrivateApp() {
     );
   }
 
+  if (managementPilot && !localMode && sessionUserId && managementReady && management?.firstAccess) {
+    return <Suspense fallback={<AppLoading />}><OrganizationFirstAccess userId={sessionUserId} state={management.firstAccess} onLogout={()=>void handleLogout()}/></Suspense>;
+  }
+  if (managementPilot && !localMode && sessionUserId && managementReady && management?.invitations?.length && organizationInvitesSkipped!==sessionUserId) {
+    return <Suspense fallback={<AppLoading />}><OrganizationInvitations userId={sessionUserId} invitations={management.invitations}
+      onDone={()=>setManagementRevision(r=>r+1)} onSkip={()=>setOrganizationInvitesSkipped(sessionUserId)}/></Suspense>;
+  }
   if (managementPilot && !localMode && sessionUserId && view==="dashboard" && !activeClientId && !managementReady) {
     return <AppLoading />;
   }
