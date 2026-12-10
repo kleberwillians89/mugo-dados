@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, patch
 from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from starlette.requests import Request
-from routes.ruah_public_capture import ruah_bf_leads
+from routes.ruah_public_capture import ruah_bf_leads, ruah_quiz_leads
 
 SOURCE = "11111111-1111-4111-8111-111111111111"
 SETTINGS = {
@@ -100,6 +100,23 @@ class PublicRuahCaptureTests(unittest.IsolatedAsyncioTestCase):
                 await ruah_bf_leads(request({**FORM, "campaign": "another_campaign"}))
         self.assertEqual(caught.exception.status_code, 422)
         captcha.assert_not_awaited()
+
+    async def test_quiz_schedules_only_new_requested_selection(self):
+        env = {key.replace("RUAH_BF", "RUAH_QUIZ"): value for key, value in SETTINGS.items()}
+        for consent, duplicate in (("sim", False), ("sim", True), ("nao", False)):
+            with self.subTest(consent=consent, duplicate=duplicate):
+                tasks = BackgroundTasks()
+                form = {**FORM, "campaign": "ruah_quiz_perfume", "quiz_profile": "floral",
+                        "whatsapp_selection": consent, "consent_whatsapp": "nao"}
+                with patch.dict("os.environ", env), \
+                     patch("routes.ruah_public_capture._turnstile_valid", AsyncMock(return_value=True)), \
+                     patch("routes.ruah_public_capture.lead_capture._authenticate", AsyncMock(return_value={"client_id": "ruah"})), \
+                     patch("routes.ruah_public_capture.lead_capture._ingest_authenticated", AsyncMock(return_value={"duplicate": duplicate})) as ingest:
+                    await ruah_quiz_leads(request(form), tasks)
+                self.assertFalse(ingest.await_args.args[1]["consent"]["whatsapp"])
+                self.assertEqual(len(tasks.tasks), int(consent == "sim" and not duplicate))
+                if tasks.tasks:
+                    self.assertEqual(tasks.tasks[0].args, ("ruah", FORM["phone"], "Cliente Teste", "Florais"))
 
 
 if __name__ == "__main__":
