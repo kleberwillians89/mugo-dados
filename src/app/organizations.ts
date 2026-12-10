@@ -36,6 +36,21 @@ export async function readOrganizationDashboard(userId:string,org:string,month:s
     ||result.history.some(h=>!h||!/^\d{4}-\d{2}$/.test(h.month)||![h.approved,h.internal_changes,h.client_changes].every(count)))throw new Error("Dashboard divergente.");
   return result;
 }
+export type ExecutiveMetrics={registered_deliveries:number;unclassified_completed_tasks:number;registered_client_requests:number;media_spend_cents:number|null;coverage:"partial"|"demo";observed_media?:{meta_cents:number|null;google_cents:number|null}};
+export type ExecutiveSnapshot={organization_id:string;month:string;clients:{client_id:string;name:string;status:string;metrics:ExecutiveMetrics|null}[];demo_finance?:import("./organizationFinance").FinanceMonth["calculated"]};
+export async function readOrganizationExecutive(userId:string,org:string,month:string,signal?:AbortSignal){
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error("Período inválido.");
+  const r=await readOrganizationSession<ExecutiveSnapshot>(userId,path(org)+"/executive?month="+encodeURIComponent(month+"-01"),signal);
+  const count=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0;
+  const demo=r.demo_finance!==undefined;
+  const expectedIds=["demo-rede-shopping-1","demo-rede-shopping-2"];
+  if(r.organization_id!==org||r.month!==month||!Array.isArray(r.clients)||r.clients.some(c=>!c||typeof c.client_id!=="string"||typeof c.name!=="string"||typeof c.status!=="string"||
+    (c.status==="active"?(!c.metrics||c.metrics.coverage!==(demo?"demo":"partial")||![c.metrics.registered_deliveries,c.metrics.unclassified_completed_tasks,c.metrics.registered_client_requests].every(count)||(demo?!count(c.metrics.media_spend_cents):c.metrics.media_spend_cents!==null)):c.metrics!==null)))throw new Error("Dashboard divergente.");
+  if(r.clients.some(c=>c.metrics?.observed_media&&(![c.metrics.observed_media.meta_cents,c.metrics.observed_media.google_cents].every(v=>v===null||count(v)))))throw new Error("Mídia divergente.");
+  if(demo&&(org!=="9e5a0000-0000-4000-8000-000000000001"||r.clients.length!==2||expectedIds.some(id=>!r.clients.some(c=>c.client_id===id&&c.status==="active"))||
+    !Array.isArray(r.demo_finance?.companies)||r.demo_finance.companies.length!==2||expectedIds.some(id=>!r.demo_finance!.companies.some(c=>c.client_id===id))))throw new Error("Cenário demonstrativo divergente.");
+  return r;
+}
 export async function readOrganizationRoster(userId:string,org:string,signal?:AbortSignal) {
   const result=await readOrganizationSession<OrganizationRoster>(userId,path(org)+"/roster",signal);
   if(result.organization_id!==org || !Array.isArray(result.members) || !Array.isArray(result.provisioning)) throw new Error("Cadastro divergente.");

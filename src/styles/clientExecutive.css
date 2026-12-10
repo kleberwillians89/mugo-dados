@@ -12,3 +12,18 @@
 @media(max-width:1100px){.dashboardMetrics{grid-template-columns:repeat(3,minmax(0,1fr))}.dashboardStages{grid-template-columns:repeat(3,minmax(0,1fr))}.dashboardPeople{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:780px){.clientDashboardPage{padding-inline:14px}.dashboardHeaderControls{display:grid!important;grid-template-columns:auto minmax(120px,1fr) auto}.dashboardHeaderControls .aiUsageButton{grid-column:1/-1}.dashboardSection>header{align-items:flex-start}.dashboardSection>header div{display:block}.dashboardSection>header span{display:block;margin-bottom:4px}.dashboardSection>header small{max-width:45%}.dashboardHealth .hiCard.is-compact{grid-template-columns:1fr}.dashboardHealth .hiCompactScore{min-height:130px}.hiCompactPillars{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.hiCompactPillars>div{border:0;padding:0}.dashboardMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboardChannels,.dashboardOperationalGrid,.dashboardManagementGrid{grid-template-columns:1fr}.dashboardInlineMetrics{grid-template-columns:1fr}.dashboardInlineMetrics>div{border-right:0;border-bottom:1px solid #e3e9e9;padding:10px 0}.dashboardStages{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboardPeople{grid-template-columns:1fr}.dashboardWorkload li{grid-template-columns:90px minmax(70px,1fr) 68px}.dashboardChart{gap:6px}}
 @media(max-width:480px){.dashboardMetrics{grid-template-columns:1fr}.dashboardMetric{min-height:135px}.dashboardSection>header small{display:none}.dashboardStages{grid-template-columns:1fr 1fr}.dashboardSurface,.dashboardChannels>article{padding:15px}}
+
+/* Organization executive: one comparable measure instead of a wide table. */
+.orgExecutiveControls{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+.orgExecutiveControls .ds-field{flex:1 1 150px;min-width:0}
+.orgExecutiveComparison{display:grid;gap:5px;margin:16px 0}
+.orgExecutiveCompany{display:grid;grid-template-columns:minmax(90px,1fr) minmax(70px,3fr) minmax(76px,auto) 12px;align-items:center;gap:12px;padding:10px 8px;border:1px solid transparent;border-radius:8px;background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit}
+.orgExecutiveCompany:hover,.orgExecutiveCompany[aria-pressed="true"]{background:rgba(183,152,48,.10);border-color:#b79830}
+.orgExecutiveCompany:focus-visible{outline:2px solid #b79830;outline-offset:2px}
+.orgExecutiveCompanyName{overflow-wrap:anywhere}
+.orgExecutiveTrack{height:13px;position:relative;border-radius:4px;background:rgba(128,128,128,.14);overflow:hidden}
+.orgExecutiveTrack.is-diverging:after{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px solid currentColor;opacity:.55}
+.orgExecutiveBar{position:absolute;top:0;bottom:0;background:#0c4160;border-radius:3px}
+.orgExecutiveBar.is-warning{background:#b22234}
+.orgExecutiveValue{text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(max-width:500px){.orgExecutiveCompany{grid-template-columns:minmax(65px,1fr) minmax(35px,1fr) minmax(65px,auto) 8px;gap:7px;font-size:.85rem;padding:9px 4px}}

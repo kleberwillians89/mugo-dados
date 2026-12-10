@@ -63,3 +63,82 @@ refação. A #922 continua draft e separada da publicação em produção.
 A integração deverá preservar as restrições de acesso financeiro, a
 privacidade, o histórico, a concorrência e as regras de dados ausentes.
 Não habilitar flags financeiras ou operacionais sem o aceite correspondente.
+
+
+## Integração em draft (#922)
+
+A interface de carteira usa a competência única e a leitura financeira
+autorizada, sem editor no Dashboard. O campo de escopo mensal opcional faz
+parte da revisão financeira. Zero informado é distinto de campo ausente.
+O RPC 000232 é aditivo, independente da leitura financeira, e entrega
+somente contagens agregadas da carteira ativa. As fontes disponíveis não
+permitem certificar cobertura integral: os entregáveis explícitos e cartões
+de calendário concluídos são contados sem somar os requisitos associados ao
+mesmo cartão; cartões legados sem classificação ficam fora do total. O
+histórico de solicitações de calendário usa studio_team_events (ambas as
+entradas de cliente), sem somar studio_approval_events ou seus espelhos no
+Kanban. Tarefas independentes só contam eventos cliente, não internos.
+Falhas de notificação, reenvios históricos sem idempotência, reaberturas,
+exclusões e decisões de entregáveis ainda impedem afirmar que o total
+representa todas as rodadas reais. Não há comparação automática com o escopo.
+O valor de mídia permanece indisponível: não há consolidação comprovada de
+moeda, conta e cobertura. Nenhum valor fictício substitui dados ausentes.
+Esta entrega continua draft, não aplicar 000231/000232 nem habilitar
+financeiro até a homologação; a cobertura desses indicadores precisa ser
+resolvida antes do aceite comercial.
+
+
+## Rede Shopping — demonstração exclusivamente sintética
+
+Cenário fixo de leitura, identificado na interface em todas as competências.
+Somente o UUID reservado da Rede Shopping com exatamente as duas unidades
+ativas reservadas pode recebê-lo, e somente depois da autorização normal
+do RPC gerencial. Nenhuma linha é gravada em cadastro financeiro, nenhuma
+identidade real é usada, nenhum acesso é concedido, e nenhuma chamada de
+mídia é efetuada. O cálculo usa a função financeira existente sobre oito
+profissionais fictícios em memória, retornando apenas agregados. A origem
+fictícia nunca é aplicada a uma carteira real ou mista. Os valores reais
+não preenchidos continuam ausentes; o financeiro real depende de sua
+autorização explícita. O cenário demonstra a comparação do escopo
+contratado e não certifica a cobertura dos indicadores operacionais reais.
+
+## Visão Financeiro / Operacional — modelo aprovado
+
+O comparativo apresenta uma métrica por vez, com barras horizontais,
+ordenamento, busca por nome e detalhe individual. Valores negativos
+aparecem à esquerda do zero; valores ausentes não são zero. A visualização
+financeira depende da autorização financeira ou do cenário sintético
+isolado já documentado. O dashboard permanece somente leitura.
+
+O modelo gerencial é declarado no cadastro financeiro da competência
+(`agency` ou `network`); não se presume um tipo para dados reais. O tipo
+fica na revisão histórica, e não altera outras competências. A rede usa
+centros internos, sem fee, comissão ou margem contratual; o escopo vira
+planejamento opcional de entregas. A Rede Shopping demonstra esse modelo
+com R$ 31 mil de custos diretos e R$ 90 mil de mídia, sem receita fictícia
+de agência. Para agência, a remuneração adicional de mídia pode ser
+inexistente, incluída no fee ou percentual sobre base contratual declarada.
+O cálculo em centavos arredonda a remuneração uma única vez, e a margem
+usa receita própria (fee + remuneração adicional), nunca a verba de mídia.
+Termos desconhecidos não produzem receita ou margem definitiva. O
+investimento declarado no mês é separado dos demais custos diretos; a
+base da comissão é declarada separadamente, pois pode divergir do gasto.
+Não inferir moeda, base de remuneração, cobertura ou percentual pelas
+integrações. A automação das métricas reais continua pendente. Nenhuma
+nova migration é necessária para os campos opcionais do snapshot JSON
+versionado. Nenhuma alteração no fluxo operacional.
+
+### Investimento observado nas integrações
+
+A consulta de leitura gerencial (000232, ainda não aplicada) separa
+Meta Ads e Google Ads, usando os fatos diários da conexão/conta selecionada
+com moeda BRL evidenciada nos metadados existentes. Exclui conexões
+ambíguas e contas compartilhadas dentro da carteira. Não consulta
+credenciais, não chama as plataformas e não soma gastos de moedas
+diferentes. O resultado é explicitamente parcial: não prova cobertura
+integral, nem ausência de gasto quando não há registros. A declaração
+financeira mensal continua sendo a fonte do total de mídia e da base
+contratual; não é substituída automaticamente. A evidência dos provedores
+aparece separadamente no detalhe financeiro e no comparativo.
+
+A leitura dos gastos reais exige a flag financeira e autorização financeira explícita revalidada no mesmo snapshot SQL; a função gerencial por padrão não retorna gastos.

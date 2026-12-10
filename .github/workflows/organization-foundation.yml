@@ -4,6 +4,10 @@ on:
     paths:
       - 'supabase/migrations/*_000228_*'
       - 'supabase/migrations/*_000230_*'
+      - 'supabase/migrations/*_000231_*'
+      - 'supabase/migrations/*_000232_*'
+      - 'server/tests/sql/organization_finance.sql'
+      - 'server/tests/sql/organization_executive.sql'
       - 'server/tests/sql/organization_dashboard.sql'
       - 'server/tests/sql/organization_foundation.sql'
       - 'server/tests/sql/organization_concurrency.py'
@@ -34,3 +38,5 @@ jobs:
       - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_foundation.sql
       - run: python3 server/tests/sql/organization_concurrency.py psql -h localhost -U postgres -d postgres
       - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_dashboard.sql
+      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_finance.sql
+      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_executive.sql
