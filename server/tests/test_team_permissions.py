@@ -283,11 +283,15 @@ class TeamVisibilityTests(unittest.IsolatedAsyncioTestCase):
         }
         for profile, actor_is_team in profiles.items():
             listed = AsyncMock(return_value={"ok": True, "items": []})
+            memberships = AsyncMock(return_value=[{"role": profile}])
             with self.subTest(profile=profile):
                 with patch.object(team_routes, "require_client_read", AsyncMock(return_value="roove")), \
                      patch.object(team_routes, "is_agency_user", AsyncMock(return_value=actor_is_team)), \
+                     patch.object(team_routes, "list_memberships_from_auth", memberships), \
                      patch.object(team_routes.team_admin, "list_members", listed):
-                    await team_routes.team_members(client_id="roove", authorization="Bearer token")
+                    result = await team_routes.team_members(client_id="roove", authorization="Bearer token")
+                self.assertEqual(bool(result.get("can_rename")), profile == "agency_admin")
+                self.assertEqual(memberships.await_count, int(actor_is_team))
                 listed.assert_awaited_once_with("roove", include_internal=actor_is_team)
 
     async def test_common_user_cannot_use_tenant_management_routes(self):

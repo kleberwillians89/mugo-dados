@@ -87,7 +87,8 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
         snaps = [{"handle": "roove", "is_brand": True, "collected_at": None, "followers": 100, "posts": [post(1, 10, 0)]},
                  {"handle": "rival", "is_brand": False, "followers": 100, "posts": [post(1, 30, 0)]},
                  {"handle": "antigo", "is_brand": False, "followers": 100, "posts": [post(1, 99, 0)]}]
-        with patch.object(bm, "latest_snapshots", AsyncMock(return_value=snaps)):
+        with patch.object(bm, "latest_snapshots", AsyncMock(return_value=snaps)), \
+             patch.object(bm, "_now", return_value=NOW):
             out = await bm.instagram_block("roove", [{"name": "Rival", "instagram_handle": "@Rival", "active": True}], days=30)
         self.assertEqual([r["name"] for r in out["rows"]], ["Sua marca", "Rival"])
         self.assertEqual([r["share"] for r in out["rows"]], [25.0, 75.0])
