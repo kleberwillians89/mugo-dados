@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
+import { CalendarDays, Columns3, List, Plus, RefreshCw, UserRound } from "lucide-react";
+import { todayInSaoPaulo } from "../app/today";
+import Modal from "../components/Modal";
 import Shell from "../components/Shell";
 import PageHeader from "../components/data/PageHeader";
 import { http } from "../app/api";
 import { TASK_STATUS, TASK_PRIORITY, dueInfo, taskChanged, type TaskStatus } from "../app/crm";
 import "../styles/my-tasks.css";
 import "../styles/studio.css";
+import "../styles/companies.css";
 import "../styles/agency-calendar.css";
 
 type Task = { id: string; client_id: string; title: string; status: TaskStatus; priority: string; due_date: string | null; assignee_name: string | null };
@@ -13,9 +17,12 @@ type Result = { tasks: Task[]; has_more: boolean };
 type Context = { overdue: number; due_today: number; partial: boolean; status_counts: Record<string, number> };
 export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_id: string; name: string}[]; onOpenTask: (clientId: string, taskId: string) => void }) {
   const [view, setView] = useState<"kanban" | "list" | "calendar">("kanban");
+  const [month, setMonth] = useState(() => todayInSaoPaulo().slice(0, 7));
   const [client, setClient] = useState("");
   const [priority, setPriority] = useState("");
   const [assignee, setAssignee] = useState("");
+  const [assignees, setAssignees] = useState<string[]>([]);
+  const [assigneesError, setAssigneesError] = useState(false);
   const [status, setStatus] = useState("");
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<Result | null>(null);
@@ -24,8 +31,10 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
   const [creating, setCreating] = useState(false);
   const [draftClient, setDraftClient] = useState("");
   const [draftTitle, setDraftTitle] = useState("");
+  const [draftNotes, setDraftNotes] = useState("");
   const [draftDue, setDraftDue] = useState("");
   const [draftPriority, setDraftPriority] = useState("medium");
+  const [createError, setCreateError] = useState("");
   const [saving, setSaving] = useState(false);
   const [moving, setMoving] = useState(false);
   const [moveError, setMoveError] = useState("");
@@ -37,7 +46,7 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
     if (client) p.set("client_id", client);
     if (status) p.set("status", status);
     if (priority) p.set("priority", priority);
-    if (assignee.trim()) p.set("assignee", assignee.trim());
+    if (assignee) p.set("assignee", assignee);
     http<Result>("/api/agency/tasks?" + p).then(r => {if (alive) setData(r);}).catch(() => {if (alive) setError("Não foi possível carregar as tarefas.");});
     return () => {alive = false;};
   }, [client, status, priority, assignee, offset, refresh]);
@@ -47,13 +56,30 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
     http<Context>("/api/agency/tasks/operational-context").then(r => {if (alive) setContext(r);}).catch(() => {});
     return () => {alive = false;};
   }, [refresh]);
+  useEffect(() => {
+    let alive = true;
+    setAssigneesError(false);
+    http<{ assignees: string[] }>("/api/agency/tasks/assignees")
+      .then(result => { if (alive) setAssignees(result.assignees); })
+      .catch(() => { if (alive) setAssigneesError(true); });
+    return () => { alive = false; };
+  }, [refresh]);
+  function openCreate(day = "") {
+    setDraftClient(client);
+    setDraftDue(day);
+    setCreateError("");
+    setCreating(true);
+  }
+  function closeCreate() {
+    if (!saving) setCreating(false);
+  }
   async function create() {
     if (saving || !draftTitle.trim() || !clients.some(c => c.client_id === draftClient)) return;
-    setSaving(true); setMoveError("");
+    setSaving(true); setCreateError("");
     try {
-      taskChanged(await http(`/api/clients/${encodeURIComponent(draftClient)}/crm/tasks`, {method:"POST",body:JSON.stringify({title:draftTitle.trim(),due_date:draftDue || null,priority:draftPriority,visible_to_client:false})}));
-      setCreating(false); setDraftTitle(""); setDraftDue(""); setOffset(0); setRefresh(v => v+1);
-    } catch (err) {setMoveError(err instanceof Error ? err.message : "Não foi possível criar a tarefa.");}
+      taskChanged(await http(`/api/clients/${encodeURIComponent(draftClient)}/crm/tasks`, {method:"POST",body:JSON.stringify({title:draftTitle.trim(),notes:draftNotes.trim() || null,due_date:draftDue || null,priority:draftPriority,visible_to_client:false})}));
+      setCreating(false); setDraftTitle(""); setDraftNotes(""); setDraftDue(""); setDraftPriority("medium"); setOffset(0); setRefresh(v => v+1);
+    } catch (err) {setCreateError(err instanceof Error ? err.message : "Não foi possível criar a tarefa.");}
     finally {setSaving(false);}
   }
   async function move(task: Task, target: string) {
@@ -66,29 +92,55 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
     } catch (err) { setMoveError(err instanceof Error ? err.message : "Movimentação não permitida."); }
     finally {setMoving(false);}
   }
-  return <Shell title="Minhas tarefas" variant="editorial"><div className="ds-page studioPage mugoBrand">
-    <PageHeader title="Minhas tarefas" controls={<button className="ds-button" onClick={() => setRefresh(v => v+1)}>Atualizar</button>} />
-    <p>Visão da agência, independente da empresa selecionada. Abra uma tarefa para editar no quadro original.</p>
-    {context && <p>Agência: {context.overdue} atrasadas · {context.due_today} para hoje {context.partial ? "(amostra parcial)" : ""}</p>}
-    <button className="ds-button" onClick={() => {setDraftClient(client);setCreating(v => !v);}}>Nova tarefa</button>
-    {creating && <form onSubmit={e => {e.preventDefault();void create();}}>
-      <label>Cliente <select required value={draftClient} onChange={e => setDraftClient(e.target.value)}><option value="">Selecione o cliente</option>{clients.map(c => <option key={c.client_id} value={c.client_id}>{c.name}</option>)}</select></label>
-      <label>Título <input required maxLength={200} value={draftTitle} onChange={e => setDraftTitle(e.target.value)} /></label>
-      <label>Prazo <input type="date" value={draftDue} onChange={e => setDraftDue(e.target.value)} /></label>
-      <label>Prioridade <select value={draftPriority} onChange={e => setDraftPriority(e.target.value)}>{Object.entries(TASK_PRIORITY).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-      <button className="ds-button" type="submit" disabled={saving}>Salvar tarefa interna</button>
-    </form>}
-    <div className="taskToolbar">
-      <button className="ds-button" aria-pressed={view === "kanban"} onClick={() => setView("kanban")}>Kanban</button>
-      <button className="ds-button" aria-pressed={view === "list"} onClick={() => setView("list")}>Lista</button>
-      <button className="ds-button" aria-pressed={view === "calendar"} onClick={() => setView("calendar")}>Agenda</button>
-      <select aria-label="Empresa" value={client} onChange={e => {setClient(e.target.value);setOffset(0);}}><option value="">Todas as empresas</option>{clients.map(c => <option key={c.client_id} value={c.client_id}>{c.name}</option>)}</select>
-      <input aria-label="Responsável" placeholder="Nome exato do responsável" value={assignee} onChange={e => {setAssignee(e.target.value);setOffset(0);}} />
-      <select aria-label="Prioridade" value={priority} onChange={e => {setPriority(e.target.value);setOffset(0);}}><option value="">Todas as prioridades</option><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option><option value="urgent">Urgente</option></select>
-      <select aria-label="Status" value={status} onChange={e => {setStatus(e.target.value);setOffset(0);}}><option value="">Todos os status</option>{Object.entries(TASK_STATUS).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select>
+  return <Shell title="Minhas tarefas" variant="editorial"><div className="ds-page studioPage mugoBrand agencyTasksPage">
+    <PageHeader title="Minhas tarefas" back={false} dateline="Tarefas de todos os clientes da agência" controls={
+      <div className="agencyTasksActions">
+        <button type="button" className="ds-button" onClick={() => setRefresh(v => v + 1)}><RefreshCw size={15} aria-hidden="true" /> Atualizar</button>
+        <button type="button" className="ds-button is-primary" aria-haspopup="dialog" onClick={() => openCreate()}><Plus size={17} aria-hidden="true" /> Nova tarefa</button>
+      </div>
+    } />
+    {context && <div className="agencyTasksSummary" aria-label="Prazos da agência">
+      <span className="agencyTasksOverdue"><strong>{context.overdue}</strong> atrasadas</span>
+      <span><strong>{context.due_today}</strong> para hoje</span>
+      {context.partial && <small>Contagem parcial</small>}
+    </div>}
+    <Modal open={creating} title="Nova tarefa interna" onClose={closeCreate}>
+    <form className="agencyTasksForm" onSubmit={e => {e.preventDefault();void create();}}>
+      <label className="agencyTasksFullField">Cliente<select required value={draftClient} onChange={e => setDraftClient(e.target.value)}><option value="">Selecione o cliente</option>{clients.map(c => <option key={c.client_id} value={c.client_id}>{c.name}</option>)}</select></label>
+      <label className="agencyTasksFullField">Título<input placeholder="Ex.: Revisar o calendário de dezembro" required maxLength={200} value={draftTitle} onChange={e => setDraftTitle(e.target.value)} /></label>
+      <label className="agencyTasksFullField">O que precisa ser feito?<textarea rows={4} maxLength={4000} value={draftNotes} onChange={e => setDraftNotes(e.target.value)} /></label>
+      <label>Prazo<input type="date" value={draftDue} onChange={e => setDraftDue(e.target.value)} /></label>
+      <label>Prioridade<select value={draftPriority} onChange={e => setDraftPriority(e.target.value)}>{Object.entries(TASK_PRIORITY).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      {createError && <p className="agencyTasksFullField agencyTasksFormError" role="alert">{createError}</p>}
+      <div className="agencyTasksActions agencyTasksFullField">
+        <button className="ds-button" type="button" disabled={saving} onClick={closeCreate}>Cancelar</button>
+        <button className="ds-button is-primary" type="submit" disabled={saving}>{saving ? "Salvando…" : "Salvar tarefa interna"}</button>
+      </div>
+    </form>
+    </Modal>
+    <div className="agencyTasksToolbar">
+      <div className="agencyTasksViews" role="group" aria-label="Visualização">
+        <button type="button" aria-pressed={view === "kanban"} onClick={() => setView("kanban")}><Columns3 size={15} aria-hidden="true" /> Kanban</button>
+        <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}><List size={15} aria-hidden="true" /> Lista</button>
+        <button type="button" aria-pressed={view === "calendar"} onClick={() => setView("calendar")}><CalendarDays size={15} aria-hidden="true" /> Agenda</button>
+      </div>
+      <div className="agencyTasksFilters">
+        <label className="agencyTasksAssignee">
+          <span><UserRound size={14} aria-hidden="true" /> Responsável</span>
+          <select value={assignee} onChange={e => { setAssignee(e.target.value); setOffset(0); }}>
+            <option value="">Todos os responsáveis</option>
+            {assignee && !assignees.includes(assignee) && <option value={assignee}>{assignee}</option>}
+            {assignees.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+        <select aria-label="Empresa" value={client} onChange={e => {setClient(e.target.value);setOffset(0);}}><option value="">Todas as empresas</option>{clients.map(c => <option key={c.client_id} value={c.client_id}>{c.name}</option>)}</select>
+        <select aria-label="Prioridade" value={priority} onChange={e => {setPriority(e.target.value);setOffset(0);}}><option value="">Todas as prioridades</option>{Object.entries(TASK_PRIORITY).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <select aria-label="Status" value={status} onChange={e => {setStatus(e.target.value);setOffset(0);}}><option value="">Todos os status</option>{Object.entries(TASK_STATUS).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select>
+      </div>
     </div>
+    {assigneesError && <p role="status">Não foi possível carregar os responsáveis. Use Atualizar para tentar novamente.</p>}
     {moveError && <p role="alert">{moveError}</p>}
-    {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : view === "calendar" ? <AgencyCalendar tasks={data.tasks} clients={clients} onOpenTask={onOpenTask} onCreate={day=>{setDraftClient(client);setDraftDue(day);setCreating(true);}} partial={data.has_more || offset>0}/>  : view === "kanban" ? <div className="taskBoardWrap"><div className="kanban is-compact taskBoard" aria-label="Quadro de tarefas">{Object.entries(TASK_STATUS).filter(([key]) => !status || key === status).map(([key,label]) => {
+    {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : view === "calendar" ? <AgencyCalendar month={month} setMonth={setMonth} tasks={data.tasks} clients={clients} onOpenTask={onOpenTask} onCreate={openCreate} partial={data.has_more || offset>0}/>  : view === "kanban" ? <div className="taskBoardWrap"><div className="kanban is-compact taskBoard" aria-label="Quadro de tarefas">{Object.entries(TASK_STATUS).filter(([key]) => !status || key === status).map(([key,label]) => {
       const cards = data.tasks.filter(t => t.status === key);
       return <section key={key} className={`kanbanCol is-task-${key}`} aria-label={label} onDragOver={e => {if (!moving) e.preventDefault();}} onDrop={e => {e.preventDefault();const task = data.tasks.find(t => t.id === e.dataTransfer.getData("text/plain"));if (task) void move(task,key);}}>
         <header><b>{label}</b><span>{cards.length}</span></header>
@@ -104,14 +156,16 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
         {!cards.length && <p className="taskColEmpty">Nada aqui.</p>}
       </section>;
     })}</div></div> : <section className="myTasksGroup"><h2>Tarefas</h2><ul>{data.tasks.map(t => <li key={t.id}><button className="myTaskRow" onClick={() => onOpenTask(t.client_id,t.id)}><span className="myTaskClient">{clients.find(c => c.client_id === t.client_id)?.name || t.client_id}</span><strong className="myTaskTitle">{t.title}</strong><span className="myTaskMeta">{TASK_STATUS[t.status]} · {t.assignee_name || "Sem responsável"} · {t.due_date || "Sem prazo"}</span></button></li>)}</ul>{!data.tasks.length && <p>Nenhuma tarefa.</p>}</section>}
-    <p>Os cartões e contagens do quadro correspondem à página atual. Clique para editar a tarefa original.</p>
-    <button className="ds-button" disabled={!offset} onClick={() => setOffset(v => Math.max(0,v-200))}>Anterior</button> <button className="ds-button" disabled={!data?.has_more} onClick={() => setOffset(v => v+200)}>Próxima</button>
+    {Boolean(offset || data?.has_more) && <nav className="agencyTasksActions agencyTasksPagination" aria-label="Paginação das tarefas">
+      <button type="button" className="ds-button" disabled={!data || !offset} onClick={() => setOffset(v => Math.max(0, v - 200))}>Anterior</button>
+      <span>Página {offset / 200 + 1}</span>
+      <button type="button" className="ds-button" disabled={!data?.has_more} onClick={() => setOffset(v => v + 200)}>Próxima</button>
+    </nav>}
   </div></Shell>;
 }
 
-function AgencyCalendar({tasks,clients,onOpenTask,onCreate,partial}:{tasks:Task[];clients:{client_id:string;name:string}[];onOpenTask:(clientId:string,taskId:string)=>void;onCreate:(day:string)=>void;partial:boolean}){
- const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
- const [month,setMonth]=useState(today.slice(0,7));
+function AgencyCalendar({tasks,clients,onOpenTask,onCreate,partial,month,setMonth}:{month:string;setMonth:(month:string)=>void;tasks:Task[];clients:{client_id:string;name:string}[];onOpenTask:(clientId:string,taskId:string)=>void;onCreate:(day:string)=>void;partial:boolean}){
+ const today=todayInSaoPaulo();
  const [year,m]=month.split("-").map(Number);
  const first=new Date(year,m-1,1);
  const start=new Date(year,m-1,1-(first.getDay()+6)%7);

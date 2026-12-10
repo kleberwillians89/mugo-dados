@@ -374,6 +374,8 @@ async def generate_draft(client_id: str, *, user_id: str, month: Optional[str], 
         knowledge = (await knowledge_for_prompt(client_id, 1500)).strip()
     except Exception:  # noqa: BLE001 — memória indisponível não impede o rascunho
         knowledge = ""
+    from .studio_intelligence import external_signals
+    market = await external_signals(client_id) if ai_on else ""
     brief = campaign.get("task_brief") if isinstance(campaign.get("task_brief"), dict) else {}
     brief = {k: _text(v, 600) for k, v in brief.items() if k in TASK_BRIEF_KEYS and isinstance(v, str) and v.strip()}
     fields = {"name": STR, "primary_text": STR, "headline": STR, "description": STR, "cta": STR,
@@ -394,6 +396,8 @@ async def generate_draft(client_id: str, *, user_id: str, month: Optional[str], 
               + (f"CONHECIMENTO DA MARCA (documentos): {knowledge}\n" if knowledge else "")
               + (f"COMO O PÚBLICO FALA DA MARCA (Saúde da marca; use para escolher o gancho, responder o que mais perguntam "
                  f"e não prometer o que gera reclamação): {voice}\n" if voice else "")
+              + (f"{market}\nUse os sinais do mercado só para escolher o ângulo e se diferenciar. NUNCA cite concorrente, notícia ou "
+                 "veículo no anúncio, nem copie oferta de outra marca.\n" if market else "")
               + f"BOTÕES POSSÍVEIS (cta): {', '.join(CTAS)}\n"
               "Monte o anúncio: name (nome interno curto), primary_text (até 3 frases, gancho na primeira, no tom da marca), "
               "headline (até 40 caracteres), description (até 30), cta (um dos botões), público: age_min/age_max (18 a 65), "
@@ -1013,10 +1017,28 @@ async def list_meta_campaigns(client_id: str, *, include_finished: bool = False,
         # A campaign can be ACTIVE while every ad or ad set is paused.
         # Verify ad effective status for each ACTIVE campaign without modifying delivery.
         semaphore = asyncio.Semaphore(5)
+        account_delivery = None
+        if any(row["status"].upper() == "ACTIVE" for row in out):
+            try:
+                remote = await _graph("GET", f"/{account['act']}", token=account["token"],
+                                      params={"fields": "account_status"})
+                status = str(remote.get("account_status") or "")
+            except Exception:
+                status = ""
+            if status in {"3", "8"}:
+                account_delivery = "ACCOUNT_PAYMENT_ISSUE"
+            elif status in {"2", "7", "100", "101"}:
+                account_delivery = "ACCOUNT_NOT_ACTIVE"
+            elif status not in {"1", "9"}:
+                account_delivery = "UNKNOWN"
 
         async def verify(row: Dict[str, Any]) -> None:
             if row["status"].upper() != "ACTIVE":
                 row["delivery_checked"] = False
+                return
+            if account_delivery:
+                row["status"] = account_delivery
+                row["delivery_checked"] = account_delivery != "UNKNOWN"
                 return
             async with semaphore:
                 try:

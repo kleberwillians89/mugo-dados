@@ -62,6 +62,7 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
              patch("services.brand_knowledge.search_chunks", AsyncMock(return_value=[])), \
              patch.object(mi, "_client_name", AsyncMock(return_value="Curavino")), \
              patch("services.mugo_ia_web.research", AsyncMock(return_value={"status": "not_needed", "sources": []})), \
+             patch("services.mugo_ia_reads.operational_context", AsyncMock(return_value=[])), \
              patch("services.studio_engines.throttle"), patch("services.studio_llm.llm_json", llm), \
              patch.object(mi, "sb_insert_many", AsyncMock(return_value={"id": "m"})):
             return await mi.ask("curavino", "u1", "quanto eu vendi hoje e qual meu roas dos ultimos 10 dias", team=True)

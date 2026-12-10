@@ -33,7 +33,7 @@ describe("Mugoverso IA", () => {
     await act(async () => { root.render(<MugoIA canManage isAgency />); });
     expect(host.textContent).toContain("Quais alertas e tarefas abertas pedem atenção?");  // sugestão da equipe
     await act(async () => { btn("Como está a saúde da marca e o que o público anda falando?").click(); });
-    expect(studio.askMugoIA).toHaveBeenCalledWith("Como está a saúde da marca e o que o público anda falando?", undefined, { conversationId: expect.any(String), attachments: [] });
+    expect(studio.askMugoIA).toHaveBeenCalledWith("Como está a saúde da marca e o que o público anda falando?", undefined, { conversationId: expect.any(String), attachments: [] }, expect.any(Function));
     expect(host.textContent).toContain("Índice 71: saudável.");
     expect(host.querySelector(".miaChips")?.textContent).toBe("Com base emSaúde da marcaConcorrentes");
     expect(host.querySelector(".miaChips.is-gap")?.textContent).toBe("Sem dado agorametas do mês");
@@ -41,7 +41,7 @@ describe("Mugoverso IA", () => {
     expect(studio.addKnowledgeFacts).toHaveBeenCalledWith(["Não fazemos desconto em dezembro"]);
     studio.askMugoIA.mockResolvedValue({ ok: true, id: "m2", answer: "A Marca X lançou um perfume.", on_topic: true, sources: [], new_facts: [], follow_ups: [], coverage: { read: [], gaps: [] } });
     await act(async () => { btn("E os concorrentes?").click(); });
-    expect(studio.askMugoIA).toHaveBeenLastCalledWith("E os concorrentes?", undefined, studio.askMugoIA.mock.calls[0][2]);
+    expect(studio.askMugoIA).toHaveBeenLastCalledWith("E os concorrentes?", undefined, studio.askMugoIA.mock.calls[0][2], expect.any(Function));
     expect(host.textContent).toContain("A Marca X lançou um perfume.");
   });
 
@@ -92,7 +92,7 @@ describe("Mugoverso IA", () => {
     await act(async () => { send.click(); });
     await vi.waitFor(() => expect(studio.askMugoIA).toHaveBeenCalledWith("", undefined, {
       conversationId: expect.any(String), attachments: [{ name: "resumo.pdf", data: "UERG" }],
-    }));
+    }, expect.any(Function)));
     expect(btn("resumo.pdf")).toBeTruthy();
     expect(host.textContent).toContain("Li o PDF.");
   });
@@ -112,7 +112,7 @@ describe("Mugoverso IA", () => {
     await act(async () => { picker.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Perguntar"]')!.click(); });
     expect(studio.uploadMugoIAAttachment).toHaveBeenCalledWith(file);
-    expect(studio.askMugoIA).toHaveBeenCalledWith("", undefined, { conversationId: expect.any(String), attachments: [attachment] });
+    expect(studio.askMugoIA).toHaveBeenCalledWith("", undefined, { conversationId: expect.any(String), attachments: [attachment] }, expect.any(Function));
   });
 
   it("erro devolve a pergunta para a caixa", async () => {

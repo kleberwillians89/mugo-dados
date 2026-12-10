@@ -59,10 +59,14 @@ describe("Inteligência persistida", () => {
     api.getMediaIntelligence.mockResolvedValue({...EMPTY, status: "completed", reports: [{
       ...report, result: {...report.result, snapshot: {}},
     }], recommendations: [{id: "rec-1", platform: "meta", campaign_id: "123", status: "pendente",
-      proposal: {...suggestion, operation: "reduce_budget", current_daily_budget: 50, proposed_daily_budget: 45, goal_reference: {metric: "roas", target: 4, actual: 2.8}}}]});
+      proposal: {...suggestion, operation: "reduce_budget", current_daily_budget: 50, proposed_daily_budget: 45, evidence: {impressions: 200, clicks: 12, purchases: 0}, goal_reference: {metric: "roas", target: 4, actual: 2.8}}}]});
     await act(async () => root.render(<MuseCampaignAnalysis key="new-report" clientId="tenant-a" onManage={onManage} />));
     expect(host.textContent).toContain("1 aguardando aprovação");
     expect(host.textContent).toContain("Referência do plano 4× · Realizado na campanha 2,8×");
+    const details = Array.from(host.querySelectorAll("summary")).find(item => item.textContent === "Ver detalhes")?.parentElement;
+    expect(details?.querySelector('[aria-label="Dados por etapa da campanha"]')?.textContent).toContain("200 impressões");
+    expect(details?.textContent).toContain("ComprasSem dado confirmado");
+
     const click = async (label: string) => {
       const button = Array.from(host.querySelectorAll("button")).find(item => item.textContent?.trim() === label);
       expect(button).toBeDefined();

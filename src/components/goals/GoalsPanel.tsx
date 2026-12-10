@@ -1,3 +1,4 @@
+import { todayInSaoPaulo } from "../../app/today";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { getActiveClientId } from "../../app/activeClient";
 import { usePeriod } from "../../app/PeriodContext";
@@ -25,7 +26,10 @@ const toInput = (g: Goal): Editing => ({ id: g.id, metric: g.metric, label: g.la
  */
 export default function GoalsPanel({ canManage, header, intro = true }: { canManage: boolean; header: (newButton: ReactNode) => ReactNode; intro?: boolean }) {
   const clientId = getActiveClientId();
-  const { period, setPeriod } = usePeriod();
+  // Meta é de um período: se outra tela deixou um único dia escolhido, aqui abre no mês atual (sem mudar o de lá).
+  const shared = usePeriod().period;
+  const [period, setPeriod] = useState(() => shared.start !== shared.end ? { start: shared.start, end: shared.end }
+    : { start: `${todayInSaoPaulo().slice(0, 7)}-01`, end: todayInSaoPaulo() });
   const model = useGoals(clientId, period.start, period.end);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<Goal | null>(null);
@@ -81,7 +85,7 @@ export default function GoalsPanel({ canManage, header, intro = true }: { canMan
   return <>
     {header(newButton)}
     {intro ? <p>Acompanhe o progresso dos objetivos da empresa.</p> : null}
-    <div className="goalFilters"><label>De <input type="date" value={period.start} onChange={(e) => setPeriod({ ...period, start: e.target.value })} /></label><label>Até <input type="date" value={period.end} onChange={(e) => setPeriod({ ...period, end: e.target.value })} /></label></div>
+    <div className="goalFilters"><label>De <input type="date" value={period.start} max={period.end} onChange={(e) => e.target.value && setPeriod({ start: e.target.value, end: e.target.value > period.end ? e.target.value : period.end })} /></label><label>Até <input type="date" value={period.end} min={period.start} onChange={(e) => e.target.value && setPeriod({ start: e.target.value < period.start ? e.target.value : period.start, end: e.target.value })} /></label></div>
     {model.error || error ? <p role="alert">{error || model.error}</p> : null}
     {model.loading && !model.goals.length ? <p>Carregando metas…</p> : !model.error && !model.goals.length ? <p>Nenhuma meta neste período.</p> : null}
     <GoalAlerts goals={model.goals} onOpen={(goal) => setExploring(goal)} />

@@ -100,7 +100,8 @@ type RequestSignalOptions = {
   signal?: AbortSignal;
 };
 type HttpRequestInit = RequestInit & {
-  responseType?: "blob";
+  /** "stream": devolve a resposta aberta para ler aos poucos (o tempo limite vale só até ela começar). */
+  responseType?: "blob" | "stream";
   timeoutMs?: number;
 };
 type ClientRequestOptions = RequestSignalOptions & {
@@ -500,6 +501,7 @@ async function executeHttp<T>(path: string, init: HttpRequestInit = {}, sessionT
     );
   }
 
+  if (init.responseType === "stream") return res as T;
   if (init.responseType === "blob") return await res.blob() as T;
   if (res.status === 204) return {} as T;
   return (await res.json()) as T;

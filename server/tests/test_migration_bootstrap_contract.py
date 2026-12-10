@@ -35,6 +35,7 @@ PLANNING_MIGRATIONS = (
 )
 MEDIA_REVIEW_MIGRATION = "20270202000100_000195_media_proposal_reviews.sql"  # reserved by open PR #731
 CREDENTIAL_RECOVERY_MIGRATION = "20270202002100_000215_independent_support_credentials.sql"  # reserved by draft PR #846
+ORGANIZATION_MIGRATION = "20270202003400_000228_organization_foundation.sql"  # reserved by draft PR #905
 TIKTOK_SCHEDULE_MIGRATION = "20270201000700_000179_tiktok_direct_schedule.sql"
 
 
@@ -61,7 +62,7 @@ def assert_migration_sequence(test: unittest.TestCase, names: list[str]) -> None
         excluded_numbers.update(briefing_numbers)
 
     # 000182/000183 e 000190/000191 têm identidade reservada em PRs independentes.
-    for name in (*USER_ADMIN_MIGRATIONS, *PLANNING_MIGRATIONS, MEDIA_REVIEW_MIGRATION, CREDENTIAL_RECOVERY_MIGRATION):
+    for name in (*USER_ADMIN_MIGRATIONS, *PLANNING_MIGRATIONS, MEDIA_REVIEW_MIGRATION, CREDENTIAL_RECOVERY_MIGRATION, ORGANIZATION_MIGRATION):
         number = int(name.split("_", 2)[1])
         present = [n for n in names if int(n.split("_", 2)[1]) == number]
         if present:

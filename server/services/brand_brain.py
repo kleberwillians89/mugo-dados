@@ -11,6 +11,7 @@ com teto de tamanho, para não gastar token à toa:
 * ``atendimento``: tom, restrições, produtos e condições (respostas rápidas);
 * ``conteudo``: tom, público, pilares, palavras a usar/evitar (peças);
 * ``estrategia``: tudo, com a memória maior (planejamento, campanhas, documentos, mídia);
+* ``clipping``: o que a marca é, vende e para quem (relevância e ação de cada notícia);
 * ``dados``: posicionamento, público e objetivos (relatórios e resumos de números);
 * ``criadores``: tudo de estratégia + identidade visual (para julgar afinidade de criador).
 
@@ -32,6 +33,10 @@ PURPOSES: Dict[str, Dict[str, Any]] = {
                                 "commercial_context", "goals", "strategic_notes"),
                    "profile": ("tone_of_voice", "personality", "audience", "pillars", "keywords_avoid", "restrictions"),
                    "memory": 2500, "voice": True, "lessons": 6, "chars": 6400},
+    # Clipping: o bastante para dizer por que a notícia importa. Sem notas estratégicas nem condições comerciais
+    # (a análise aparece para o cliente e parte do material é interna da agência).
+    "clipping": {"business": ("segment", "product_description", "audience", "positioning", "differentiators", "goals"),
+                 "profile": ("audience", "pillars", "restrictions"), "memory": 0, "voice": True, "lessons": 0, "chars": 2600},
     "dados": {"business": ("segment", "audience", "positioning", "commercial_context", "goals"),
               "profile": ("audience",), "memory": 900, "voice": True, "lessons": 4, "chars": 3000},
     "criadores": {"business": ("segment", "product_description", "audience", "positioning", "differentiators",
@@ -105,8 +110,9 @@ async def _load(client_id: str, purpose: str) -> str:
     except Exception:  # noqa: BLE001
         pass
     try:
-        from .brand_knowledge import knowledge_for_prompt
-        memory = await knowledge_for_prompt(client_id, spec["memory"])
+        if spec["memory"]:
+            from .brand_knowledge import knowledge_for_prompt
+            memory = await knowledge_for_prompt(client_id, spec["memory"])
     except Exception:  # noqa: BLE001
         pass
     if spec["voice"]:

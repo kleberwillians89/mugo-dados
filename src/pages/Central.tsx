@@ -1,3 +1,4 @@
+import { todayInSaoPaulo } from "../app/today";
 import { useCallback, useEffect, useState } from "react";
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import { getCentral, type CentralView } from "../app/studio";
@@ -39,7 +40,7 @@ export default function Central({ isAgency = false }: { isAgency?: boolean }) {
   }, [month, clientId]);
   useEffect(() => { void load(); }, [load]);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInSaoPaulo();
   const healthStart = `${month}-01`;
   const monthEnd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
   const healthEnd = view?.numbers?.end || (monthEnd < today ? monthEnd : today);

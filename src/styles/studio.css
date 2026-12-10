@@ -827,10 +827,10 @@
 
 /* Balão de conversa em todas as páginas */
 .cw{position:fixed;right:20px;bottom:20px;z-index:60;display:grid;justify-items:end;gap:12px}
-.cwBubble{all:unset;cursor:pointer;position:relative;width:54px;height:54px;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#1e3f5a,#0a7aa3);box-shadow:0 10px 24px -8px rgba(0,79,110,.6);transition:transform .15s}
+.cwBubble{all:unset;cursor:pointer;position:relative;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#1e3f5a,#0a7aa3);box-shadow:0 10px 24px -8px rgba(0,79,110,.6);transition:transform .15s}
 .cwBubble:hover{transform:scale(1.05)}
 .cwBubble:focus-visible{outline:3px solid #9fd0e2;outline-offset:3px}
-.cwBadge{position:absolute;top:-3px;right:-3px;font-style:normal;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#c2410c;color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;border:2px solid #fff}
+.cwBadge{position:absolute;top:-3px;right:0;font-style:normal;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#c2410c;color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;border:2px solid #fff}
 .cwPanel{width:min(380px,calc(100vw - 32px));height:min(560px,calc(100vh - 120px));background:var(--surface,#fff);border:1px solid var(--border,#e6e3dc);border-radius:18px;box-shadow:0 24px 60px -20px rgba(20,18,15,.35);display:flex;flex-direction:column;overflow:hidden;animation:cwIn .18s ease-out}
 @keyframes cwIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.cwPanel{animation:none}.cwBubble{transition:none}}
@@ -1818,6 +1818,8 @@
 
 /* Chat flutuante reposicionável: o painel acompanha a posição do botão. */
 .cw{display:block;touch-action:none}
+/* Com o painel da Mugô IA aberto, o balão fica ao lado dele, não embaixo. */
+@media (min-width:1280px){.is-mia-docked .cw{transform:translateX(-420px)}}
 .cwBubble{touch-action:none;user-select:none;-webkit-user-select:none}
 .cwPanel{position:absolute;right:0;bottom:calc(100% + 12px);max-height:min(560px,calc(100dvh - 90px));width:min(380px,calc(100vw - 28px))}
 .cw.is-below .cwPanel{bottom:auto;top:calc(100% + 12px)}

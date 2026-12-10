@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from typing import Annotated, Any, Dict, List, Literal, Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -828,6 +828,7 @@ ERRORS.update({
     "ART_LINK_INVALID": (422, "Cole um link de arquivo do Google Drive ou um link de visualização do Canva."),
     "ART_LINK_FOLDER": (422, "Esse é o link de uma pasta do Drive. Use o link do arquivo (botão direito no arquivo → Compartilhar → Copiar link)."),
     "MUGO_IA_ACTION_NOT_FOUND": (404, "Proposta não encontrada."),
+    "MUGO_IA_REVIEW_STALE": (409, "O conteúdo mudou depois desta proposta. Peça uma nova."),
     "MUGO_IA_ACTION_INVALID": (422, "Essa proposta não pode ser criada."),
     "ART_LINK_PRIVATE": (422, "O link não está público. No Drive/Canva, compartilhe como \"qualquer pessoa com o link pode ver\" e tente de novo."),
     "ART_LINK_UNREADABLE": (422, "Não deu para ler a arte desse link. Baixe o arquivo e arraste aqui."),
@@ -2375,6 +2376,13 @@ class MugoIAAttachmentPart(BaseModel):
     data: str = Field(min_length=1)
 
 
+class MugoIAItem(BaseModel):
+    """O que está aberto na tela. Só tipo e id: o conteúdo é lido do banco, com a permissão da própria tela."""
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["briefing", "planejamento", "evento"]
+    id: UUID
+
+
 class MugoIAInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: str = ""
@@ -2382,6 +2390,7 @@ class MugoIAInput(BaseModel):
     attachments: List[MugoIAAttachment | MugoIAAttachmentReference] = Field(default_factory=list, max_length=3)
     # Tela de criação de onde a pessoa chamou a Mugô IA (Briefing, Redação, Social Media…): ela ajuda naquela etapa.
     screen: Optional[str] = Field(default=None, max_length=40)
+    item: Optional[MugoIAItem] = None
 
 
 def _person_name(authorization: str | None, uid: str) -> str:
@@ -2402,20 +2411,54 @@ async def list_mugo_ia_conversations(client_id: str, offset: int = Query(default
     return await conversations(cid, await require_user_id(authorization), offset=offset)
 
 
+def _mugo_conversation(cid: str, uid: str, conversation_id: Optional[UUID], screen: Optional[str],
+                       item_type: Optional[str], item_id: Optional[UUID]) -> str:
+    from services.mugo_ia import LEGACY_CONVERSATION, SCREENS
+    from services.mugo_ia_screen import conversation_for
+    if conversation_id:
+        return str(conversation_id)
+    if screen in SCREENS:
+        return conversation_for(cid, uid, screen, item_type if item_id else None, str(item_id) if item_id else None)
+    return LEGACY_CONVERSATION
+
+
+async def _mugo_item(cid: str, item: Optional[MugoIAItem], authorization: str | None) -> Optional[Dict[str, str]]:
+    """Mesma porta da tela Briefing/Planejamento. Sem acesso (ou item apagado), a conversa segue sem o item."""
+    if item is None:
+        return None
+    from services.mugo_ia_screen import load_item
+    try:
+        await require_client_role(cid, authorization, allowed_roles=MEMBERS)
+        if item.type != "briefing":
+            await _planning_access(authorization, cid)
+        return await load_item(cid, item.type, str(item.id), team=await _brief_team(authorization, cid))
+    except HTTPException as exc:
+        if exc.status_code not in (401, 403, 404):
+            raise
+        return None
+    except StudioError as exc:
+        if exc.code not in ("BRIEF_NOT_FOUND", "PROJECT_NOT_FOUND"):
+            raise
+        return None
+
+
 @router.get("/mugo-ia")
 async def read_mugo_ia(client_id: str, conversation_id: Optional[UUID] = None,
+                       screen: Optional[str] = Query(default=None, max_length=40),
+                       item_type: Optional[Literal["briefing", "planejamento", "evento"]] = None, item_id: Optional[UUID] = None,
                        offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)):
-    from services.mugo_ia import HISTORY_PAGE, LEGACY_CONVERSATION, history
+    from services.mugo_ia import HISTORY_PAGE, history
     from services.market_research import warm
     cid = await require_client_read(client_id, authorization)
     uid = await require_user_id(authorization)
-    warm(cid)
-    from services.library_knowledge import schedule
-    schedule(cid, user_id=uid)
-    rows = await history(cid, uid, limit=HISTORY_PAGE + 1, offset=offset,
-                         conversation_id=str(conversation_id or LEGACY_CONVERSATION),
+    if not screen:  # só ao abrir a própria Mugô IA: o painel das telas abre sozinho e não pode gastar pesquisa à toa
+        warm(cid)
+        from services.library_knowledge import schedule
+        schedule(cid, user_id=uid)
+    conversation = _mugo_conversation(cid, uid, conversation_id, screen, item_type, item_id)
+    rows = await history(cid, uid, limit=HISTORY_PAGE + 1, offset=offset, conversation_id=conversation,
                          team=await is_agency_user(authorization))
-    return {"messages": rows[-HISTORY_PAGE:], "has_more": len(rows) > HISTORY_PAGE}
+    return {"messages": rows[-HISTORY_PAGE:], "has_more": len(rows) > HISTORY_PAGE, "conversation_id": conversation}
 
 
 @router.put("/mugo-ia/uploads/{upload_id}/{part}")
@@ -2451,10 +2494,9 @@ async def download_mugo_ia_attachment(client_id: str, message_id: UUID, index: i
                              media_type="application/octet-stream", headers=headers)
 
 
-@router.post("/mugo-ia")
-async def ask_mugo_ia(client_id: str, body: MugoIAInput, authorization: str | None = Header(default=None)):
-    """Pergunta à Mugoverso IA: lê todo o contexto deste cliente (e só dele). O que é só da equipe não vai para o cliente."""
-    from services.mugo_ia import INLINE_ATTACHMENT_BYTES, LEGACY_CONVERSATION, ask
+async def _mugo_call(client_id: str, body: MugoIAInput, authorization: str | None):
+    """Confere acesso e prepara a pergunta. As duas rotas (resposta inteira e ao vivo) passam por aqui."""
+    from services.mugo_ia import INLINE_ATTACHMENT_BYTES, ask
     from services.library_knowledge import schedule
     cid = await require_client_read(client_id, authorization)
     uid = await require_user_id(authorization)
@@ -2466,9 +2508,94 @@ async def ask_mugo_ia(client_id: str, body: MugoIAInput, authorization: str | No
         upload_ids = [item.upload_id for item in body.attachments if isinstance(item, MugoIAAttachmentReference)]
         if len(upload_ids) != len(set(upload_ids)):
             raise StudioError("MUGO_IA_ATTACHMENT_INCOMPLETE")
-        return {"ok": True, **await ask(cid, uid, body.question, team=team, person=_person_name(authorization, uid),
-                                       screen=body.screen, conversation_id=str(body.conversation_id or LEGACY_CONVERSATION),
-                                       attachments=[item.model_dump(mode="json") for item in body.attachments])}
+        conversation = _mugo_conversation(cid, uid, body.conversation_id, body.screen,
+                                          body.item.type if body.item else None, body.item.id if body.item else None)
+        item = await _mugo_item(cid, body.item, authorization)
+    except StudioError as exc:
+        raise _known(exc) from None
+
+    async def run(on_event=None) -> Dict[str, Any]:
+        live = {"on_event": on_event} if on_event else {}
+        return {"ok": True, "conversation_id": conversation, "item": {"title": item["titulo"]} if item else None,
+                **await ask(cid, uid, body.question, team=team, person=_person_name(authorization, uid),
+                            screen=body.screen, conversation_id=conversation, item=item,
+                            attachments=[a.model_dump(mode="json") for a in body.attachments], **live)}
+    return run
+
+
+@router.post("/mugo-ia")
+async def ask_mugo_ia(client_id: str, body: MugoIAInput, authorization: str | None = Header(default=None)):
+    """Pergunta à Mugoverso IA: lê todo o contexto deste cliente (e só dele). O que é só da equipe não vai para o cliente."""
+    run = await _mugo_call(client_id, body, authorization)
+    try:
+        return await run()
+    except StudioError as exc:
+        raise _known(exc) from None
+
+
+MUGO_PING_SECONDS = 10.0
+_mugo_running: set = set()
+
+
+@router.post("/mugo-ia/stream")
+async def stream_mugo_ia(client_id: str, body: MugoIAInput, authorization: str | None = Header(default=None)):
+    """A mesma pergunta, com a resposta aparecendo enquanto é escrita. Se a pessoa sair, a resposta termina e fica salva."""
+    import asyncio
+    import json
+    run = await _mugo_call(client_id, body, authorization)  # sem acesso = erro HTTP normal, antes de abrir o fluxo
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def work() -> None:
+        try:
+            queue.put_nowait({"type": "done", "result": await run(queue.put_nowait)})
+        except StudioError as exc:
+            error = _known(exc)
+            detail = error.detail if isinstance(error.detail, str) else (error.detail or {}).get("message")
+            queue.put_nowait({"type": "error", "message": detail or "A Mugô IA não respondeu agora. Tente de novo."})
+        except Exception as exc:  # noqa: BLE001 — o fluxo já abriu: o erro vai como evento, sem detalhe interno
+            import traceback
+            ref = uuid4().hex[:6]
+            frames = traceback.extract_tb(exc.__traceback__)[-3:]
+            where = " < ".join(f"{f.filename.rsplit('/', 1)[-1]}:{f.lineno}" for f in reversed(frames))
+            print(f"[mugo_ia][stream] ref={ref} client_id={client_id} error_type={type(exc).__name__} where={where}")
+            queue.put_nowait({"type": "error", "message": f"A Mugô IA não respondeu agora. Tente de novo. (código {ref})"})
+    task = asyncio.create_task(work())
+    _mugo_running.add(task)
+    task.add_done_callback(_mugo_running.discard)
+
+    async def events():
+        while True:
+            try:
+                event = await asyncio.wait_for(queue.get(), MUGO_PING_SECONDS)
+            except asyncio.TimeoutError:
+                yield ": ping\n\n"  # mantém a conexão aberta enquanto a IA pensa
+                continue
+            yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
+            if event["type"] in ("done", "error"):
+                return
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+
+
+class MugoIAReviewInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fields: List[str] = Field(min_length=1, max_length=20)
+
+
+@router.post("/mugo-ia/{message_id}/revisao")
+async def apply_mugo_ia_review(client_id: str, message_id: UUID, body: MugoIAReviewInput, authorization: str | None = Header(default=None)):
+    """Aplica as mudanças que a pessoa escolheu na proposta, com a mesma permissão de editar da tela."""
+    from services import mugo_ia_review
+    cid = await require_client_role(client_id, authorization, allowed_roles=MEMBERS)
+    uid = await require_user_id(authorization)
+    try:
+        review = await mugo_ia_review.target(cid, str(message_id), user_id=uid)
+        if review["tipo"] == "briefing":
+            await _brief_team_only(authorization, cid)
+        else:
+            await _planning_access(authorization, cid)
+        return {"ok": True, **await mugo_ia_review.apply(cid, str(message_id), user_id=uid, fields=body.fields,
+                                                         user_name=_chat_author(authorization, uid) or "")}
     except StudioError as exc:
         raise _known(exc) from None
 

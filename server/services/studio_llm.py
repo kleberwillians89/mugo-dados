@@ -56,7 +56,8 @@ async def llm_json(*, instructions: str, prompt: str, schema_name: str, schema: 
                    temperature: float = 0.6, timeout: float = 90, model: str | None = None,
                    images: tuple | list = (), client_id: str | None = None, leak_check: bool = True,
                    guidance: bool = True, max_output_tokens: int | None = None,
-                   brand: str | None = None, tier: str | None = None) -> Dict[str, Any]:
+                   brand: str | None = None, tier: str | None = None,
+                   on_text: Any = None) -> Dict[str, Any]:
     """Resposta da IA em JSON. Com a marca conhecida (client_id ou a empresa já autorizada na requisição),
     passa pela auditoria anti-vazamento: citou outra marca da Mugô → refaz 1 vez avisando; citou de novo → bloqueia.
 
@@ -91,6 +92,11 @@ async def llm_json(*, instructions: str, prompt: str, schema_name: str, schema: 
             "Não reutilize promoções, preços ou condições antigas como fatos atuais apenas porque foram aprovados."
         )
     extra = {"guidance": guidance, "max_output_tokens": max_output_tokens, "client_id": cid}
+    if on_text is not None:
+        # Texto aparecendo enquanto é escrito: passa pela mesma auditoria de marca, trecho a trecho.
+        from .mugo_ia_stream import AnswerStream
+        from .tenant_guard import leak_terms as _terms
+        extra["on_delta"] = AnswerStream(await _terms(cid) if cid else [], on_text).feed
     data = await _llm_json_once(instructions=instructions, prompt=prompt, schema_name=schema_name, schema=schema,
                                 temperature=temperature, timeout=timeout, model=model, images=images, **extra)
     if not (leak_check and cid):
@@ -101,6 +107,9 @@ async def llm_json(*, instructions: str, prompt: str, schema_name: str, schema: 
     found = find_leaks(flatten(data), terms) if terms else []
     if not found:
         return data
+    extra.pop("on_delta", None)
+    if on_text is not None:
+        on_text(None)  # apaga o rascunho da tela: a resposta será refeita
     print(f"[tenant_guard] leak schema={schema_name} client_id={cid} terms={len(found)} action=retry")
     warn = ("\n\nREGRA DE CONFIDENCIALIDADE: esta resposta é só para esta marca. NUNCA cite estas outras marcas, "
             f"que são de outros clientes da agência: {', '.join(found)}.")
@@ -117,7 +126,8 @@ async def llm_json(*, instructions: str, prompt: str, schema_name: str, schema: 
 async def _llm_json_once(*, instructions: str, prompt: str, schema_name: str, schema: Dict[str, Any],
                          temperature: float = 0.6, timeout: float = 90, model: str | None = None,
                          images: tuple | list = (), guidance: bool = True,
-                         max_output_tokens: int | None = None, client_id: str | None = None) -> Dict[str, Any]:
+                         max_output_tokens: int | None = None, client_id: str | None = None,
+                         on_delta: Any = None) -> Dict[str, Any]:
     from .ai_summary import _extract_output_text
     from .ai_usage import track, track_response
     from .studio_calendar import StudioError
@@ -127,9 +137,13 @@ async def _llm_json_once(*, instructions: str, prompt: str, schema_name: str, sc
         runtime = await resolve(client_id, requested_model=model)
     except AiRuntimeError as exc:
         raise StudioError(exc.code, exc.message) from None
+    operation = "mugo_ia" if schema_name == "mugo_ia" else "default"
+    for schema_kind in ("matrix", "calendar", "chat"):
+        if schema_kind in schema_name:
+            operation = schema_kind
+            break
     if runtime.provider != "openai":
         from .ai_providers import structured_json
-        operation = "matrix" if "matrix" in schema_name else "calendar" if "calendar" in schema_name else "chat" if "chat" in schema_name else "default"
         try:
             return await structured_json(runtime, instructions=f"{instructions}\n\n{CREATIVE_GUIDANCE}" if guidance else instructions,
                                          prompt=prompt, schema=schema, feature=schema_name, operation=operation,
@@ -151,34 +165,77 @@ async def _llm_json_once(*, instructions: str, prompt: str, schema_name: str, sc
     }
     if _accepts_temperature(chosen):
         payload["temperature"] = temperature
-    operation = "matrix" if "matrix" in schema_name else "calendar" if "calendar" in schema_name else "chat" if "chat" in schema_name else "default"
     payload["max_output_tokens"] = bounded_output_tokens(operation, max_output_tokens, chosen)
+    streamed: Dict[str, Any] | None = None
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post("https://api.openai.com/v1/responses",
-                                         headers={"Authorization": f"Bearer {api_key}"}, json=payload)
+            if on_delta is None:
+                response = await client.post("https://api.openai.com/v1/responses",
+                                             headers={"Authorization": f"Bearer {api_key}"}, json=payload)
+            else:
+                async with client.stream("POST", "https://api.openai.com/v1/responses",
+                                         headers={"Authorization": f"Bearer {api_key}"}, json={**payload, "stream": True}) as response:
+                    if response.status_code >= 400:
+                        await response.aread()
+                    else:
+                        streamed = await _read_stream(response, on_delta)
     except httpx.TimeoutException:
         track(feature=schema_name, model=chosen, client_id=client_id, credential_mode=runtime.mode, error_code="timeout")
         raise StudioError("AI_PROVIDER_TIMEOUT") from None
     except httpx.HTTPError:
         track(feature=schema_name, model=chosen, client_id=client_id, credential_mode=runtime.mode, error_code="network")
         raise StudioError("AI_PROVIDER_ERROR") from None
-    track_response(response, feature=schema_name, model=chosen, client_id=client_id, credential_mode=runtime.mode)
+    if streamed is not None:
+        failure = streamed.get("error_code")
+        track(feature=schema_name, model=chosen, client_id=client_id, credential_mode=runtime.mode,
+              body=streamed["body"], error_code=failure)
+        if failure:
+            print(f"[studio][llm] schema={schema_name} model={chosen} stream_error={failure}")
+            raise StudioError(provider_error_code(failure), failure)
+    else:
+        track_response(response, feature=schema_name, model=chosen, client_id=client_id, credential_mode=runtime.mode)
     if response.status_code >= 400:
         detail = provider_error_detail(response)
         print(f"[studio][llm] schema={schema_name} model={chosen} credential_mode={runtime.mode} images={len(images)} status={response.status_code} detail={detail}")
         raise StudioError(provider_error_code(detail), detail)
     try:
-        body = response.json()
+        body = streamed["body"] if streamed is not None else response.json()
         if isinstance(body, dict) and body.get("status") == "incomplete":
             reason = str((body.get("incomplete_details") or {}).get("reason") or "?")
             print(f"[studio][llm] schema={schema_name} model={chosen} status=incomplete reason={reason} max_output_tokens={max_output_tokens}")
-        data = json.loads(_extract_output_text(body))
+        data = json.loads(streamed["text"] if streamed is not None else _extract_output_text(body))
     except (ValueError, TypeError):
         raise StudioError("AI_INVALID_OUTPUT") from None
     if not isinstance(data, dict):
         raise StudioError("AI_INVALID_OUTPUT")
     return data
+
+
+async def _read_stream(response: Any, on_delta: Any) -> Dict[str, Any]:
+    """Eventos da Responses API → {text, body, error_code}. Sem o evento final, a resposta é tratada como incompleta."""
+    text, body, error = "", {}, None
+    async for line in response.aiter_lines():
+        if not line.startswith("data:"):
+            continue
+        try:
+            event = json.loads(line[5:].strip())
+        except ValueError:
+            continue
+        kind = event.get("type")
+        if kind == "response.output_text.delta":
+            delta = str(event.get("delta") or "")
+            text += delta
+            on_delta(delta)
+        elif kind in ("response.completed", "response.incomplete"):
+            body = event.get("response") or {}
+        elif kind in ("response.failed", "error"):
+            body = event.get("response") or {}
+            detail = body.get("error") or event.get("error") or event
+            code = str((detail or {}).get("code") or "failed")[:60] if isinstance(detail, dict) else "failed"
+            error = ("http_429:" if "rate_limit" in code else "http_500:") + code
+    if not body and not error:
+        error = "http_500:stream_interrupted"
+    return {"text": text, "body": body, "error_code": error}
 
 
 def provider_error_detail(response: Any) -> str:

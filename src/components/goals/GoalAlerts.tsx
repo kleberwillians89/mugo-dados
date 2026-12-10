@@ -1,8 +1,9 @@
+import { todayInSaoPaulo } from "../../app/today";
 import { useState } from "react";
 import { goalAlerts, type Goal } from "../../app/goals";
 
 const KEY = "mugo:goal-alerts:dismissed";
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayInSaoPaulo();
 function dismissed(): Record<string, string> { try { return JSON.parse(window.localStorage.getItem(KEY) || "{}"); } catch { return {}; } }
 
 /**

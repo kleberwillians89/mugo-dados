@@ -17,21 +17,24 @@ async function fetchActivity(): Promise<Activity> {
 const DONE_ICON: Record<string, typeof CheckCircle2> = { publicado: CheckCircle2, pedido: ClipboardCheck, comentario_mugo: MessageSquareText, referencia: ImageIcon };
 const seenKey = (clientId: string) => `mugo.widget.seen.${clientId}`;
 const autoKey = (clientId: string) => `mugo.widget.auto.${clientId}`;
-const positionKey = "mugo.widget.position.v1";
+// v2: o balão agora encosta na borda direita; quem o deixou no meio da tela volta para o canto.
+const positionKey = "mugo.widget.position.v2";
 type WidgetPosition = { x: number; y: number };
-const widgetSize = 54;
+const widgetSize = 44;
 const edgeGap = 12;
 const positionBounds = (pos: WidgetPosition): WidgetPosition => ({
   x: Math.max(edgeGap, Math.min(pos.x, window.innerWidth - widgetSize - edgeGap)),
   y: Math.max(edgeGap, Math.min(pos.y, window.innerHeight - widgetSize - edgeGap)),
 });
+/** Solto, encosta na borda direita (fora do conteúdo e do menu): a pessoa escolhe só a altura. */
+const snap = (pos: WidgetPosition): WidgetPosition => ({ x: Math.max(0, document.documentElement.clientWidth - widgetSize - 2), y: positionBounds(pos).y });
 const initialPosition = (): WidgetPosition => {
   const defaultPosition = { x: window.innerWidth - widgetSize - 20, y: window.innerHeight - widgetSize - 20 };
   try {
     const saved = JSON.parse(localStorage.getItem(positionKey) || "null") as WidgetPosition | null;
-    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return positionBounds(saved);
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return snap(saved);
   } catch { /* posição padrão */ }
-  return positionBounds(defaultPosition);
+  return snap(defaultPosition);
 };
 
 const read = (store: Storage | undefined, key: string) => { try { return store?.getItem(key) || ""; } catch { return ""; } };
@@ -48,7 +51,7 @@ export default function ChatWidget({ clientId, team }: { clientId: string; team:
   const drag = useRef<{ id: number; x: number; y: number; origin: WidgetPosition; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
   useEffect(() => {
-    const onResize = () => setPosition((current) => positionBounds(current));
+    const onResize = () => setPosition((current) => snap(current));
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -71,7 +74,7 @@ export default function ChatWidget({ clientId, team }: { clientId: string; team:
     drag.current = null;
     if (current.moved) {
       suppressClick.current = true;
-      const updated = positionBounds({
+      const updated = snap({
         x: current.origin.x + event.clientX - current.x,
         y: current.origin.y + event.clientY - current.y,
       });
@@ -82,6 +85,7 @@ export default function ChatWidget({ clientId, team }: { clientId: string; team:
   };
   const cancelDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     drag.current = null;
+    setPosition((current) => snap(current));
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
   const [tab, setTab] = useState<Tab>("conversa");
@@ -171,7 +175,7 @@ export default function ChatWidget({ clientId, team }: { clientId: string; team:
       </div>
     </section> : null}
     <button type="button" className="cwBubble" aria-label={open ? "Fechar conversa" : `Abrir conversa${total ? ` (${total} novidades)` : ""}`} aria-expanded={open}
-      title="Clique para abrir ou arraste para reposicionar o chat" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={finishDrag} onPointerCancel={cancelDrag}
+      title="Clique para abrir ou arraste para cima e para baixo" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={finishDrag} onPointerCancel={cancelDrag}
       onClick={() => { if (suppressClick.current) { suppressClick.current = false; return; } if (open) close(); else setOpen(true); }}>
       {open ? <X size={22} /> : <MessageCircle size={22} />}
       {!open && total ? <i className="cwBadge">{total > 9 ? "9+" : total}</i> : null}
