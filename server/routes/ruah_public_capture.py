@@ -1,13 +1,14 @@
 """RUAH campaigns: public, captcha-verified lead collection without Shopify App Proxy.
-No Shopify/client credential is ever supplied to the browser. Never triggers messaging.
+No Shopify/client credential is ever supplied to the browser.
 """
 from __future__ import annotations
 
+import logging
 import os
 from urllib.parse import parse_qs
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from services import lead_capture
@@ -17,6 +18,32 @@ ALLOWED_ORIGINS = {"https://ruahparfums.com.br", "https://www.ruahparfums.com.br
 EXPECTED_HOSTS = {"ruahparfums.com.br", "www.ruahparfums.com.br"}
 CAMPAIGN = "ruah_black_friday_2026"
 MAX_BODY = 8192
+QUIZ_PROFILES = {"citrico": "Cítricos", "floral": "Florais", "amadeirado": "Amadeirados", "doce": "Doces"}
+logger = logging.getLogger(__name__)
+
+
+async def _send_quiz_selection(client_id: str, phone: str, name: str, profile: str) -> None:
+    from services import whatsapp_transport
+    from services.whatsapp_campaign_send import normalize_phone, opted_out, phone_key
+
+    template = os.getenv("RUAH_QUIZ_WHATSAPP_TEMPLATE", "").strip()
+    number_id = os.getenv("RUAH_QUIZ_WHATSAPP_NUMBER_ID", "").strip()
+    if not template or not number_id:
+        return
+    to = normalize_phone(phone)
+    if not to:
+        return
+    try:
+        key = phone_key(to, international=True)
+        if not key or any(phone_key(blocked, international=True) == key for blocked in await opted_out(client_id)):
+            return
+        await whatsapp_transport.send_template(
+            client_id, number_id=number_id, to=to, template=template, language="pt_BR",
+            params=[name.split()[0], profile],
+        )
+    except Exception as exc:
+        # Capture is already committed. Do not repeat an unconfirmed provider send.
+        logger.warning("Ruah quiz WhatsApp send failed: %s", type(exc).__name__)
 
 
 async def _turnstile_valid(token: str, secret: str, remote_ip: str | None, *, action: str = "ruah_bf_signup") -> bool:
@@ -46,12 +73,14 @@ async def ruah_bf_leads(request: Request):
 
 
 @router.post("/api/public/ruah-quiz/leads")
-async def ruah_quiz_leads(request: Request):
+async def ruah_quiz_leads(request: Request, background_tasks: BackgroundTasks):
     return await _receive(request, env_prefix="RUAH_QUIZ", campaign="ruah_quiz_perfume",
-                          origin="ruah_quiz", consent_version="ruah_quiz_v7")
+                          origin="ruah_quiz", consent_version="ruah_quiz_v8",
+                          background_tasks=background_tasks)
 
 
-async def _receive(request: Request, *, env_prefix: str, campaign: str, origin: str, consent_version: str):
+async def _receive(request: Request, *, env_prefix: str, campaign: str, origin: str, consent_version: str,
+                   background_tasks: BackgroundTasks | None = None):
     # Origin is a browser cross-site request guard, not authentication; CAPTCHA is mandatory.
     if request.headers.get("origin", "").rstrip("/").lower() not in ALLOWED_ORIGINS:
         raise HTTPException(403, "Origem não autorizada.")
@@ -88,6 +117,8 @@ async def _receive(request: Request, *, env_prefix: str, campaign: str, origin: 
     captcha_valid = await _turnstile_valid(*verification, action="ruah_quiz_signup") if env_prefix == "RUAH_QUIZ" else await _turnstile_valid(*verification)
     if not captcha_valid:
         raise HTTPException(422, "Confirme a verificação de segurança e tente novamente.")
+    profile = QUIZ_PROFILES.get(form.get("quiz_profile", "")) if background_tasks is not None else None
+    requested_selection = bool(profile and form.get("whatsapp_selection") == "sim")
     try:
         source = await lead_capture._authenticate(source_id, source_key)
         if str(source.get("client_id")) != client_id:
@@ -99,7 +130,7 @@ async def _receive(request: Request, *, env_prefix: str, campaign: str, origin: 
             "utm_source": form.get("utm_source", "")[:100],
             "utm_medium": form.get("utm_medium", "")[:100],
             "utm_campaign": form.get("utm_campaign", "")[:100],
-            "consent_version": consent_version,
+            "consent_version": consent_version + ("_whatsapp_selection" if requested_selection else ""),
             "consent": {
                 "email": form.get("consent_email") == "sim",
                 "whatsapp": form.get("consent_whatsapp") == "sim",
@@ -107,4 +138,7 @@ async def _receive(request: Request, *, env_prefix: str, campaign: str, origin: 
         })
     except lead_capture.LeadCaptureError as exc:
         raise HTTPException(exc.status, exc.message) from None
-    return {"ok": True, "accepted": True, "duplicate": bool(result.get("duplicate"))}
+    duplicate = bool(result.get("duplicate"))
+    if requested_selection and not duplicate and background_tasks is not None and profile is not None:
+        background_tasks.add_task(_send_quiz_selection, client_id, phone, name, profile)
+    return {"ok": True, "accepted": True, "duplicate": duplicate}
