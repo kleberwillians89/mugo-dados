@@ -55,3 +55,33 @@
 .muse-signals dt{font-weight:650}
 .muse-signals dd{margin:4px 0 0;font-size:13px}
 @media(max-width:640px){.muse-recommendation{grid-template-columns:minmax(0,1fr)}.muse-recommendation .muse-actions{justify-content:flex-start}}
+
+.muse-detail-content {
+  display: grid;
+  gap: 12px;
+  padding: 8px 0 12px;
+  overflow-wrap: anywhere;
+}
+.muse-detail-content .muse-signals { margin: 0; }
+.muse-findings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px;
+}
+.muse-findings > section, .muse-evidence, .muse-search-review {
+  padding: 12px;
+  border: 1px solid #dce3e9;
+  border-radius: 10px;
+}
+.muse-findings h4, .muse-evidence h4, .muse-search-review h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.muse-findings p, .muse-search-review p { line-height: 1.5; }
+.muse-evidence summary { cursor: pointer; font-weight: 600; }
+.muse-detail-content .muse-evidence .muse-signals { margin-top: 8px; }
+.muse-search-review .ds-button {
+  display: inline-flex;
+  margin-top: 10px;
+  align-items: center;
+}

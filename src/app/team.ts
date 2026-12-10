@@ -21,7 +21,12 @@ const json = (method: string, body?: unknown) => ({ method, body: body === undef
 
 export const getTeamCatalog = () => http<TeamCatalog>("/api/team/catalog");
 export const getMyAccess = () => http<MyAccess>("/api/team/me");
-export const listTeamMembers = () => http<{ items: TeamMember[] }>("/api/team/members");
+export const listTeamMembers = () => http<{ items: TeamMember[]; can_rename?: boolean }>("/api/team/members");
+export const renameTeamMember = (clientId: string, userId: string, name: string) =>
+  http<{ user_id: string; name: string }>(`/api/team/members/${encodeURIComponent(userId)}/display-name`, {
+    ...json("PATCH", { name }),
+    headers: { "X-Client-Id": clientId },
+  });
 /** Áreas de cada integrante (Design, Social Media…): a Nova tarefa sugere os responsáveis da área escolhida. */
 export const getTeamDepartments = () => http<{ catalog: string[]; by_user: Record<string, string[]>; can_edit_internal?: boolean }>("/api/team/departments");
 export const setMemberDepartments = (userId: string, departments: string[]) =>

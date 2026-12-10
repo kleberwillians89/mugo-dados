@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { getActiveClientId, getActiveClientName } from "../app/activeClient";
 import {
   OPT_IN_CODES, USERNAME_RE, getIndependentSupportConfig, readIndependentSupportAdmin, changeIndependentSupportAdmin, readIndependentSupportLifecycle, changeIndependentSupportLifecycle, readIndependentSupportResponsible, changeIndependentSupportResponsible, type IndependentSupportConfig, changeIndependentMemberLifecycle, changeIndependentLocalAdmin, createIndependentMember, createIndependentSupportMember, recoverIndependentSupportMember, createTeamMember, generatePassword, getTeamCatalog, getTeamDepartments, listTeamMembers, removeTeamMember,
-  resetTeamMemberPassword, setTeamMemberStatus, updateTeamMember,
+  renameTeamMember, resetTeamMemberPassword, setTeamMemberStatus, updateTeamMember,
   type PermissionInput, type TeamCatalog, type TeamMember, type TeamPreset,
 } from "../app/team";
 import { REPORT_GENERATE } from "../app/teamRules";
@@ -29,6 +29,9 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   const clientId = getActiveClientId();
   const clientName = getActiveClientName() || "empresa";
   const [catalog, setCatalog] = useState<TeamCatalog | null>(null);
+  const [canRename, setCanRename] = useState(false);
+  const [renaming, setRenaming] = useState<{ member: TeamMember; name: string } | null>(null);
+  const [nameError, setNameError] = useState("");
   const [members, setMembers] = useState<TeamMember[] | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [secret, setSecret] = useState<{ login: string; password: string } | null>(null);
@@ -51,7 +54,7 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
     try {
       const [cat, list] = await Promise.all([getTeamCatalog(), listTeamMembers()]);
       if (getActiveClientId() !== clientId) return;
-      setCatalog(cat); setMembers(list.items);
+      setCatalog(cat); setMembers(list.items); setCanRename(Boolean(list.can_rename));
       if(isTeam){
         try{const config=await getIndependentSupportConfig(clientId);if(getActiveClientId()===clientId){if(config.client_id!==clientId)throw new Error("Empresa divergente");setSupport(config);setSupportError(false);}}
         catch{if(getActiveClientId()===clientId){setSupport(null);setSupportError(true);}}
@@ -64,6 +67,23 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
   async function run(key: string, fn: () => Promise<unknown>, fallback: string): Promise<boolean> {
     setBusy(key); setError(null); setNotice(null);
     try { await fn(); return true; } catch (cause) { setError(message(cause, fallback)); return false; } finally { setBusy(null); }
+  }
+
+  async function saveName(event: FormEvent) {
+    event.preventDefault();
+    if (!renaming?.name.trim() || busy) return;
+    setBusy("rename"); setNameError("");
+    try {
+      const saved = await renameTeamMember(clientId, renaming.member.user_id, renaming.name.trim());
+      if (getActiveClientId() !== clientId) return;
+      setMembers(current => current?.map(member => member.user_id === saved.user_id ? { ...member, name: saved.name } : member) ?? null);
+      setRenaming(null);
+      setNotice("Nome atualizado.");
+    } catch (cause) {
+      setNameError(message(cause, "Não foi possível atualizar o nome."));
+    } finally {
+      setBusy(null);
+    }
   }
 
   const presetOf = (code: TeamPreset) => catalog?.presets.find((p) => p.code === code);
@@ -297,7 +317,9 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
       <div className="usersScroll"><table className="ds-table usersTable">
         <thead><tr><th>Pessoa</th><th>Perfil</th><th>Áreas</th><th>Acesso</th><th>Status</th><th>Último acesso</th><th aria-label="Ações" /></tr></thead>
         <tbody>{shown.map((m) => <tr key={m.user_id}>
-          <td><b>{m.name || m.login}</b>{m.name ? <small>{m.login}</small> : null}</td>
+          <td><b>{m.name || m.login}</b>{m.name ? <small>{m.login}</small> : null}
+            {canManage && canRename ? <button type="button" className="ds-link is-quiet usersAreasEdit" disabled={Boolean(busy)}
+              onClick={() => { setNameError(""); setRenaming({ member: m, name: m.name || "" }); }}>Editar nome</button> : null}</td>
           <td>{m.is_global_role ? "Equipe Mugô" : m.preset_label}</td>
           <td><DepartmentChips areas={areas?.by_user[m.user_id] || []} />
             {!independentPilot && areas && canManage && (!m.is_global_role || (isTeam && areas.can_edit_internal !== false)) ? <button type="button" className="ds-link is-quiet usersAreasEdit"
@@ -320,6 +342,18 @@ export default function Users({ canManage = false, myCodes, isTeam = false, myAc
         </tr>)}</tbody>
       </table></div>}
 
+    <Drawer open={Boolean(renaming)} title="Editar nome" description="O nome será exibido em todas as empresas em que a pessoa tem acesso."
+      onClose={() => { if (!busy) setRenaming(null); }}>
+      {renaming && <form className="usersForm" onSubmit={saveName}>
+        <label className="ds-field">Nome completo<input required maxLength={120} value={renaming.name} disabled={Boolean(busy)}
+          onChange={event => setRenaming({ ...renaming, name: event.target.value })} /></label>
+        {nameError && <p role="alert">{nameError}</p>}
+        <div className="usersFormActions">
+          <button type="button" className="ds-button" disabled={Boolean(busy)} onClick={() => setRenaming(null)}>Cancelar</button>
+          <button type="submit" className="ds-button is-primary" disabled={Boolean(busy) || !renaming.name.trim()}>Salvar nome</button>
+        </div>
+      </form>}
+    </Drawer>
     <Drawer open={Boolean(supportCreate && recovery?.clientId===clientId)} title="Recuperar vínculo" width="lg" description="Use a referência da tentativa de criação interrompida. Nenhuma conta será recriada e a senha não será alterada." onClose={()=>{if(!busy)setRecovery(null);}}>
       {recovery?<form className="usersForm" onSubmit={recoverLink}>
         <label className="ds-field">Referência da criação<input required maxLength={31} value={recovery.login} autoCapitalize="none" spellCheck={false} onChange={e=>setRecovery({clientId,login:e.target.value})}/></label>
