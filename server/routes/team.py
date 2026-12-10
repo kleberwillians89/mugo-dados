@@ -6,6 +6,7 @@ Leitura da lista: ``team.view``; mudanças: ``team.edit`` — os dois checados p
 
 from __future__ import annotations
 
+from uuid import UUID
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query
@@ -16,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from services import team_access as ta
 from services import team_admin
 from services.client_access import AccessError
-from services.tenant import is_agency_user, require_client_read, require_client_role, require_user_id
+from services.tenant import is_agency_user, list_memberships_from_auth, require_agency_admin, require_client_read, require_client_role, require_user_id
 
 class TeamRoute(APIRoute):
     def get_route_handler(self):
@@ -69,6 +70,10 @@ class LinkMember(Strict):
 
 class StatusInput(Strict):
     status: str
+
+
+class DisplayNameInput(Strict):
+    name: str = Field(min_length=1, max_length=120)
 
 
 class PasswordInput(Strict):
@@ -129,6 +134,9 @@ async def team_members(client_id: Optional[str] = Query(default=None),
     include_internal = await is_agency_user(authorization, cid)
     try:
         result=await team_admin.list_members(cid, include_internal=include_internal)
+        if include_internal:
+            memberships = await list_memberships_from_auth(authorization)
+            result["can_rename"] = any(row.get("role") == "agency_admin" for row in memberships)
         if not include_internal:
             from services.commercial_access import contract_for
             from services.commercial_delegation import project_codes
@@ -174,6 +182,18 @@ async def team_link(body: LinkMember, client_id: Optional[str] = Query(default=N
     try:
         return await team_admin.link_existing(client_id=cid, actor=actor, user_id=body.user_id, preset=body.preset,
                                               view_all=body.view_all, access_total=body.access_total, codes=body.codes)
+    except AccessError as exc:
+        raise _fail(exc) from None
+
+
+@router.patch("/members/{user_id}/display-name")
+async def team_rename(user_id: UUID, body: DisplayNameInput,
+                      x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
+                      authorization: Optional[str] = Header(default=None)):
+    await require_agency_admin(authorization)
+    cid = await require_client_read(x_client_id, authorization)
+    try:
+        return await team_admin.rename_member(client_id=cid, user_id=str(user_id), name=body.name)
     except AccessError as exc:
         raise _fail(exc) from None
 

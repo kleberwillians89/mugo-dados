@@ -22,6 +22,16 @@ function formatGoalValue(metric: "roas" | "cpc", value: number | null) {
     : value.toLocaleString("pt-BR", {style: "currency", currency: "BRL"});
 }
 
+const evidenceLabels: Record<string, string> = {
+  spend: "Investimento", investido: "Investimento", cpc: "Custo por clique", link_cpc: "Custo por clique no link",
+  cpm: "Custo por mil impressões", ctr: "Taxa de cliques", ctr_pct: "Taxa de cliques", roas: "ROAS",
+  leads: "Leads", reach: "Alcance", clicks: "Cliques", cliques: "Cliques", revenue: "Receita atribuída",
+  frequency: "Frequência", purchases: "Compras", thruplays: "ThruPlays", impressions: "Impressões",
+  impressoes: "Impressões", link_clicks: "Cliques no link", video_plays: "Reproduções de vídeo",
+  video_views: "Visualizações de vídeo", cost_per_purchase: "Custo por compra", cost_per_thruplay: "Custo por ThruPlay",
+  conversoes: "Conversões", valor_de_conversoes: "Valor das conversões",
+};
+
 function CampaignSignals({ item }: { item: MediaRecommendation }) {
   const evidence = item.proposal.evidence ?? {};
   const stages = [
@@ -298,15 +308,26 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle, cam
           </footer>
           <details onToggle={event => { if (event.currentTarget.open) void loadHistory(item.id); }}>
             <summary>Ver detalhes</summary>
-            <CampaignSignals item={item} />
-            {proposal.problem ? <p>{proposal.problem}</p> : null}
-            {proposal.risk ? <p>Risco {proposal.risk}</p> : null}
-            {proposal.expected_impact ? <p>Impacto esperado {proposal.expected_impact}</p> : null}
-            {proposal.evidence ? <dl>{Object.entries(proposal.evidence).filter(([, value]) => value != null).map(([key, value]) =>
-              <div key={key}><dt>{key}</dt><dd>{value?.toLocaleString("pt-BR")}</dd></div>)}</dl> : null}
-            {events[item.id]?.length ? events[item.id].map(event => <p key={event.id}>
-              {new Date(event.created_at).toLocaleString("pt-BR")} · {event.status}
-            </p>) : <p>Nenhum evento registrado.</p>}
+            <div className="muse-detail-content">
+              <CampaignSignals item={item} />
+              <div className="muse-findings">
+                {[
+                  ["O que aconteceu", proposal.problem],
+                  ["Risco", proposal.risk],
+                  ["Impacto esperado", proposal.expected_impact],
+                ].filter(([, description]) => Boolean(description)).map(([label, description]) =>
+                  <section key={label}><h4>{label}</h4><p>{description}</p></section>)}
+              </div>
+              {proposal.evidence && Object.values(proposal.evidence).some(value => value != null) ? <details className="muse-evidence">
+                <summary>Métricas da análise</summary>
+                <dl className="muse-signals">{Object.entries(proposal.evidence).filter(([, value]) => value != null).map(([key, value]) =>
+                  <div key={key}><dt>{evidenceLabels[key] ?? key.replaceAll("_", " ")}</dt><dd>{value?.toLocaleString("pt-BR")}</dd></div>)}</dl>
+              </details> : null}
+              {events[item.id]?.length ? <section className="muse-evidence">
+                <h4>Histórico da sugestão</h4>
+                {events[item.id].map(event => <p key={event.id}>{new Date(event.created_at).toLocaleString("pt-BR")} · {event.status}</p>)}
+              </section> : null}
+            </div>
             {onManage && item.status === "pendente" ? <button type="button" className="ds-button"
               disabled={pendingDecision !== null} onClick={() => void act(item, "dismiss")}>Dispensar sugestão</button> : null}
           </details>
@@ -384,11 +405,16 @@ export default function MuseCampaignAnalysis({ clientId, onManage, onGoogle, cam
         {editError ? <p role="alert">{editError}</p> : null}
       </div> : null}
     </Drawer>
-    <Drawer open={!!editingGoogle && !!onManage} title="Editar com sugestão da IA · Google Ads"
+    <Drawer open={!!editingGoogle && !!onManage} width="lg" title="Editar com sugestão da IA · Google Ads"
       description={editingGoogle?.proposal.campaign_name || editingGoogle?.campaign_id} onClose={() => setEditingGoogleId(null)}>
       {editingGoogle ? <div className="muse-edit-proposal">
         <p><strong>Sugestão da IA</strong> {editingGoogle.proposal.action}</p>
         <p><strong>Motivo</strong> {editingGoogle.proposal.reason}</p>
+        <section className="muse-search-review">
+          <h3>Termos de pesquisa</h3>
+          <p>No Google Ads, abra Campanhas → Insights e relatórios → Termos de pesquisa e filtre pela campanha acima. Revise as buscas que acionaram seus anúncios e ajuste as palavras-chave ou adicione negativas.</p>
+          <a className="ds-button" href="https://ads.google.com/" target="_blank" rel="noopener noreferrer">Abrir Google Ads</a>
+        </section>
         <GoogleCampaignQuickActions key={editingGoogle.id} clientId={clientId}
           campaignId={editingGoogle.campaign_id} expectedAccountId={editingGoogle.account_id} lockCampaign canAct={!!onManage} />
       </div> : null}

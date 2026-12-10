@@ -203,6 +203,15 @@ async def list_members(client_id: str, *, include_internal: bool = True) -> Dict
     return {"ok": True, "client_id": client_id, "items": items}
 
 
+async def rename_member(*, client_id: str, user_id: str, name: str) -> Dict[str, Any]:
+    if not await _membership(client_id, user_id):
+        raise AccessError("TEAM_MEMBER_NOT_FOUND", "Usuário não encontrado nesta empresa.", status_code=404)
+    user = await _admin_request("PUT", f"/users/{user_id}", json={
+        "user_metadata": {"full_name": name, "name": name},
+    })
+    return {"user_id": user_id, "name": _auth_user_view(user)["name"] or name}
+
+
 async def _save_overrides(client_id: str, user_id: str, overrides: Iterable[tuple], *, preserve_report_generation: bool = False) -> None:
     filters = {"client_id": f"eq.{client_id}", "user_id": f"eq.{user_id}"}
     if preserve_report_generation:
