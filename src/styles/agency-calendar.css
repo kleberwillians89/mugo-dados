@@ -83,19 +83,24 @@
   color: white;
 }
 .agencyTasksFilters { flex: 1 1 520px; }
-.agencyTasksSearch {
-  display: grid;
+.agencyTasksAssignee {
+  display: flex;
+  flex: 1 1 235px;
+  min-width: 0;
   align-items: center;
-  flex: 1 1 185px;
-  position: relative;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
-.agencyTasksSearch svg {
-  position: absolute;
-  left: 10px;
-  color: var(--text-muted);
-  pointer-events: none;
+.agencyTasksAssignee > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
 }
-.agencyTasksPage .agencyTasksSearch input { padding-left: 33px; width: 100%; }
+.agencyTasksPage .agencyTasksAssignee select {
+  border-color: var(--mugo-deep-blue, #0c4160);
+}
 .agencyTasksPage .agencyTasksFilters select { flex: 1 1 110px; }
 .agencyTasksPage .agencyTasksFilters :is(input, select),
 .agencyTasksPage .agencyTasksForm :is(input, select, textarea) {
