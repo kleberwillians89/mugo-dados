@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CalendarDays, Columns3, List, Plus, RefreshCw, Search } from "lucide-react";
+import { CalendarDays, Columns3, List, Plus, RefreshCw, UserRound } from "lucide-react";
 import { todayInSaoPaulo } from "../app/today";
 import Modal from "../components/Modal";
 import Shell from "../components/Shell";
@@ -21,15 +21,8 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
   const [client, setClient] = useState("");
   const [priority, setPriority] = useState("");
   const [assignee, setAssignee] = useState("");
-  const [assigneeQuery, setAssigneeQuery] = useState("");
-  useEffect(() => {
-    if (assignee.trim() === assigneeQuery) return;
-    const timer = window.setTimeout(() => {
-      setAssigneeQuery(assignee.trim());
-      setOffset(0);
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [assignee, assigneeQuery]);
+  const [assignees, setAssignees] = useState<string[]>([]);
+  const [assigneesError, setAssigneesError] = useState(false);
   const [status, setStatus] = useState("");
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<Result | null>(null);
@@ -53,15 +46,23 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
     if (client) p.set("client_id", client);
     if (status) p.set("status", status);
     if (priority) p.set("priority", priority);
-    if (assigneeQuery) p.set("assignee_query", assigneeQuery);
+    if (assignee) p.set("assignee", assignee);
     http<Result>("/api/agency/tasks?" + p).then(r => {if (alive) setData(r);}).catch(() => {if (alive) setError("Não foi possível carregar as tarefas.");});
     return () => {alive = false;};
-  }, [client, status, priority, assigneeQuery, offset, refresh]);
+  }, [client, status, priority, assignee, offset, refresh]);
   useEffect(() => {
     let alive = true;
     setContext(null);
     http<Context>("/api/agency/tasks/operational-context").then(r => {if (alive) setContext(r);}).catch(() => {});
     return () => {alive = false;};
+  }, [refresh]);
+  useEffect(() => {
+    let alive = true;
+    setAssigneesError(false);
+    http<{ assignees: string[] }>("/api/agency/tasks/assignees")
+      .then(result => { if (alive) setAssignees(result.assignees); })
+      .catch(() => { if (alive) setAssigneesError(true); });
+    return () => { alive = false; };
   }, [refresh]);
   function openCreate(day = "") {
     setDraftClient(client);
@@ -124,14 +125,20 @@ export default function AgencyTasks({ clients, onOpenTask }: { clients: {client_
         <button type="button" aria-pressed={view === "calendar"} onClick={() => setView("calendar")}><CalendarDays size={15} aria-hidden="true" /> Agenda</button>
       </div>
       <div className="agencyTasksFilters">
-        <div className="agencyTasksSearch"><Search size={16} aria-hidden="true" />
-          <input type="search" aria-label="Buscar responsável por nome" placeholder="Buscar responsável" maxLength={80} value={assignee} onChange={e => setAssignee(e.target.value)} />
-        </div>
+        <label className="agencyTasksAssignee">
+          <span><UserRound size={14} aria-hidden="true" /> Responsável</span>
+          <select value={assignee} onChange={e => { setAssignee(e.target.value); setOffset(0); }}>
+            <option value="">Todos os responsáveis</option>
+            {assignee && !assignees.includes(assignee) && <option value={assignee}>{assignee}</option>}
+            {assignees.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
         <select aria-label="Empresa" value={client} onChange={e => {setClient(e.target.value);setOffset(0);}}><option value="">Todas as empresas</option>{clients.map(c => <option key={c.client_id} value={c.client_id}>{c.name}</option>)}</select>
         <select aria-label="Prioridade" value={priority} onChange={e => {setPriority(e.target.value);setOffset(0);}}><option value="">Todas as prioridades</option>{Object.entries(TASK_PRIORITY).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select>
         <select aria-label="Status" value={status} onChange={e => {setStatus(e.target.value);setOffset(0);}}><option value="">Todos os status</option>{Object.entries(TASK_STATUS).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select>
       </div>
     </div>
+    {assigneesError && <p role="status">Não foi possível carregar os responsáveis. Use Atualizar para tentar novamente.</p>}
     {moveError && <p role="alert">{moveError}</p>}
     {error ? <p role="alert">{error}</p> : !data ? <p role="status">Carregando…</p> : view === "calendar" ? <AgencyCalendar month={month} setMonth={setMonth} tasks={data.tasks} clients={clients} onOpenTask={onOpenTask} onCreate={openCreate} partial={data.has_more || offset>0}/>  : view === "kanban" ? <div className="taskBoardWrap"><div className="kanban is-compact taskBoard" aria-label="Quadro de tarefas">{Object.entries(TASK_STATUS).filter(([key]) => !status || key === status).map(([key,label]) => {
       const cards = data.tasks.filter(t => t.status === key);

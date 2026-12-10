@@ -42,6 +42,22 @@ async def list_agency_tasks(client_id: Optional[str] = None, status: Optional[st
                             assignee_query: Optional[str] = Query(None, max_length=80)):
     return await snapshot(authorization, client_id, status, limit, offset, priority, assignee, assignee_query)
 
+@router.get("/assignees")
+async def list_agency_assignees(authorization: Optional[str] = Header(None)):
+    await require_agency_admin(authorization)
+    names = set()
+    filters = {"assignee_name": "not.is.null"}
+    while True:
+        rows = await sb_select(TABLE, select="assignee_name", filters=filters, order="assignee_name.asc", limit=500)
+        if not rows:
+            break
+        names.update(row["assignee_name"] for row in rows if row["assignee_name"].strip())
+        if len(rows) < 500:
+            break
+        filters = {"assignee_name": f'gt.{rows[-1]["assignee_name"]}'}
+    return {"assignees": sorted(names, key=lambda name: (name.casefold(), name))}
+
+
 @router.get("/operational-context")
 async def operational_context(authorization: Optional[str] = Header(None)):
     """Bounded aggregate input for a future agency-scoped Mugô IA, not a chat endpoint."""
