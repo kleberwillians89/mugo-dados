@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
+from datetime import date
 from typing import Literal
 from uuid import UUID
 
@@ -200,6 +201,18 @@ async def overview(organization_id: UUID, actor: str = Depends(pilot_actor)):
     return await _call("read_organization_overview_scope", {
         "p_organization_id": str(organization_id), "p_actor_id": actor,
     })
+
+
+@router.get("/{organization_id}/dashboard")
+async def dashboard(organization_id: UUID, month: date, actor: str = Depends(pilot_actor)):
+    if month.day != 1 or not 2000 <= month.year <= 2100:
+        raise HTTPException(422, "Período inválido.")
+    result = await _call("read_organization_dashboard", {
+        "p_organization_id": str(organization_id), "p_actor_id": actor, "p_month": month.isoformat(),
+    })
+    if result.get("organization_id") != str(organization_id) or result.get("month") != month.strftime("%Y-%m"):
+        raise HTTPException(503, "Dashboard indisponível.")
+    return result
 
 
 @router.get("/{organization_id}/roster")

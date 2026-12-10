@@ -27,6 +27,22 @@ class OrganizationRouteTests(unittest.TestCase):
         app.include_router(routes.router)
         self.client = TestClient(app)
 
+    def test_dashboard_is_read_only_and_bound_to_session(self):
+        path = URL + "/dashboard"
+        result = {"organization_id": ORG, "month": "2026-12", "clients": [], "history": []}
+        with patch.dict(os.environ, {routes.PILOT_ENV: ORG}), patch.object(routes, "get_user_from_bearer", AsyncMock(return_value={"id":ACTOR})), patch.object(routes, "sb_rpc", AsyncMock(return_value=result)) as rpc:
+            response = self.client.get(path, params={"month":"2026-12-01","p_actor_id":TARGET,"client_id":"foreign"}, headers=HEADERS)
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers["Cache-Control"],"no-store")
+            rpc.assert_awaited_once_with("read_organization_dashboard",{"p_organization_id":ORG,"p_actor_id":ACTOR,"p_month":"2026-12-01"})
+            rpc.reset_mock()
+            self.assertEqual(self.client.get(path,params={"month":"2026-12-02"},headers=HEADERS).status_code,422)
+            self.assertEqual(self.client.get("/api/organizations/"+FOREIGN+"/dashboard",params={"month":"2026-12-01"},headers=HEADERS).status_code,404)
+            self.assertEqual(self.client.post(path,headers=HEADERS).status_code,405)
+            rpc.assert_not_awaited()
+            rpc.return_value={**result,"organization_id":FOREIGN}
+            self.assertEqual(self.client.get(path,params={"month":"2026-12-01"},headers=HEADERS).status_code,503)
+
     def test_default_off_and_exact_allowlist(self):
         for allow in ("", "*", FOREIGN, ORG + "x"):
             with patch.dict(os.environ, {routes.PILOT_ENV: allow}), patch.object(routes, "get_user_from_bearer", AsyncMock()) as auth, patch.object(routes, "sb_rpc", AsyncMock()) as rpc:
