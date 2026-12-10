@@ -236,8 +236,28 @@ async def _revoke_sessions(token: str) -> None:
                                          headers={"apikey": key, "Authorization": f"Bearer {token}"})
     except httpx.HTTPError:
         raise ValueError("logout_unavailable") from None
-    if response.status_code not in (200, 204):
-        raise ValueError("logout_rejected")
+    if response.status_code in (200, 204):
+        return
+    try:
+        code = response.json().get("error_code")
+    except (ValueError, AttributeError):
+        code = None
+    # Current Auth versions already delete every session when the password is
+    # changed; the fresh proof session is then gone as well.
+    if response.status_code == 403 and code == "session_not_found":
+        return
+    raise ValueError("logout_rejected")
+
+
+async def _session_alive(authorization: str | None) -> bool:
+    """True if the caller's original session is still accepted by Auth."""
+    base, key = _auth_config()
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.get(f"{base}/auth/v1/user", headers={"apikey": key, "Authorization": authorization or ""})
+    except httpx.HTTPError:
+        return True  # Unknown: treat as alive (fail closed).
+    return response.status_code == 200
 
 
 async def complete_first_access(*, call, user: dict[str, Any], authorization: str | None, current_password: str,
@@ -261,6 +281,8 @@ async def complete_first_access(*, call, user: dict[str, Any], authorization: st
     forget_token(authorization)
     try:
         await _revoke_sessions(proof)
+        if await _session_alive(authorization):
+            raise ValueError("session_still_valid")
     except ValueError:
         print(f"[organization_first_access] user_id={user_id} stage=revoke status=failed")
         raise AccessError("FIRST_ACCESS_SESSIONS_PENDING",

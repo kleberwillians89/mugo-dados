@@ -10,6 +10,9 @@ down() {
   for c in mh-pg mh-auth mh-rest; do docker rm -f "$c" >/dev/null 2>&1 || true; done
   docker network rm "$NET" >/dev/null 2>&1 || true
   for p in gateway backend; do [ -f "$STATE/$p.pid" ] && kill "$(cat "$STATE/$p.pid")" 2>/dev/null || true; rm -f "$STATE/$p.pid"; done
+  pkill -f "uvicorn gateway:app --app-dir $HERE --port 58000" 2>/dev/null || true
+  pkill -f "uvicorn app:app --port 58080" 2>/dev/null || true
+  sleep 1
 }
 wait_http() { for _ in $(seq 1 60); do curl -s -o /dev/null "$1" && return 0; sleep 1; done; echo "timeout $1" >&2; return 1; }
 up() {

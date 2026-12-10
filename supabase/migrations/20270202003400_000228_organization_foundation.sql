@@ -1,5 +1,17 @@
 -- Dormant administrative grouping; no operational authorization inheritance.
 begin;
+-- The SECURITY DEFINER functions below read auth.users (identity quarantine,
+-- invitation e-mail, reserved login). Current Auth versions enable RLS on that
+-- table; an owner that cannot bypass it would read no rows, and a pending
+-- identity check could silently pass. Refuse to install in that case.
+do $$
+begin
+ if (select relrowsecurity from pg_class where oid='auth.users'::regclass)
+    and not (select rolsuper or rolbypassrls from pg_roles where rolname=current_user)
+ then raise exception 'organization_migration_requires_auth_users_visibility: role % cannot bypass RLS on auth.users', current_user
+   using errcode='42501';
+ end if;
+end $$;
 create table public.organizations (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(btrim(name)) between 1 and 160),

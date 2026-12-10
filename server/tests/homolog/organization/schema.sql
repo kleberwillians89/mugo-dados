@@ -5,11 +5,11 @@
 grant usage on schema auth to migrator,anon,authenticated,service_role;
 grant execute on function auth.uid() to migrator,anon,authenticated,service_role;
 grant select,update,trigger,references on auth.users to migrator;
-create table public.clients(id text primary key,name text not null,status text not null default 'active');
-create table public.client_memberships(user_id uuid,client_id text,role text,status text,id uuid primary key default gen_random_uuid(),permission_preset text,view_all boolean not null default false,access_total boolean not null default false,updated_at timestamptz default now(),username text,unique(user_id,client_id));
-create table public.platform_admins(user_id uuid primary key,role text not null);
+create table public.clients(id text primary key,name text not null,trade_name text,status text not null default 'active',created_at timestamptz not null default now(),task_archive_days int);
+create table public.client_memberships(user_id uuid,client_id text,role text,status text,id uuid primary key default gen_random_uuid(),permission_preset text,view_all boolean not null default false,access_total boolean not null default false,updated_at timestamptz default now(),username text,created_at timestamptz not null default now(),unique(user_id,client_id));
+create table public.platform_admins(user_id uuid primary key,role text not null,granted_at timestamptz not null default now());
 create table public.client_member_permissions(user_id uuid,client_id text,permission_code text,granted boolean not null default true,primary key(client_id,user_id,permission_code));
-create table public.tenant_commercial_modules(client_id text primary key,operation_mode text,version bigint,module_keys jsonb not null default '[]'::jsonb);
+create table public.tenant_commercial_modules(client_id text primary key,operation_mode text,version bigint,module_keys jsonb not null default '[]'::jsonb,updated_at timestamptz not null default now());
 create table public.user_invitations(email text,client_id text,accepted_at timestamptz,revoked_at timestamptz,expires_at timestamptz);
 create table public.member_departments(user_id uuid,department text,updated_by uuid,updated_at timestamptz default now(),primary key(user_id,department));
 -- Representative tenant data protected by the existing RLS helper.

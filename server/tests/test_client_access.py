@@ -79,6 +79,9 @@ class AccessHarness(unittest.IsolatedAsyncioTestCase):
 
     async def _select(self, table, *, select="*", filters=None, order=None, limit=None, offset=None):
         filters = filters or {}
+        if table == "organization_memberships":
+            return [dict(row) for row in getattr(self, "organization_members", [])
+                    if f"eq.{row['user_id']}" == filters.get("user_id")]
         rows = [dict(row) for row in self.memberships]
         for column, value in filters.items():
             if value.startswith("eq."):
@@ -197,6 +200,25 @@ class CreateAccessTests(AccessHarness):
         self.assertFalse(any(call["method"] == "POST" for call in self.admin_calls))
         self.assertEqual(self.inserts[0]["row"]["user_id"], "user-1")
         self.assertEqual({row["client_id"] for row in self.memberships}, {OTHER, COMPANY})
+
+    async def test_organization_account_is_not_linked_without_consent(self):
+        self.auth_users = [auth_user()]
+        self.memberships = [membership(client_id=OTHER)]
+        self.organization_members = [{"user_id": "user-1"}]
+        _result, error = await self.run_action(self.create())
+        self.assertEqual(error.code, "ACCESS_ORGANIZATION_ACCOUNT")
+        self.assertEqual(error.status_code, 403)
+        self.assertEqual(self.inserts, [])
+
+    async def test_company_admin_cannot_reset_organization_account_password(self):
+        self.auth_users = [auth_user()]
+        self.memberships = [membership(client_id=COMPANY)]
+        self.organization_members = [{"user_id": "user-1"}]
+        _result, error = await self.run_action(lambda: client_access.reset_client_access_password(
+            client_id=COMPANY, actor_user_id="admin-1", user_id="user-1",
+            password=PASSWORD, password_confirmation=PASSWORD))
+        self.assertEqual(error.code, "ACCESS_ORGANIZATION_ACCOUNT")
+        self.assertFalse(any(call["method"] == "PUT" for call in self.admin_calls))
 
     async def test_duplicated_membership_is_refused(self):
         self.auth_users = [auth_user()]
