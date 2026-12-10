@@ -7,7 +7,7 @@ const fmt=(value:number)=>value.toLocaleString("pt-BR");
 function monthNow(){const parts=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",timeZone:"America/Sao_Paulo"}).formatToParts(new Date());return parts.find(p=>p.type==="year")!.value+"-"+parts.find(p=>p.type==="month")!.value;}
 
 /** Only counts; never changes the operational tenant. */
-export default function OrganizationDashboard({org,userId,revision}:{org:string;userId:string;revision:number}){
+export default function OrganizationDashboard({org,userId,revision,operationalClientIds=[],onOpenCompany}:{org:string;userId:string;revision:number;operationalClientIds?:string[];onOpenCompany?:(id:string)=>void}){
   const [month,setMonth]=useState(monthNow);
   const [state,setState]=useState<{snapshot:Snapshot;userId:string;revision:number}|null>(null);
   const [error,setError]=useState(false);
@@ -36,7 +36,7 @@ export default function OrganizationDashboard({org,userId,revision}:{org:string;
         <article className="dashboardSurface"><div className="usersScroll"><table className="ds-table usersTable"><thead><tr><th>Empresa</th>{(["open","approval","late","delivered","approved","changes"] as const).map(k=><th key={k}>{labels[k]}</th>)}</tr></thead><tbody>
           {rows.map(c=><tr key={c.client_id}><td><button type="button" className="ds-link" disabled={!c.metrics} aria-pressed={selected===c.client_id} onClick={()=>setSelected(old=>old===c.client_id?null:c.client_id)}>{c.name}</button>{c.metrics===null?<small>Não ativa</small>:null}</td>{(["open","approval","late","delivered","approved","changes"] as const).map(k=><td key={k}>{c.metrics?fmt(c.metrics[k]):"—"}</td>)}</tr>)}
         </tbody></table></div>{!rows.length?<p>Nenhuma empresa vinculada.</p>:null}</article>
-        {detail?.metrics?<article className="dashboardSurface"><div className="dashboardCardTitle"><h3>{detail.name}</h3><small>Detalhe gerencial · somente leitura</small></div><ul className="dashboardStages">{(["open","progress","approval","late","delivered","changes"] as const).map(k=><li key={k}><span>{labels[k]}</span><strong>{fmt(detail.metrics![k])}</strong></li>)}</ul></article>:null}
+        {detail?.metrics?<article className="dashboardSurface"><div className="dashboardCardTitle"><h3>{detail.name}</h3><small>Detalhe gerencial · somente leitura</small></div><ul className="dashboardStages">{(["open","progress","approval","late","delivered","changes"] as const).map(k=><li key={k}><span>{labels[k]}</span><strong>{fmt(detail.metrics![k])}</strong></li>)}</ul>{onOpenCompany&&operationalClientIds.includes(detail.client_id)?<button type="button" className="ds-button" onClick={()=>onOpenCompany(detail.client_id)}>Acessar Dashboard da empresa</button>:null}</article>:null}
       </section>
       <section className="dashboardSection" aria-label="Histórico de aprovações"><header><div><span>03 / RESULTADOS</span><h2>Aprovados × alterações</h2></div><small>Seis meses até o período selecionado</small></header>
         <article className="dashboardSurface"><div className="dashboardChart" role="img" aria-label="Eventos registrados de aprovação e ajustes por mês">

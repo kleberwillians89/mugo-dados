@@ -226,3 +226,28 @@ describe("ClientSwitcher — empresa ativa, teclado e popover", () => {
     expect(markup).not.toContain("<button");
   });
 });
+
+it("keeps companies and organizations separate in a single selector", async () => {
+  const container=document.createElement("div");document.body.append(container);
+  const root=createRoot(container);
+  const onChange=vi.fn(), onOrganizationChange=vi.fn();
+  const props={clients:[{client_id:"same",name:"Empresa A",role:"viewer"}],activeClientId:"same",onChange,
+    organizations:[{organization_id:"same",name:"Rede Shopping",role:"organization_manager" as const}],onOrganizationChange};
+  try{
+    await act(async()=>root.render(<ClientSwitcher {...props}/>));
+    const trigger=container.querySelector("button")!;
+    await act(async()=>trigger.click());
+    const options=[...container.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+    expect(options.map(e=>e.textContent)).toEqual(["Rede Shopping","Empresa A"]);
+    await act(async()=>options[0].click());
+    expect(onOrganizationChange).toHaveBeenCalledWith("same");
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async()=>root.render(<ClientSwitcher {...props} activeOrganizationId="same"/>));
+    expect(container.querySelector(".clientSwitcherTrigger")?.textContent).toBe("Rede Shopping");
+    await act(async()=>container.querySelector<HTMLButtonElement>(".clientSwitcherTrigger")!.click());
+    expect([...container.querySelectorAll('[aria-selected="true"]')].map(e=>e.textContent)).toEqual(["Rede Shopping"]);
+    await act(async()=>[...container.querySelectorAll<HTMLButtonElement>('[role="option"]')][1].click());
+    expect(onChange).toHaveBeenCalledWith("same");
+    expect(onOrganizationChange).toHaveBeenCalledTimes(1);
+  }finally{await act(async()=>root.unmount());container.remove();}
+});
