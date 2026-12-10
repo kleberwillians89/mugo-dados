@@ -1,4 +1,4 @@
-"""RUAH Black Friday: public, captcha-verified lead collection without Shopify App Proxy.
+"""RUAH campaigns: public, captcha-verified lead collection without Shopify App Proxy.
 No Shopify/client credential is ever supplied to the browser. Never triggers messaging.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ CAMPAIGN = "ruah_black_friday_2026"
 MAX_BODY = 8192
 
 
-async def _turnstile_valid(token: str, secret: str, remote_ip: str | None) -> bool:
+async def _turnstile_valid(token: str, secret: str, remote_ip: str | None, *, action: str = "ruah_bf_signup") -> bool:
     if not token or len(token) > 2048:
         return False
     try:
@@ -35,12 +35,23 @@ async def _turnstile_valid(token: str, secret: str, remote_ip: str | None) -> bo
     return (
         verification.get("success") is True
         and str(verification.get("hostname") or "").lower() in EXPECTED_HOSTS
-        and verification.get("action") == "ruah_bf_signup"
+        and verification.get("action") == action
     )
 
 
 @router.post("/api/public/ruah-bf/leads")
 async def ruah_bf_leads(request: Request):
+    return await _receive(request, env_prefix="RUAH_BF", campaign=CAMPAIGN,
+                          origin="ruah_bf_public_landing", consent_version="ruah_bf_2026_v1")
+
+
+@router.post("/api/public/ruah-quiz/leads")
+async def ruah_quiz_leads(request: Request):
+    return await _receive(request, env_prefix="RUAH_QUIZ", campaign="ruah_quiz_perfume",
+                          origin="ruah_quiz", consent_version="ruah_quiz_v7")
+
+
+async def _receive(request: Request, *, env_prefix: str, campaign: str, origin: str, consent_version: str):
     # Origin is a browser cross-site request guard, not authentication; CAPTCHA is mandatory.
     if request.headers.get("origin", "").rstrip("/").lower() not in ALLOWED_ORIGINS:
         raise HTTPException(403, "Origem não autorizada.")
@@ -60,20 +71,22 @@ async def ruah_bf_leads(request: Request):
     form = {key: items[0] for key, items in fields.items()}
     if form.get("website"):
         return JSONResponse({"ok": True, "accepted": False})
-    client_id = os.getenv("RUAH_BF_CLIENT_ID", "").strip()
-    source_id = os.getenv("RUAH_BF_SOURCE_ID", "").strip()
-    source_key = os.getenv("RUAH_BF_INGEST_KEY", "").strip()
-    turnstile_secret = os.getenv("RUAH_BF_TURNSTILE_SECRET", "").strip()
+    client_id = os.getenv(f"{env_prefix}_CLIENT_ID", "").strip()
+    source_id = os.getenv(f"{env_prefix}_SOURCE_ID", "").strip()
+    source_key = os.getenv(f"{env_prefix}_INGEST_KEY", "").strip()
+    turnstile_secret = os.getenv(f"{env_prefix}_TURNSTILE_SECRET", "").strip()
     if not all((client_id, source_id, source_key, turnstile_secret)):
         raise HTTPException(503, "Captação RUAH ainda não configurada.")
-    if form.get("campaign") != CAMPAIGN:
+    if form.get("campaign") != campaign:
         raise HTTPException(422, "Campanha inválida.")
     name = " ".join(form.get("name", "").split())
     email = form.get("email", "").strip()
     phone = form.get("phone", "").strip()
     if not (2 <= len(name) <= 100 and 3 <= len(email) <= 254 and 10 <= len(phone) <= 20):
         raise HTTPException(422, "Preencha nome, e-mail e WhatsApp com DDD.")
-    if not await _turnstile_valid(form.get("cf-turnstile-response", ""), turnstile_secret, request.client.host if request.client else None):
+    verification = (form.get("cf-turnstile-response", ""), turnstile_secret, request.client.host if request.client else None)
+    captcha_valid = await _turnstile_valid(*verification, action="ruah_quiz_signup") if env_prefix == "RUAH_QUIZ" else await _turnstile_valid(*verification)
+    if not captcha_valid:
         raise HTTPException(422, "Confirme a verificação de segurança e tente novamente.")
     try:
         source = await lead_capture._authenticate(source_id, source_key)
@@ -82,11 +95,11 @@ async def ruah_bf_leads(request: Request):
         result = await lead_capture._ingest_authenticated(source, {
             "event_id": form.get("event_id", ""),
             "name": name, "email": email, "phone": phone,
-            "campaign": CAMPAIGN, "origin": "ruah_bf_public_landing",
+            "campaign": campaign, "origin": origin,
             "utm_source": form.get("utm_source", "")[:100],
             "utm_medium": form.get("utm_medium", "")[:100],
             "utm_campaign": form.get("utm_campaign", "")[:100],
-            "consent_version": "ruah_bf_2026_v1",
+            "consent_version": consent_version,
             "consent": {
                 "email": form.get("consent_email") == "sim",
                 "whatsapp": form.get("consent_whatsapp") == "sim",
