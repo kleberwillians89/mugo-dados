@@ -60,6 +60,18 @@ describe("Sua mídia agora", () => {
     expect(tips.join(" ")).not.toContain("Palpite cedo");
   });
 
+  it("mostra desempenho sincronizado do Google como histórico", async () => {
+    api.getMediaNow.mockResolvedValue({ campaigns: [c("1", {
+      canal: "Google", sinal: "aprendendo", motivo: "Começou há pouco", investido: 12.97,
+    })], spend_7d: 0 });
+    await act(async () => { root.render(<MediaNow showRecommendations googleOnly />); }); await flush();
+    expect(host.querySelector(".mediaNowSignal")?.textContent).toContain("Histórico");
+    expect(host.textContent).toContain("Status atual não confirmado");
+    expect(host.textContent).not.toContain("Aprendendo");
+    expect(host.textContent).not.toContain("Começou há pouco");
+    expect(api.getLiveRead).not.toHaveBeenCalled();
+  });
+
   it("nenhuma no ar: diz isso, sem palpite", async () => {
     api.getMediaNow.mockResolvedValue({ campaigns: [], spend_7d: 0 });
     await act(async () => { root.render(<MediaNow showRecommendations />); }); await flush();

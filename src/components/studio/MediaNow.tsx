@@ -10,6 +10,9 @@ const SIGNAL: Record<MediaNowSignal, { label: string; tone: string }> = {
 const brl = (n: number | null | undefined) => n == null ? "—" : n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const hasLiveStatus = (campaign: MediaNowCampaign) => campaign.canal === "Meta" && campaign.fonte !== "ultima_sincronizacao";
+const campaignSignal = (campaign: MediaNowCampaign) => campaign.canal === "Google"
+  ? { label: "Histórico", tone: "is-learn", reason: "Os números vêm do período sincronizado. O relatório não confirma a veiculação atual da campanha." }
+  : { ...SIGNAL[campaign.sinal], reason: campaign.motivo };
 const int = (n: number | null | undefined) => n == null ? "—" : Math.round(n).toLocaleString("pt-BR");
 
 /** "Sua mídia agora": só campanhas no ar, cada uma com o número que importa para o objetivo dela. Sem palpite. */
@@ -29,7 +32,7 @@ export default function MediaNow({ showRecommendations, history, reportLink, goo
     getMediaNow(googleOnly).then((out) => {
       if (!alive || getActiveClientId() !== clientId) return;
       setItems(out.campaigns); setSpend7(out.spend_7d); setUnavailable(out.unavailable || []);
-      const judgeable = new Set(out.campaigns.filter((c) => c.recomendavel && (hasLiveStatus(c) || c.canal === "Google")).map((c) => c.id));
+      const judgeable = new Set(out.campaigns.filter((c) => c.recomendavel && hasLiveStatus(c)).map((c) => c.id));
       if (showRecommendations && judgeable.size) {
         // Recomendação da IA só sobre campanha ativa com dado suficiente; no máximo 3.
         getLiveRead().then((read) => { if (alive) setTips((read.melhorias || []).filter((n) => judgeable.has(n.id)).slice(0, 3)); })
@@ -40,15 +43,15 @@ export default function MediaNow({ showRecommendations, history, reportLink, goo
   }, [clientId, showRecommendations, googleOnly]);
 
   const counts = { atencao: 0, bem: 0, aprendendo: 0 };
-  for (const item of items || []) counts[item.sinal]++;
+  for (const item of items || []) if (item.canal !== "Google") counts[item.sinal]++;
   const priority = { atencao: 0, bem: 1, aprendendo: 2 };
   const filtered = (items || []).filter((campaign) => (!channel || campaign.canal === channel)
     && campaign.campanha.toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR")))
-    .sort((a, b) => priority[a.sinal] - priority[b.sinal]);
+    .sort((a, b) => (a.canal === "Google" ? 3 : priority[a.sinal]) - (b.canal === "Google" ? 3 : priority[b.sinal]));
   return <>
     <section className="ds-section mediaNow" aria-labelledby="media-now-title">
       <div className="mediaNowHead">
-        <div><h2 id="media-now-title">{googleOnly ? "Desempenho recente no Google Ads" : history ? "Campanhas" : "Desempenho das campanhas recentes"}</h2><small>Status ao vivo quando disponível</small></div>
+        <div><h2 id="media-now-title">{googleOnly ? "Desempenho recente no Google Ads" : history ? "Campanhas" : "Desempenho das campanhas recentes"}</h2><small>{googleOnly ? "Dados sincronizados do período" : "Status ao vivo quando disponível"}</small></div>
         {reportLink}
       </div>
       {history ? <div className="mediaNowStatusFilters" role="group" aria-label="Status das campanhas">
@@ -72,7 +75,7 @@ export default function MediaNow({ showRecommendations, history, reportLink, goo
         <p className="mediaNowResultCount" role="status">{filtered.length} de {items.length} campanhas</p>
         {!filtered.length ? <p className="mediaNowEmpty">Nenhuma campanha corresponde aos filtros.</p> : null}
         <ul className="mediaNowList">{filtered.map((c) => {
-          const s = SIGNAL[c.sinal];
+          const s = campaignSignal(c);
           return <li key={c.id} className={s.tone}>
             <div className="mediaNowName"><b>{c.campanha}</b><small>{c.canal} · {hasLiveStatus(c) ? "Campanha ativa na Meta · entrega não verificada" : "Status atual não confirmado"} · {c.objetivo}{c.verba_diaria ? ` · ${brl(c.verba_diaria)}/dia` : ""}</small></div>
             <dl>
@@ -83,7 +86,7 @@ export default function MediaNow({ showRecommendations, history, reportLink, goo
             </dl>
             <details className="mediaNowSignal">
               <summary><b className={s.tone}>{s.label}</b><span>Ver diagnóstico</span></summary>
-              <p>{c.motivo}</p>
+              <p>{s.reason}</p>
             </details>
           </li>;
         })}</ul>
@@ -95,7 +98,7 @@ export default function MediaNow({ showRecommendations, history, reportLink, goo
       <dl className="mediaNowTotals" aria-label="Resumo de desempenho">
         {!googleOnly ? <div><dt>Campanhas com status ativo na Meta</dt><dd>{items.filter(hasLiveStatus).length}</dd></div> : null}
         <div><dt>Investimento nos últimos 7 dias</dt><dd>{brl(spend7)}</dd></div>
-        <div><dt>Pedem atenção</dt><dd className={counts.atencao ? "is-warn" : ""}>{counts.atencao}</dd></div>
+        {!googleOnly ? <div><dt>Pedem atenção</dt><dd className={counts.atencao ? "is-warn" : ""}>{counts.atencao}</dd></div> : null}
       </dl>
     </section> : null}
     {view === "active" && showRecommendations && tips && tips.length ? <section className="ds-section mediaNowTips" aria-labelledby="media-now-tips">
