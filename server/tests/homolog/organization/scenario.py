@@ -163,7 +163,7 @@ def main() -> int:
     employee = created.get("user_id")
     check(created.get("status") == "pending_first_access" and "password" not in json.dumps(created).lower(), "created account is pending first access and response has no password", created)
     check(sql(f"select count(*) from public.client_memberships where user_id='{employee}'") == "0", "pending account has no company membership")
-    logs = open("/tmp/mugo-homolog/backend.log").read()
+    logs = open(os.path.join(os.environ.get("HOMOLOG_STATE", "/tmp/mugo-homolog"), "backend.log")).read()
     check(PASSWORD not in logs, "temporary password absent from backend logs")
     audit = sql("select coalesce(string_agg(after_state::text,' '),'') from public.organization_audit_events")
     check(PASSWORD not in audit and "token" not in audit.lower(), "audit trail contains no password or token")
@@ -176,7 +176,8 @@ def main() -> int:
     recovered = api("POST", f"/api/organizations/{ORG_A}/members", t["admin_a"], body={**body, "request_id": lost, "login": "perdida", "companies": []})
     check(reserved.get("status") == "reserved" and recovered.status_code == 201 and recovered.json().get("login") == "mgi-perdida-0123456789ab"
           and recovered.json().get("status") == "pending_first_access", "uncertain creation is recovered with the same reference, no second account", recovered.text)
-    check(login("mgi-perdida-0123456789ab@acesso.mugo.ag") is not None, "recovered account uses the password submitted with the retry")
+    check(recovered.json().get("replayed") is True and recovered.json().get("account_created") is False, "uncertain retry preserves the existing identity and credentials")
+    check(login("mgi-perdida-0123456789ab@acesso.mugo.ag") is not None, "recovered account retains its original password")
 
     # First access.
     t0 = login(employee_email)
@@ -185,6 +186,7 @@ def main() -> int:
     fa = api("GET", "/api/organizations/first-access", t0).json()
     check(fa.get("pending") is True and fa.get("login") == login_name, "first-access state is pending for the employee", fa)
     check(client_ids(t0) == set(), "no operational company before first access")
+    check(client_ids(t0b) == set(), "parallel session authenticated before first access (cache regression)")
     check(rest("GET", "/homolog_tenant_notes?select=client_id", t0).json() == [], "no direct database rows before first access")
     check(api("GET", f"/api/organizations/{ORG_A}/overview", t0).status_code == 403, "pending employee has no managerial view")
     check(api("POST", "/api/organizations/first-access", t0, body={"current_password": "errada-123", "new_password": "Nova#Senha-2026", "new_password_confirmation": "Nova#Senha-2026"}).status_code == 403, "wrong temporary password is refused")

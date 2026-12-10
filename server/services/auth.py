@@ -56,6 +56,11 @@ def forget_token(authorization: Optional[str]) -> None:
     if token:
         _token_cache.pop(_token_cache_key(token), None)
 
+def _requires_live_session(email: Any) -> bool:
+    value = str(email or "").strip().lower()
+    return value.startswith("mgi-") and value.endswith("@acesso.mugo.ag")
+
+
 def _env(name: str) -> str:
     return (os.getenv(name) or "").strip()
 
@@ -146,9 +151,17 @@ async def get_user_id_from_bearer(authorization: Optional[str]) -> Optional[str]
     token = _bearer_token(authorization)
     if not token:
         return None
-    cached = _cached_user_id(token)
-    if cached:
-        return cached
+    # The reserved internal-login namespace is used by direct provisioning.
+    # A pre-activation token must never survive first access in a process-wide
+    # positive cache. Unverified claims are used ONLY to bypass the cache, never
+    # to confer an identity. The successful Auth response is authoritative.
+    claims = _decode_jwt_claims_no_verify(token) or {}
+    if _requires_live_session(claims.get("email")):
+        _token_cache.pop(_token_cache_key(token), None)
+    else:
+        cached = _cached_user_id(token)
+        if cached:
+            return cached
 
     supabase_url = _env("SUPABASE_URL").rstrip("/")
     anon_key = _env("SUPABASE_ANON_KEY")
@@ -182,7 +195,8 @@ async def get_user_id_from_bearer(authorization: Optional[str]) -> Optional[str]
             data: Dict[str, Any] = r.json()
             uid = (data.get("id") or "").strip()
             if uid:
-                _remember_user_id(token, uid)
+                if not (_requires_live_session(data.get("email")) or _requires_live_session(claims.get("email"))):
+                    _remember_user_id(token, uid)
                 return uid
 
     # Fallback estritamente local e opt-in. Nunca aceitar JWT sem assinatura

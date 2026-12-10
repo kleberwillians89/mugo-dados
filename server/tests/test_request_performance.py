@@ -166,3 +166,23 @@ class RequestPerformanceTests(unittest.IsolatedAsyncioTestCase):
             result = await goals.list_goals("a", include_actuals=False)
         self.assertEqual(result["goals"][0]["label"], "Pedidos")
         self.assertIsNone(result["goals"][0]["actual"])
+
+class ProvisionedSessionCacheTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reserved_identity_is_never_cached_across_requests(self):
+        http = MagicMock()
+        http.__aenter__ = AsyncMock(return_value=http)
+        http.__aexit__ = AsyncMock(return_value=None)
+        http.get = AsyncMock(side_effect=[
+            MagicMock(status_code=200,json=lambda:{"id":"fixture-user","email":"mgi-fixture-0123456789ab@acesso.mugo.ag"}),
+            MagicMock(status_code=403,json=lambda:{"error_code":"session_not_found"}),
+        ])
+        env={"SUPABASE_URL":"https://fixture.invalid","SUPABASE_ANON_KEY":"x"*30}
+        auth._token_cache.clear()
+        try:
+            with patch.object(auth,"_env",side_effect=lambda key:env.get(key,"")),patch.object(auth.httpx,"AsyncClient",return_value=http):
+                self.assertEqual(await auth.get_user_id_from_bearer("Bearer fixture"),"fixture-user")
+                self.assertFalse(auth._token_cache)
+                self.assertIsNone(await auth.get_user_id_from_bearer("Bearer fixture"))
+                self.assertEqual(http.get.await_count,2)
+        finally:
+            auth._token_cache.clear()

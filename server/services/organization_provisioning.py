@@ -128,19 +128,21 @@ async def create_member(*, call, organization_id: str, actor_id: str, request_id
         raise _unconfirmed(request_id)
 
     email = _email(login)
+    recovered = False
     try:
         if reserved.get("new_reservation") is True:
             created = await _create_auth_user(email=email, password=secret, name=display_name)
         else:
-            # Retry of an uncertain attempt. Only the exact reserved login, only
-            # if never used; its password becomes the one submitted now.
+            # Retry of an uncertain attempt. Never change an existing account's
+            # credentials here: a concurrent retry may already have linked it
+            # and the owner may have completed first access after this read.
             created = await find_auth_user_by_email(email)
             if created is None:
                 created = await _create_auth_user(email=email, password=secret, name=display_name)
             else:
                 if created.get("last_sign_in_at") is not None:
                     raise ValueError("used")
-                await _admin_request("PUT", f"/users/{UUID(str(created.get('id')))}", json={"password": secret})
+                recovered = True
         target = str(UUID(str(created.get("id"))))
         if str(created.get("email") or "").lower() != email or target == actor_id:
             raise ValueError("identity_mismatch")
@@ -167,7 +169,7 @@ async def create_member(*, call, organization_id: str, actor_id: str, request_id
         raise _unconfirmed(request_id) from None
 
     result = {"request_id": request_id, "login": login, "user_id": target, "status": "pending_first_access",
-              "first_access": linked.get("first_access"), "account_created": True, "replayed": False}
+              "first_access": linked.get("first_access"), "account_created": not recovered, "replayed": recovered}
     if linked.get("first_access") == "waived_for_test":
         completion = await _complete(call, target, allowed_orgs, organization_id,
                                      [p.get("client_id") for p in planned or []], "waived_for_test")
@@ -257,7 +259,15 @@ async def _session_alive(authorization: str | None) -> bool:
             response = await client.get(f"{base}/auth/v1/user", headers={"apikey": key, "Authorization": authorization or ""})
     except httpx.HTTPError:
         return True  # Unknown: treat as alive (fail closed).
-    return response.status_code == 200
+    # Only an explicit Auth rejection of the session is evidence. Rate
+    # limiting, upstream errors, redirects and malformed responses are unknown.
+    if response.status_code not in (401, 403):
+        return True
+    try:
+        payload = response.json()
+    except ValueError:
+        return True
+    return not (isinstance(payload, dict) and payload.get("error_code") == "session_not_found")
 
 
 async def complete_first_access(*, call, user: dict[str, Any], authorization: str | None, current_password: str,

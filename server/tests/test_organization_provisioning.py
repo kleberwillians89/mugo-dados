@@ -102,7 +102,9 @@ class ProvisioningRouteTests(unittest.TestCase):
         response, created, admin = self.post(rpc, existing=existing)
         self.assertEqual(response.status_code, 201, response.text)
         created.assert_not_awaited()
-        admin.assert_awaited_once()
+        admin.assert_not_awaited()
+        self.assertTrue(response.json()["replayed"])
+        self.assertFalse(response.json()["account_created"])
         used = {**existing, "last_sign_in_at": "2026-12-01T00:00:00Z"}
         response, created, admin = self.post(Rpc(new=False), existing=used)
         self.assertEqual(response.status_code, 502)
@@ -203,6 +205,25 @@ class FirstAccessTests(unittest.IsolatedAsyncioTestCase):
         _, error, order = await self.run_flow(rpc)
         self.assertEqual(error.code, "FIRST_ACCESS_NOT_PENDING")
         self.assertEqual(order, [])
+
+
+class SessionConfirmationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_explicit_missing_session_confirms_revocation(self):
+        import httpx
+        from unittest.mock import MagicMock
+        for status, payload, alive in [
+            (200,{},True),(429,{},True),(500,{},True),(503,{},True),
+            (403,{"error_code":"unexpected_failure"},True),(401,{},True),
+            (403,{"error_code":"session_not_found"},False),
+            (401,{"error_code":"session_not_found"},False),
+        ]:
+            with self.subTest(status=status,payload=payload):
+                client=MagicMock()
+                client.__aenter__=AsyncMock(return_value=client)
+                client.__aexit__=AsyncMock(return_value=None)
+                client.get=AsyncMock(return_value=httpx.Response(status,json=payload))
+                with patch.object(prov,"_auth_config",return_value=("https://fixture.invalid","fixture")),patch.object(prov.httpx,"AsyncClient",return_value=client):
+                    self.assertEqual(await prov._session_alive("Bearer fixture"),alive)
 
 
 if __name__ == "__main__":

@@ -68,8 +68,9 @@ export default function OrganizationMemberCreate({ actor, org, onClose, onCreate
   if (created) return <div className="usersForm" role="status">
     <h3>Funcionário cadastrado</h3>
     <p>Login: <b>{created.login}</b></p>
+    {created.replayed ? <p>Cadastro retomado. A senha da conta existente não foi redefinida. Use a senha original; se não a tiver, solicite orientação à equipe Mugô.</p> : null}
     {created.status === "completed"
-      ? <p>Conta de teste liberada sem troca de senha inicial (política da plataforma).</p>
+      ? <p>{created.first_access === "waived_for_test" ? "Conta de teste liberada sem troca de senha inicial (política da plataforma)." : "Primeiro acesso concluído."}</p>
       : <p>Entregue o login e a senha temporária ao funcionário. Os acessos às empresas serão liberados somente depois que ele trocar a senha no primeiro acesso.</p>}
     {created.skipped?.length ? <p>Algumas empresas não foram liberadas e precisam de revisão no Cadastro.</p> : null}
     <div className="usersFormActions"><button type="button" className="ds-button is-primary" onClick={onCreated}>Concluir</button></div>
