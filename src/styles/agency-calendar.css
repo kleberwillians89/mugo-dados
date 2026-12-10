@@ -17,3 +17,117 @@
 .agencyCalendarTask.status-changes{background:#fff2df;border-color:#b97822;color:#795019}
 .agencyCalendarTask.status-cancelled{opacity:.65}
 .agencyCalendar details{margin-top:16px}
+
+.agencyTasksPage {
+  gap: 16px;
+  max-width: none;
+  padding: 0;
+}
+.agencyTasksPage .ds-pageHeader { gap: 12px 20px; }
+.agencyTasksActions, .agencyTasksSummary, .agencyTasksToolbar, .agencyTasksFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.agencyTasksPage .agencyTasksActions .ds-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+}
+.agencyTasksSummary { font-size: 13px; color: var(--text-muted); }
+.agencyTasksSummary > span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ds-surface, #fff);
+  border: 1px solid var(--ds-border, #ddd);
+}
+.agencyTasksSummary > .agencyTasksOverdue {
+  color: #8c2825;
+  border-color: #f1d2cf;
+  background: #fff1ef;
+}
+.agencyTasksToolbar {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px;
+  background: var(--ds-surface, #fff);
+  border: 1px solid var(--ds-border, #ddd);
+  border-radius: 12px;
+}
+.agencyTasksViews {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--ds-bg, #f3f5f6);
+}
+.agencyTasksViews button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.agencyTasksViews button[aria-pressed="true"] {
+  background: var(--mugo-deep-blue, #0c4160);
+  color: white;
+}
+.agencyTasksFilters { flex: 1 1 520px; }
+.agencyTasksSearch {
+  display: grid;
+  align-items: center;
+  flex: 1 1 185px;
+  position: relative;
+}
+.agencyTasksSearch svg {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.agencyTasksPage .agencyTasksSearch input { padding-left: 33px; width: 100%; }
+.agencyTasksPage .agencyTasksFilters select { flex: 1 1 110px; }
+.agencyTasksPage .agencyTasksFilters :is(input, select),
+.agencyTasksPage .agencyTasksForm :is(input, select, textarea) {
+  min-height: 38px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+.agencyTasksForm {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.agencyTasksForm label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+.agencyTasksFullField { grid-column: 1 / -1; }
+.agencyTasksForm textarea { resize: vertical; }
+.agencyTasksForm .agencyTasksActions, .agencyTasksPagination { justify-content: flex-end; }
+.agencyTasksPagination { font-size: 13px; color: var(--text-muted); }
+.agencyTasksFormError { color: #8c2825; margin: 0; }
+.agencyTasksPage .agencyCalendar header { margin-bottom: 12px; }
+.agencyTasksPage .agencyCalendar header h2 { margin: 0; }
+.agencyTasksPage .agencyCalendarDate button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+.agencyTasksPage .agencyCalendarDate button:hover { background: #e7edf1; }
+@media (max-width: 520px) {
+  .agencyTasksPage .agencyCalendar { padding: 10px; }
+  .agencyTasksForm { grid-template-columns: minmax(0, 1fr); }
+}
