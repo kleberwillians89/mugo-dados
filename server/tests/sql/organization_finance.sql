@@ -52,19 +52,19 @@ insert into public.clients(id,name) values ('finance-client-a','Finance client A
 insert into public.organization_clients(organization_id,client_id) values ('f7000000-0000-4000-8000-000000000001','finance-client-a'),('f7000000-0000-4000-8000-000000000002','finance-client-b');
 set role service_role;
 do $$
-declare a uuid:='f7000000-0000-4000-8000-000000000001'; b uuid:='f7000000-0000-4000-8000-000000000002'; actor uuid:='f6000000-0000-4000-8000-000000000003'; m date:='2026-12-01'; r jsonb; snap jsonb:='{"month":"2026-12-01","roster_reviewed":true,"companies":[{"client_id":"finance-client-a","kind":"external","fee_cents":100000,"other_direct_cost_cents":0}],"workers":[]}';
+declare a uuid:='f7000000-0000-4000-8000-000000000001'; b uuid:='f7000000-0000-4000-8000-000000000002'; actor uuid:='f6000000-0000-4000-8000-000000000003'; m date:='2025-12-01'; r jsonb; snap jsonb:='{"month":"2025-12-01","roster_reviewed":true,"companies":[{"client_id":"finance-client-a","kind":"external","fee_cents":100000,"other_direct_cost_cents":0}],"workers":[]}';
 begin
  r:=public.read_organization_finance(a,actor,m);
  assert r->>'version'='0' and r->>'writable'='true';
  assert r::text not like '%finance-client-b%';
- r:=public.save_organization_finance(a,actor,m,0,snap);
+ r:=public.save_organization_finance(a,actor,m,0,public.read_organization_finance(a,actor,m)->>'scope_token',snap);
  assert r->>'version'='1';
  assert public.read_organization_finance(a,actor,m)->'snapshot'=snap;
- r:=public.save_organization_finance(a,actor,m,1,jsonb_set(snap,'{companies,0,fee_cents}','200000'));
+ r:=public.save_organization_finance(a,actor,m,1,public.read_organization_finance(a,actor,m)->>'scope_token',jsonb_set(snap,'{companies,0,fee_cents}','200000'));
  assert r->>'version'='2';
- begin perform public.save_organization_finance(a,actor,m,1,snap); raise exception 'stale revision accepted'; exception when serialization_failure then null; end;
- begin perform public.save_organization_finance(a,actor,m,2,jsonb_set(snap,'{companies,0,client_id}','"finance-client-b"')); raise exception 'foreign company accepted'; exception when insufficient_privilege then null; end;
- begin perform public.save_organization_finance(a,actor,m,2,jsonb_set(snap,'{workers}','[{"user_id":"77777777-7777-4777-8777-777777777777","allocations":[]}]')); raise exception 'foreign worker accepted'; exception when insufficient_privilege then null; end;
+ begin perform public.save_organization_finance(a,actor,m,1,public.read_organization_finance(a,actor,m)->>'scope_token',snap); raise exception 'stale revision accepted'; exception when serialization_failure then null; end;
+ begin perform public.save_organization_finance(a,actor,m,2,public.read_organization_finance(a,actor,m)->>'scope_token',jsonb_set(snap,'{companies,0,client_id}','"finance-client-b"')); raise exception 'foreign company accepted'; exception when insufficient_privilege then null; end;
+ begin perform public.save_organization_finance(a,actor,m,2,public.read_organization_finance(a,actor,m)->>'scope_token',jsonb_set(snap,'{workers}','[{"user_id":"77777777-7777-4777-8777-777777777777","allocations":[]}]')); raise exception 'foreign worker accepted'; exception when insufficient_privilege then null; end;
  begin perform public.read_organization_finance(b,actor,m); raise exception 'foreign read accepted'; exception when insufficient_privilege then null; end;
  begin perform public.read_organization_finance(a,'66666666-6666-4666-8666-666666666666',m); raise exception 'revoked global read accepted'; exception when insufficient_privilege then null; end;
 end $$;
@@ -73,17 +73,56 @@ do $$ begin
  assert (select snapshot->'companies'->0->>'fee_cents'='100000' from mugo_finance_private.month_revisions where version=1);
  assert (select count(*)=2 from mugo_finance_private.month_revisions);
  assert not has_function_privilege('authenticated','public.read_organization_finance(uuid,uuid,date)','EXECUTE');
- assert not has_function_privilege('anon','public.save_organization_finance(uuid,uuid,date,bigint,jsonb)','EXECUTE');
+ assert not has_function_privilege('anon','public.save_organization_finance(uuid,uuid,date,bigint,text,jsonb)','EXECUTE');
 end $$;
 update public.organization_clients set status='inactive' where client_id='finance-client-a';
 set role service_role;
 do $$
-declare a uuid:='f7000000-0000-4000-8000-000000000001'; actor uuid:='f6000000-0000-4000-8000-000000000003'; m date:='2026-12-01'; r jsonb;
+declare a uuid:='f7000000-0000-4000-8000-000000000001'; actor uuid:='f6000000-0000-4000-8000-000000000003'; m date:='2025-12-01'; r jsonb;
 begin
  r:=public.read_organization_finance(a,actor,m);
  assert r->>'writable'='false' and r->>'version'='2';
  assert r->'companies'->0->>'client_id'='finance-client-a';
- begin perform public.save_organization_finance(a,actor,m,2,r->'snapshot'); raise exception 'stale scope write accepted'; exception when serialization_failure then null; end;
+ begin perform public.save_organization_finance(a,actor,m,2,public.read_organization_finance(a,actor,m)->>'scope_token',r->'snapshot'); raise exception 'stale scope write accepted'; exception when serialization_failure then null; end;
 end $$;
 reset role;
 select 'financial append-only revisions and scope checks passed';
+
+-- Current-month changes: prior eligible entities remain historical for that
+-- month, newly active ones are included, and stale composition is rejected.
+insert into public.clients(id,name) values ('finance-current-a','Current A'),('finance-current-b','Current B');
+insert into public.organization_clients(organization_id,client_id) values ('f7000000-0000-4000-8000-000000000001','finance-current-a');
+set role service_role;
+do $$
+declare a uuid:='f7000000-0000-4000-8000-000000000001'; actor uuid:='f6000000-0000-4000-8000-000000000003'; m date:=date_trunc('month',now() at time zone 'America/Sao_Paulo')::date; r jsonb; snap jsonb;
+begin
+ r:=public.read_organization_finance(a,actor,m);
+ snap:=jsonb_build_object('month',m,'roster_reviewed',true,'companies',jsonb_build_array(jsonb_build_object('client_id','finance-current-a','fee_cents',90000)),'workers','[]'::jsonb);
+ perform public.save_organization_finance(a,actor,m,0,r->>'scope_token',snap);
+end $$;
+reset role;
+create temp table prior_scope as select public.read_organization_finance('f7000000-0000-4000-8000-000000000001','f6000000-0000-4000-8000-000000000003',date_trunc('month',now() at time zone 'America/Sao_Paulo')::date)->>'scope_token' as token;
+grant select on prior_scope to service_role;
+update public.organization_clients set status='inactive' where client_id='finance-current-a';
+update public.organization_memberships set status='inactive' where user_id='f6000000-0000-4000-8000-000000000002';
+update public.organization_memberships set status='active' where user_id='f6000000-0000-4000-8000-000000000001';
+insert into public.organization_clients(organization_id,client_id) values ('f7000000-0000-4000-8000-000000000001','finance-current-b');
+set role service_role;
+do $$
+declare a uuid:='f7000000-0000-4000-8000-000000000001'; actor uuid:='f6000000-0000-4000-8000-000000000003'; m date:=date_trunc('month',now() at time zone 'America/Sao_Paulo')::date; r jsonb; snap jsonb;
+begin
+ r:=public.read_organization_finance(a,actor,m);
+ assert r->>'writable'='true' and r->>'scope_changed'='true';
+ assert r->'snapshot'->>'roster_reviewed'='false';
+ assert (select x->>'active'='false' from jsonb_array_elements(r->'companies') x where x->>'client_id'='finance-current-a');
+ assert (select x->>'active'='true' from jsonb_array_elements(r->'companies') x where x->>'client_id'='finance-current-b');
+ assert (select x->>'active'='false' from jsonb_array_elements(r->'workers') x where x->>'user_id'='f6000000-0000-4000-8000-000000000002');
+ assert (select x->>'active'='true' from jsonb_array_elements(r->'workers') x where x->>'user_id'='f6000000-0000-4000-8000-000000000001');
+ snap:=jsonb_set(r->'snapshot','{roster_reviewed}','true');
+ begin perform public.save_organization_finance(a,actor,m,1,(select token from prior_scope),snap); raise exception 'stale composition accepted'; exception when serialization_failure then null; end;
+ perform public.save_organization_finance(a,actor,m,1,r->>'scope_token',snap);
+ r:=public.read_organization_finance(a,actor,m);
+ assert r->>'version'='2' and r->>'scope_changed'='false' and r->'snapshot'->>'roster_reviewed'='true';
+end $$;
+reset role;
+select 'current month composition reconciliation passed';

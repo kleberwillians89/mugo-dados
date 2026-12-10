@@ -226,6 +226,7 @@ async def finance_actor(organization_id: UUID, authorization: str | None = Heade
 class FinanceChange(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     expected_version: int = Field(ge=0, lt=9007199254740991)
+    scope_token: str = Field(pattern=r"^[a-f0-9]{32}$")
     snapshot: dict
 
 
@@ -260,7 +261,7 @@ async def save_finance(organization_id: UUID, month: date, change: FinanceChange
         raise HTTPException(422, "Confira os dados financeiros.") from None
     result = await _call("save_organization_finance", {
         "p_organization_id": str(organization_id), "p_actor_id": actor, "p_month": month.isoformat(),
-        "p_expected_version": change.expected_version, "p_snapshot": snapshot.model_dump(mode="json"),
+        "p_expected_version": change.expected_version, "p_scope_token": change.scope_token, "p_snapshot": snapshot.model_dump(mode="json"),
     })
     if result.get("organization_id") != str(organization_id) or result.get("month") != month.isoformat() or result.get("version") != change.expected_version+1:
         raise HTTPException(503, "Gravação não confirmada.") from None

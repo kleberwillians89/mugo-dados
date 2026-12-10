@@ -9,10 +9,11 @@ from routes import organizations as routes
 ORG="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 ACTOR="11111111-1111-4111-8111-111111111111"
 MONTH="2026-12-01"
+SCOPE="a"*32
 URL="/api/organizations/"+ORG+"/finance?month="+MONTH
 HEADERS={"Authorization":"Bearer fixture","X-Client-Id":"foreign"}
 SNAP={"month":MONTH,"roster_reviewed":True,"companies":[{"client_id":"a","fee_cents":100000,"other_direct_cost_cents":0}],"workers":[]}
-RESULT={"organization_id":ORG,"month":MONTH,"version":1,"writable":True,"companies":[{"client_id":"a","name":"A"}],"workers":[],"snapshot":SNAP}
+RESULT={"organization_id":ORG,"month":MONTH,"version":1,"writable":True,"scope_token":SCOPE,"scope_changed":False,"companies":[{"client_id":"a","name":"A"}],"workers":[],"snapshot":SNAP}
 class FinanceRoutes(unittest.TestCase):
     def setUp(self):
         app=FastAPI()
@@ -31,17 +32,18 @@ class FinanceRoutes(unittest.TestCase):
             rpc.assert_not_awaited()
     def test_invalid_snapshot_never_persisted(self):
         with patch.dict(os.environ,{routes.PILOT_ENV:ORG,"ORGANIZATION_FINANCE_PILOT_IDS":ORG}),patch.object(routes,"get_user_from_bearer",AsyncMock(return_value={"id":ACTOR})),patch.object(routes,"sb_rpc",AsyncMock()) as rpc:
-            r=self.client.patch(URL,headers=HEADERS,json={"expected_version":0,"snapshot":{**SNAP,"companies":[{"client_id":"a","fee_cents":-1}]}})
+            r=self.client.patch(URL,headers=HEADERS,json={"expected_version":0,"scope_token":SCOPE,"snapshot":{**SNAP,"companies":[{"client_id":"a","fee_cents":-1}]}})
             self.assertEqual(r.status_code,422)
             rpc.assert_not_awaited()
     def test_write_and_conflict(self):
         with patch.dict(os.environ,{routes.PILOT_ENV:ORG,"ORGANIZATION_FINANCE_PILOT_IDS":ORG}),patch.object(routes,"get_user_from_bearer",AsyncMock(return_value={"id":ACTOR})),patch.object(routes,"sb_rpc",AsyncMock(return_value={"organization_id":ORG,"month":MONTH,"version":1})) as rpc:
-            r=self.client.patch(URL,headers=HEADERS,json={"expected_version":0,"snapshot":SNAP})
+            r=self.client.patch(URL,headers=HEADERS,json={"expected_version":0,"scope_token":SCOPE,"snapshot":SNAP})
             self.assertEqual(r.status_code,200)
             self.assertEqual(rpc.await_args.args[1]["p_actor_id"],ACTOR)
             self.assertEqual(rpc.await_args.args[1]["p_expected_version"],0)
+            self.assertEqual(rpc.await_args.args[1]["p_scope_token"],SCOPE)
             rpc.side_effect=httpx.HTTPStatusError("private",request=httpx.Request("POST","https://fixture.invalid"),response=httpx.Response(409,json={"code":"40001","message":"salary private"}))
-            r=self.client.patch(URL,headers=HEADERS,json={"expected_version":0,"snapshot":SNAP})
+            r=self.client.patch(URL,headers=HEADERS,json={"expected_version":0,"scope_token":SCOPE,"snapshot":SNAP})
             self.assertEqual(r.status_code,409)
             self.assertNotIn("salary",r.text)
     def test_denied_and_foreign_response(self):
