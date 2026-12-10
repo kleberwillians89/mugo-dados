@@ -74,3 +74,46 @@ class PortfolioTests(unittest.IsolatedAsyncioTestCase):
             await studio.upload_mugo_ia_attachment_part(A["client_id"],UUID("11111111-1111-4111-8111-111111111111"),studio.MugoIAAttachmentPart(data="YQ=="),0,"Bearer fixture")
         self.assertIn("viewer",guard.await_args.kwargs["allowed_roles"])
         self.assertEqual(stage.await_args.args[:2],(A["client_id"],UID))
+
+    async def test_organization_owned_membership_requires_commercial_pilot(self):
+        managed={**B,"organization_origin":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+        for env,expected in (("",[A]),("agency-a1",[A]),("agency-a2",[A,managed])):
+            with patch.dict("os.environ",{"COMMERCIAL_ENFORCEMENT_TENANTS":env}),patch.object(sb,"sb_select",AsyncMock(return_value=[A,managed])) as select:
+                self.assertEqual(await sb.sb_get_client_membership_roles(UID),expected)
+                self.assertIn("organization_origin",select.await_args.kwargs["select"])
+            with patch.dict("os.environ",{"COMMERCIAL_ENFORCEMENT_TENANTS":env}),patch.object(sb,"sb_get_one_by",AsyncMock(return_value=managed)) as read:
+                if env=="agency-a2":
+                    self.assertEqual(await sb.sb_get_client_id_for_user(UID,B["client_id"]),B["client_id"])
+                else:
+                    with self.assertRaises(PermissionError):
+                        await sb.sb_get_client_id_for_user(UID,B["client_id"])
+                self.assertIn("organization_origin",read.await_args.kwargs["select"])
+        # Request facts cannot keep a managed grant alive when the pilot switch
+        # changes, even though normal request-local reuse is preserved.
+        _, token=perf.begin("managed-fixture")
+        try:
+            perf.request_value(("memberships",UID),[A,managed],store=True)
+            with patch.dict("os.environ",{"COMMERCIAL_ENFORCEMENT_TENANTS":""}),patch.object(sb,"sb_get_one_by",AsyncMock(return_value=managed)):
+                self.assertEqual(await sb.sb_get_client_id_for_user(UID,A["client_id"]),A["client_id"])
+                with self.assertRaises(PermissionError):
+                    await sb.sb_get_client_id_for_user(UID,B["client_id"])
+        finally:
+            perf.end(token)
+
+    async def test_organization_provenance_never_grants_global_role(self):
+        managed={**B,"organization_origin":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"agency_admin"}
+        with patch.dict("os.environ",{"COMMERCIAL_ENFORCEMENT_TENANTS":B["client_id"]}),patch.object(sb,"sb_select",AsyncMock(return_value=[managed])):
+            self.assertEqual(await sb.sb_get_client_membership_roles(UID),[])
+
+    async def test_missing_provenance_column_fails_closed_without_legacy_lookup(self):
+        request=httpx.Request("GET","https://example.invalid")
+        response=httpx.Response(400,json={"code":"42703","message":"column client_memberships.organization_origin does not exist"},request=request)
+        error=httpx.HTTPStatusError("schema",request=request,response=response)
+        with patch.object(sb,"sb_get_one_by",AsyncMock(side_effect=error)) as read:
+            with self.assertRaises(httpx.HTTPStatusError):
+                await sb.sb_get_client_id_for_user(UID,B["client_id"])
+            self.assertTrue(all(c.args[0]=="client_memberships" and "organization_origin" in c.kwargs["select"] for c in read.await_args_list))
+        with patch.object(sb,"sb_select",AsyncMock(side_effect=error)) as read:
+            with self.assertRaises(httpx.HTTPStatusError):
+                await sb.sb_get_client_membership_roles(UID)
+            self.assertTrue(all(c.args[0]=="client_memberships" and "organization_origin" in c.kwargs["select"] for c in read.await_args_list))

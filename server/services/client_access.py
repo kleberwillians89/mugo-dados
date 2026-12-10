@@ -275,6 +275,8 @@ async def create_client_access(
                 "Contas da equipe Mugô não são administradas nesta tela.",
                 status_code=403,
             )
+        if await is_organization_account(user_id):
+            raise AccessError("ACCESS_ORGANIZATION_ACCOUNT", ORGANIZATION_ACCOUNT_MESSAGE, status_code=403)
     else:
         # A senha só vale para conta NOVA. Conta que já existe é só vinculada: credenciais intocadas.
         secret = validate_password(password, password_confirmation)
@@ -348,6 +350,29 @@ async def _holds_global_role(user_id: str) -> bool:
     )
 
 
+ORGANIZATION_ACCOUNT_MESSAGE = ("Esta conta é administrada por uma organização. A senha só pode ser trocada pela própria pessoa "
+                                "ou pela equipe Mugô; novos vínculos exigem convite aceito pela pessoa.")
+
+
+async def is_organization_account(user_id: str) -> bool:
+    """A conta pertence a uma organização (criada ou vinculada por ela)?
+
+    Um administrador de empresa não pode assumir essa conta (senha) nem
+    vinculá-la sem consentimento. Na dúvida (erro), trata como organizacional
+    (falha fechada). Só consulta o vínculo; nada de Auth ou metadados.
+    """
+    uid = _text(user_id)
+    if not uid:
+        return False
+    try:
+        rows = await sb_select("organization_memberships", select="user_id",
+                               filters={"user_id": f"eq.{uid}"}, limit=1)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[access][organization_check] status=failed error_type={type(exc).__name__}")
+        return True
+    return bool(rows)
+
+
 async def _require_membership(client_id: str, user_id: str) -> Dict[str, Any]:
     membership = await _membership(_text(client_id), _text(user_id))
     if not membership:
@@ -386,6 +411,8 @@ async def reset_client_access_password(
         )
     if not actor_is_team and await is_shared_account(user_id, client_id):
         raise AccessError("ACCESS_SHARED_ACCOUNT", SHARED_ACCOUNT_MESSAGE, status_code=403)
+    if not actor_is_team and await is_organization_account(user_id):
+        raise AccessError("ACCESS_ORGANIZATION_ACCOUNT", ORGANIZATION_ACCOUNT_MESSAGE, status_code=403)
     secret = validate_password(password, password_confirmation)
     await _admin_request("PUT", f"/users/{_text(user_id)}", json={"password": secret})
     print(f"[access][reset_password] client_id={_text(client_id)} actor={actor_user_id} status=ok")

@@ -15,6 +15,7 @@
 | 000228 | 20270202003400 | Fundação de organizações | #905 (rascunho) | Ver PR | Reservada pela #905 |
 | 000229 | 20270202003500 | Pesquisa de mercado da Mugô IA | feat/mugo-ia-revisao-e-dados | clients | Aplicação pendente; o código funciona sem ela |
 | 000190 em diante | A atribuir por arquivo | Próximas funcionalidades | A atribuir | Declarar na reserva individual | Faixa planejada |
+| 000228 | 20270202003400 | organization_foundation | feat/organization-foundation | clients, auth.users | Reservada em draft; não aplicada |
 
 ## Coordenação entre Claude e Codex
 

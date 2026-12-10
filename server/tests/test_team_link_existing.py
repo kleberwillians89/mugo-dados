@@ -69,6 +69,8 @@ class Harness(unittest.IsolatedAsyncioTestCase):
             stack.enter_context(patch.object(team_admin, "sb_upsert", AsyncMock()))
             stack.enter_context(patch.object(team_admin, "sb_update", AsyncMock(return_value=[{"status": "active"}])))
             stack.enter_context(patch.object(team_admin, "is_shared_account", shared))
+            stack.enter_context(patch.object(team_admin, "is_organization_account",
+                                             AsyncMock(side_effect=lambda u: u in getattr(self, "organization_accounts", set()))))
             stack.enter_context(patch.object(team_admin, "find_auth_user_by_email",
                                              AsyncMock(side_effect=lambda e: next((u for u in self.auth.values() if u["email"] == e), None))))
             stack.enter_context(patch.object(team_admin, "_holds_global_role", AsyncMock(side_effect=lambda u: u in self.internal)))
@@ -146,6 +148,15 @@ class LinkExistingTests(Harness):
 
 
 class CreateMemberNeverResetsPasswordTests(Harness):
+    async def test_organization_account_is_not_linked_by_company_cadastro(self):
+        self.organization_accounts = {CLIENT_USER}
+        out, error = await self.act(lambda: team_admin.create_member(
+            client_id="m2", actor=CLIENT_ADMIN, name="Ana", login="ana@ruah.com", password=None,
+            preset="visualizacao", view_all=False, access_total=False, codes=None))
+        self.assertEqual(error.code, "ACCESS_ORGANIZATION_ACCOUNT")
+        self.assertEqual(self.inserts, [])
+        self.assertFalse(any(c["method"] == "PUT" for c in self.admin_calls))
+
     async def test_existing_email_is_linked_without_password_change(self):
         out, error = await self.act(lambda: team_admin.create_member(
             client_id="m2", actor=CLIENT_ADMIN, name="Ana", login="ana@ruah.com", password=None,

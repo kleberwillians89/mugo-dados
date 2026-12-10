@@ -21,7 +21,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from . import team_access as ta
 from .client_access import (
     AccessError, _admin_request, _auth_user_view, _create_auth_user,
-    SHARED_ACCOUNT_MESSAGE, _holds_global_role, _membership, find_auth_user_by_email, is_shared_account,
+    SHARED_ACCOUNT_MESSAGE, _holds_global_role, _membership, find_auth_user_by_email, is_shared_account, is_organization_account, ORGANIZATION_ACCOUNT_MESSAGE,
     normalize_email, validate_password,
 )
 from .ig_supabase import sb_delete, sb_insert, sb_select, sb_update, sb_upsert
@@ -251,6 +251,8 @@ async def create_member(*, client_id: str, actor: Dict[str, Any], name: Any, log
         if await _holds_global_role(user_id):
             raise AccessError("ACCESS_ROLE_NOT_ALLOWED", "Contas da equipe Mugô não são administradas nesta tela.",
                               status_code=403)
+        if await is_organization_account(user_id):
+            raise AccessError("ACCESS_ORGANIZATION_ACCOUNT", ORGANIZATION_ACCOUNT_MESSAGE, status_code=403)
     else:
         # Senha só para conta NOVA. Conta existente é apenas vinculada: senha e autenticação intocadas.
         secret = validate_password(password, password)
@@ -372,6 +374,8 @@ async def reset_password(*, client_id: str, actor: Dict[str, Any], user_id: str,
     # Conta usada em outras empresas: o admin de UMA empresa não troca a senha de todas (só a equipe Mugô).
     if not actor["team"] and await is_shared_account(_text(user_id), client_id):
         raise AccessError("ACCESS_SHARED_ACCOUNT", SHARED_ACCOUNT_MESSAGE, status_code=403)
+    if not actor["team"] and await is_organization_account(_text(user_id)):
+        raise AccessError("ACCESS_ORGANIZATION_ACCOUNT", ORGANIZATION_ACCOUNT_MESSAGE, status_code=403)
     secret = validate_password(password, password)
     await _admin_request("PUT", f"/users/{_text(user_id)}", json={"password": secret})
     print(f"[team][reset_password] client_id={client_id} actor={actor['user_id']} status=ok")

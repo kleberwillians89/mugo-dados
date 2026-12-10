@@ -419,13 +419,17 @@ async function executeHttp<T>(path: string, init: HttpRequestInit = {}, sessionT
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const activeClientId = getActiveClientId();
-  if (activeClientId) headers.set("X-Client-Id", activeClientId);
+  // Organizational administration has its own verified scope, never a
+  // company header inherited from the operational workspace.
+  if (safePath.startsWith("/api/organizations/")) headers.delete("X-Client-Id");
+  else if (activeClientId) headers.set("X-Client-Id", activeClientId);
 
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort("timeout"), init.timeoutMs ?? 25_000);
   const originalSignal = init.signal;
   const abortFromCaller = () => controller.abort(originalSignal?.reason);
-  originalSignal?.addEventListener("abort", abortFromCaller, { once: true });
+  if (originalSignal?.aborted) abortFromCaller();
+  else originalSignal?.addEventListener("abort", abortFromCaller, { once: true });
 
   let res: Response;
   try {
@@ -2449,4 +2453,27 @@ export function prepareGoogleCampaignAction(
   return http(`/api/campaigns/google-management/${encodeURIComponent(campaignId)}/proposal?` + new URLSearchParams({client_id: clientId}), {
     method: "POST", body: JSON.stringify({action, amount_micros: amountMicros, expected_account_id: expectedAccountId}), timeoutMs: 35_000,
   });
+}
+
+// Management contexts are a separate namespace, never injected into
+// operational memberships, tenant caches or X-Client-Id.
+export type OrganizationContext = { organization_id: string; name: string; role: "platform_admin" | "organization_admin" | "organization_manager" };
+async function organizationSessionRequest<T>(userId: string, suffix: string, init: HttpRequestInit): Promise<T> {
+  if (!supabase || !userId || isLocalAuthEnabled()) throw new Error("Sessão expirada.");
+  const { data, error } = await supabase.auth.getSession();
+  if (error || data.session?.user.id !== userId || !data.session.access_token) throw new Error("Sessão alterada.");
+  return executeHttp<T>("/api/organizations" + suffix, { ...init, cache: "no-store" }, data.session.access_token);
+}
+
+export function readOrganizationSession<T>(userId: string, suffix: string, signal?: AbortSignal): Promise<T> {
+  return organizationSessionRequest<T>(userId,suffix,{signal});
+}
+export function patchOrganizationSession<T>(userId: string, suffix: string, body: unknown): Promise<T> {
+  return organizationSessionRequest<T>(userId,suffix,{method:"PATCH",body:JSON.stringify(body)});
+}
+export function postOrganizationSession<T>(userId: string, suffix: string, body?: unknown): Promise<T> {
+  return organizationSessionRequest<T>(userId,suffix,{method:"POST",...(body===undefined?{}:{body:JSON.stringify(body)})});
+}
+export function deleteOrganizationSession<T>(userId: string, suffix: string): Promise<T> {
+  return organizationSessionRequest<T>(userId,suffix,{method:"DELETE"});
 }

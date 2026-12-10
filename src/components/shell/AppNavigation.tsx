@@ -3,7 +3,7 @@ import {
   Activity, BrainCircuit, Building2, CalendarDays, CheckCheck, ChevronDown, Circle, ClipboardCheck, ClipboardList, Cpu, CreditCard, FileText, Globe, Home, LayoutDashboard,
   Library, Menu, MessageCircleQuestion, PanelLeftClose, PanelLeftOpen, Plug, Settings, UserCog, Workflow, X, type LucideIcon,
 } from "lucide-react";
-import type { ClientMembership } from "../../app/api";
+import type { ClientMembership, OrganizationContext } from "../../app/api";
 import { MUGO_LOGO_ASSETS, PRODUCT_WORDMARK } from "../MugoLogo";
 import { ACCOUNT_ROLE_LABELS } from "../../app/roles";
 import { getPathForRoute, type AppRoute } from "../../app/routes";
@@ -32,6 +32,10 @@ type Props = {
   user?: NavigationUser | null;
   /** Permissão de ver cada tela (Usuários e acessos por módulo). Sem ela, tudo aparece como antes. */
   canView?: (route: AppRoute) => boolean;
+  organizations?: OrganizationContext[];
+  activeOrganizationId?: string;
+  onOrganizationChange?: (id:string)=>void;
+  onReturnToCompany?: ()=>void;
 };
 
 /** `also`: telas que vivem dentro deste item (abas). O item fica ativo nelas e abre a primeira permitida. */
@@ -77,6 +81,7 @@ export default function AppNavigation({
   onLogout,
   user,
   canView,
+  organizations, activeOrganizationId, onOrganizationChange, onReturnToCompany,
 }: Props) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Desktop: menu recolhido (lembrado neste navegador). No celular o menu já é gaveta.
@@ -267,6 +272,13 @@ export default function AppNavigation({
           </div>
         ) : null}
 
+        {organizations?.length && onOrganizationChange ? <div className="appSidebarCompany">
+          <label className="ds-field">Organização<select aria-label="Organização" value={activeOrganizationId||""} onChange={e=>{const id=e.target.value;if(organizations.some(o=>o.organization_id===id))onOrganizationChange(id);}}>
+            <option value="" disabled>Visão gerencial</option>
+            {organizations.map(o=><option key={o.organization_id} value={o.organization_id}>{o.name}</option>)}
+          </select></label>
+          {onReturnToCompany?<button type="button" className="ds-button" onClick={onReturnToCompany}>Voltar à empresa</button>:null}
+        </div>:null}
         <nav className="appSidebarNav" aria-label="Navegação principal">
           <ul className="appNavList appNavPrimaryList">{primaryItems.map(renderItem)}</ul>
           {adminItems.length ? renderGroup({ id: "config", label: "Configurações", icon: Settings, items: adminItems }) : null}

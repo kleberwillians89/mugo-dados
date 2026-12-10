@@ -67,6 +67,7 @@ from routes.task_work import router as task_work_router
 from routes.invitations import router as invitations_router
 from routes.client_access import router as client_access_router
 from routes.team import router as team_router
+from routes.organizations import router as organizations_router
 from routes.meta_ads_publish import router as meta_ads_publish_router
 from routes.google_ads_drafts import router as google_ads_drafts_router
 from routes.goals import router as goals_router
@@ -452,6 +453,7 @@ app.include_router(intel_admin_router)
 app.include_router(intel_modules_router)
 app.include_router(client_access_router)
 app.include_router(team_router)
+app.include_router(organizations_router)
 app.include_router(meta_ads_publish_router)
 app.include_router(google_ads_drafts_router)
 app.include_router(customer_journey_router)
