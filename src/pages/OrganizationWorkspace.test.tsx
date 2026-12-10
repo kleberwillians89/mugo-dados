@@ -5,6 +5,7 @@ import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import OrganizationWorkspace from "./OrganizationWorkspace";
 const api=vi.hoisted(()=>({
   readOrganizationOverview:vi.fn(),
+  readOrganizationDashboard:vi.fn(),
   readOrganizationRoster:vi.fn(),
   readOrganizationOperationalState:vi.fn(),
   saveOrganizationAccess:vi.fn(),
@@ -18,6 +19,7 @@ const org={organization_id:"org-a",name:"Rede Modelo",role:"organization_admin" 
 beforeEach(()=>{
   host=document.createElement("div");document.body.appendChild(host);root=createRoot(host);
   api.readOrganizationOverview.mockResolvedValue({organization_id:"org-a",organization_name:"Rede Modelo",clients:[{client_id:"shop1",name:"Shopping 1",status:"active"}]});
+  api.readOrganizationDashboard.mockImplementation((_actor,org,month)=>Promise.resolve({organization_id:org,month,as_of:"2026-12-10",clients:org==="org-a"?[{client_id:"shop1",name:"Shopping 1",status:"active",metrics:{open:5,progress:3,approval:2,late:1,delivered:10,approved:11,changes:2}}]:[{client_id:"other",name:"Outra empresa",status:"active",metrics:{open:0,progress:0,approval:0,late:0,delivered:0,approved:0,changes:0}}],history:Array.from({length:6},(_,i)=>({month:"2026-0"+(i+1),approved:i,internal_changes:0,client_changes:0}))}));
   api.readOrganizationRoster.mockResolvedValue({organization_id:"org-a",name:"Rede Modelo",members:[{user_id:"u2",role:"organization_member",status:"active",version:1}],provisioning:[{user_id:"u2",login:"mariana",status:"pending_first_access",request_id:"r1"}]});
   api.readOrganizationOperationalState.mockResolvedValue({organization_id:"org-a",user_id:"u2",member_status:"active",first_access_pending:false,clients:[{client_id:"shop1",name:"Shopping 1",state:"direct_access_protected",access_origin:"existing_direct",membership_status:"active",organization_codes:null}]});
 });
@@ -32,6 +34,11 @@ describe("Organization workspace",()=>{
     expect(api.readOrganizationRoster).not.toHaveBeenCalled();
     expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
     expect(host.querySelector("a")).toBeNull();
+    expect(host.textContent).toContain("Visão consolidada");
+    expect(host.textContent).toContain("Aprovados × alterações");
+    await click("Shopping 1");
+    expect(host.textContent).toContain("Detalhe gerencial · somente leitura");
+    expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
   });
   it("administrator reads Cadastro and protects preexisting direct access",async()=>{
     await show(<OrganizationWorkspace organization={org} userId="admin"/>);

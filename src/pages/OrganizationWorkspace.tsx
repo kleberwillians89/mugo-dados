@@ -7,6 +7,7 @@ import Drawer from "../components/Drawer";
 import OrganizationPermissionsEditor from "../components/team/OrganizationPermissionsEditor";
 import OrganizationMemberCreate from "../components/team/OrganizationMemberCreate";
 import "../styles/users.css";
+import OrganizationDashboard from "../components/dashboard/OrganizationDashboard";
 
 const roles:Record<string,string>={platform_admin:"Administração Mugô",organization_admin:"Administrador",organization_manager:"Gestor geral",organization_member:"Funcionário"};
 const states:Record<string,string>={member_not_ready:"Habilitação pendente",self_protected:"Acesso próprio protegido",company_not_active:"Empresa inativa",organization_managed:"Concedido pela organização",direct_access_protected:"Vínculo direto protegido",latent_permissions_protected:"Permissões preexistentes protegidas",contract_review_required:"Contrato pendente de revisão",unassigned:"Sem acesso"};
@@ -15,7 +16,7 @@ export default function OrganizationWorkspace({organization,userId}:{organizatio
   const admin=organization.role!=="organization_manager";
   const [overview,setOverview]=useState<OrganizationOverview|null>(null);
   const [roster,setRoster]=useState<OrganizationRoster|null>(null);
-  const [tab,setTab]=useState<"companies"|"users">("companies");
+  const [tab,setTab]=useState<"dashboard"|"companies"|"users">("dashboard");
   const [error,setError]=useState(false);
   const [revision,setRevision]=useState(0);
   const [target,setTarget]=useState<string|null>(null);
@@ -59,10 +60,11 @@ export default function OrganizationWorkspace({organization,userId}:{organizatio
     <PageHeader title={organization.name} back={false} controls={<button className="ds-button" onClick={()=>setRevision(r=>r+1)}>Atualizar</button>}/>
     <p className="usersIntro">Visão gerencial · {roles[organization.role]}. Os acessos operacionais continuam vinculados às autorizações individuais.</p>
     <div className="usersToolbar">
+      <button className={"ds-button"+(tab==="dashboard"?" is-primary":"")} onClick={()=>setTab("dashboard")} aria-pressed={tab==="dashboard"}>Dashboard</button>
       <button className={"ds-button"+(tab==="companies"?" is-primary":"")} onClick={()=>setTab("companies")} aria-pressed={tab==="companies"}>Empresas</button>
       {admin?<button className={"ds-button"+(tab==="users"?" is-primary":"")} onClick={()=>setTab("users")} aria-pressed={tab==="users"}>Cadastro</button>:null}
     </div>
-    {tab==="companies"||!admin ? (!overview?<p role="status">Carregando empresas…</p>:<div className="usersScroll"><table className="ds-table usersTable"><thead><tr><th>Empresa</th><th>Status</th></tr></thead><tbody>{overview.clients.map(c=><tr key={c.client_id}><td><b>{c.name}</b></td><td><StatusBadge label={c.status==="active"?"Ativa":"Não ativa"} tone={c.status==="active"?"success":"neutral"}/></td></tr>)}</tbody></table>{!overview.clients.length?<p>Nenhuma empresa vinculada.</p>:null}</div>):
+    {tab==="dashboard"?<OrganizationDashboard org={org} userId={userId} revision={revision}/>:tab==="companies"||!admin ? (!overview?<p role="status">Carregando empresas…</p>:<div className="usersScroll"><table className="ds-table usersTable"><thead><tr><th>Empresa</th><th>Status</th></tr></thead><tbody>{overview.clients.map(c=><tr key={c.client_id}><td><b>{c.name}</b></td><td><StatusBadge label={c.status==="active"?"Ativa":"Não ativa"} tone={c.status==="active"?"success":"neutral"}/></td></tr>)}</tbody></table>{!overview.clients.length?<p>Nenhuma empresa vinculada.</p>:null}</div>):
       !roster?<p role="status">Carregando Cadastro…</p>:<>
       <div className="usersToolbar">
         <button className="ds-button is-primary" onClick={()=>setCreating(true)}>Novo funcionário</button>

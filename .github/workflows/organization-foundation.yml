@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/*_000228_*'
+      - 'supabase/migrations/*_000230_*'
+      - 'server/tests/sql/organization_dashboard.sql'
       - 'server/tests/sql/organization_foundation.sql'
       - 'server/tests/sql/organization_concurrency.py'
       - '.github/workflows/organization-foundation.yml'
@@ -31,3 +33,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_foundation.sql
       - run: python3 server/tests/sql/organization_concurrency.py psql -h localhost -U postgres -d postgres
+      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_dashboard.sql

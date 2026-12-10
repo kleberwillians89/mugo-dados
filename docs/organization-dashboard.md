@@ -1,0 +1,15 @@
+# Dashboard organizacional — carteira gerencial
+
+A fundação 000228 foi aplicada em produção, com contagens de clientes, Auth, vínculos e permissões preservadas. A PR #905 foi incorporada em 95b3507; os workflows de main passaram e o responsável confirmou os clientes atuais após hard refresh.
+
+A nova migration 000230 é aditiva e ainda não foi aplicada. Ela cria somente uma função de leitura, SECURITY INVOKER, executável pelo service_role. O escopo é o da função STABLE read_organization_overview_scope, no mesmo snapshot da consulta. O endpoint usa a identidade autenticada e o piloto administrativo já existente. Não cria memberships, não concede direitos operacionais, não altera o Dashboard individual e não modifica a migration 000228 aplicada.
+
+A tela reaproveita as classes do Dashboard executivo atual. Indicadores: tarefas abertas, em andamento, em aprovação, atrasadas, concluídas no mês, por empresa; histórico de seis meses de eventos de aprovação e ajuste. Posição atual baseada no status persistido de studio_tasks, não na projeção dinâmica de etapas do Social Media. Conclusões e eventos respeitam o mês civil de São Paulo. Eventos não são peças únicas; não são métricas comerciais nem estimativas. Empresas inativas não contribuem para os indicadores e aparecem sem valores. O detalhe da unidade é gerencial, sem mudança de tenant.
+
+Evidência: 10 testes frontend focados, 14 testes de API organizacional, typecheck, SQL da fundação e concorrência, nova fixture com duas carteiras e quatro shoppings (um inativo, um sem tarefas), escopo, revogação, limites do mês e exclusão de evento inconsistente; 220 migrations executadas sequencialmente em PostgreSQL17 descartável com bootstrap sintético, smoke com tabelas canônicas reais. Ainda não houve validação visual/autenticada publicada da nova tela.
+
+## Rede Shopping — próximos passos de demonstração
+
+O modelo original do iAgência está em docs/SHOPPING_MODELO_DEMO.md e supabase/demo_seeds/20260726_network_shopping_modelo_demo.sql. O seed local antigo cria uma rede e três unidades derivadas; Shopping Modelo original não é vinculado. A demonstração no Mugoverso deve representar quatro unidades fictícias, conforme especificação do responsável, sem presumir que o seed antigo possua quatro vínculos. Reaproveitar contextos e materiais fictícios do modelo, não credenciais, integrações, usuários reais, tokens ou dados de clientes. Nesta entrega somente a fixture de teste representa a carteira; nenhum shopping foi cadastrado em produção.
+
+Antes de ativar a demonstração operacional, revisar individualmente as rotas de tarefas/assignees/aprovações, as políticas de Storage e os acessos comerciais. Não abrir rotas por prefixo nem usar o dashboard gerencial como autorização operacional. Indicadores de mídia e resultados comerciais consolidados exigem revisão das fontes e das regras de agregação; não fazem parte desta entrega. Manter todas as flags do piloto inalteradas. Aplicar somente a nova migration após aprovação e antes de ativar o Dashboard gerencial; nunca reaplicar 000228 ou rodar db push indiscriminadamente.

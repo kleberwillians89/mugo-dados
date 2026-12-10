@@ -25,6 +25,17 @@ export async function readOrganizationOverview(userId:string, org:string, signal
   if(result.organization_id!==org || !Array.isArray(result.clients)) throw new Error("Organização divergente.");
   return result;
 }
+export type PortfolioMetrics={open:number;progress:number;approval:number;late:number;delivered:number;approved:number;changes:number};
+export type OrganizationDashboard={organization_id:string;month:string;as_of:string;clients:{client_id:string;name:string;status:string;metrics:PortfolioMetrics|null}[];history:{month:string;approved:number;internal_changes:number;client_changes:number}[]};
+export async function readOrganizationDashboard(userId:string,org:string,month:string,signal?:AbortSignal) {
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error("Período inválido.");
+  const result=await readOrganizationSession<OrganizationDashboard>(userId,path(org)+"/dashboard?month="+encodeURIComponent(month+"-01"),signal);
+  const count=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0;
+  if(result.organization_id!==org||result.month!==month||!/^\d{4}-\d{2}-\d{2}$/.test(result.as_of)||!Array.isArray(result.clients)||!Array.isArray(result.history)||result.history.length!==6
+    ||result.clients.some(c=>!c||typeof c.client_id!=="string"||typeof c.name!=="string"||typeof c.status!=="string"||(c.status==="active"?(!c.metrics||!["open","progress","approval","late","delivered","approved","changes"].every(k=>count(c.metrics?.[k as keyof PortfolioMetrics]))):c.metrics!==null))
+    ||result.history.some(h=>!h||!/^\d{4}-\d{2}$/.test(h.month)||![h.approved,h.internal_changes,h.client_changes].every(count)))throw new Error("Dashboard divergente.");
+  return result;
+}
 export async function readOrganizationRoster(userId:string,org:string,signal?:AbortSignal) {
   const result=await readOrganizationSession<OrganizationRoster>(userId,path(org)+"/roster",signal);
   if(result.organization_id!==org || !Array.isArray(result.members) || !Array.isArray(result.provisioning)) throw new Error("Cadastro divergente.");
