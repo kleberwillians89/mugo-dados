@@ -160,9 +160,10 @@ async def recent(client_id: str, limit: int = 20) -> List[Dict[str, Any]]:
 async def run_all() -> Dict[str, Any]:
     clients = await sb_select("clients", select="id", limit=500)
     total = {"clients": 0, "posts": 0, "ads": 0, "errors": 0}
+    from .rede_shopping_demo import is_demo
     for c in clients:
         cid = str(c.get("id") or "")
-        if not cid:
+        if not cid or is_demo(cid):
             continue
         total["clients"] += 1
         for fn, key in ((learn_posts, "posts"), (learn_ads, "ads")):

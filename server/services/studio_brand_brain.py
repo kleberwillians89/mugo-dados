@@ -271,7 +271,8 @@ async def _active_clients() -> List[str]:
 
 async def run_monthly(client_id: Optional[str] = None) -> Dict[str, Any]:
     month = month_key()
-    clients = [client_id] if client_id else await _active_clients()
+    from .rede_shopping_demo import is_demo
+    clients = [cid for cid in ([client_id] if client_id else await _active_clients()) if not is_demo(cid)]
     done, skipped, failed = 0, 0, 0
     for cid in clients:
         existing = await sb_select(SUGGESTIONS, select="id", filters={"client_id": f"eq.{cid}", "month": f"eq.{month}"}, limit=1)

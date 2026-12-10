@@ -52,7 +52,8 @@ async def _verified_auth_phone(user_id: str) -> Optional[str]:
 
 
 async def _whatsapp_dispatch(client_id: str, user_id: str, body: str, task_id: str = "") -> tuple[str, Optional[str]]:
-    if client_id == "pace-sneakers-demo":
+    from .rede_shopping_demo import is_demo
+    if client_id == "pace-sneakers-demo" or is_demo(client_id):
         return "skipped_demo", None
     sender_client_id = os.getenv("TASKS_WHATSAPP_SENDER_CLIENT_ID", "").strip()
     template = os.getenv("TASKS_WHATSAPP_TEMPLATE", "").strip()

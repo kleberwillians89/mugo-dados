@@ -550,7 +550,8 @@ async def _clients() -> List[str]:
             ids.update(str(r["client_id"]) for r in await sb_select(table, select="client_id", filters=filters, limit=2000) if r.get("client_id"))
         except Exception as exc:  # noqa: BLE001
             print(f"[brand_health] clients_lookup_failed table={table} {type(exc).__name__}")
-    return sorted(ids)
+    from .rede_shopping_demo import is_demo
+    return sorted(cid for cid in ids if not is_demo(cid))
 
 
 async def analyze_now(client_id: str) -> Dict[str, Any]:
