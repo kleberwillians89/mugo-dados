@@ -14,7 +14,7 @@ export function campaignCategory(c: Pick<MetaOverviewCampaign, "status" | "stop_
   if (status === "ACTIVE") return "active";
   if (status === "PAUSED" || status === "CAMPAIGN_PAUSED" || status === "ADSET_PAUSED") return "paused";
   if (status === "PENDING_REVIEW" || status === "IN_PROCESS") return "review";
-  if (status === "WITH_ISSUES" || status === "DISAPPROVED") return "issues";
+  if (["WITH_ISSUES", "DISAPPROVED", "ACCOUNT_PAYMENT_ISSUE", "ACCOUNT_NOT_ACTIVE"].includes(status)) return "issues";
   return "other";
 }
 
@@ -31,6 +31,11 @@ const labelFor = (state: CampaignFilter) => ({
   all: "Todos", active: "Ativa (anúncio apto)", paused: "Pausada", finished: "Encerrada",
   review: "Em análise", issues: "Com problemas", other: "Sem anúncio ativo / não verificado",
 })[state];
+function campaignStatusLabel(campaign: CampaignRow, category = campaignCategory(campaign)) {
+  if (category === "issues" && campaign.status === "ACCOUNT_PAYMENT_ISSUE") return "Pagamento pendente na Meta";
+  if (category === "issues" && campaign.status === "ACCOUNT_NOT_ACTIVE") return "Conta Meta indisponível";
+  return labelFor(category);
+}
 const money = (value: number | null) => value == null ? "—" : value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
@@ -167,7 +172,7 @@ export default function MediaClientCampaigns({ onIntelligence, onManage, onEditW
             const category = campaignCategory(c);
             return <tr key={c.id}>
               <td><strong>{c.name}</strong>{c.stop_time ? <small>Fim: {new Date(c.stop_time).toLocaleDateString("pt-BR")}</small> : null}</td>
-              <td><span className={`mediaAllClientsState is-${category}`}>{labelFor(category)}</span></td>
+              <td><span className={`mediaAllClientsState is-${category}`}>{campaignStatusLabel(c, category)}</span></td>
               <td>{c.objective || "—"}</td><td>{money(c.daily_budget)}</td>
               {onManage ? <td><div className="mediaCampaignActions"><button type="button" className="ds-button" disabled={actionBusy} onClick={() => onEditWithAi ? onEditWithAi(c.id, c.name) : onManage(c.id)}>{onEditWithAi ? "Editar com IA" : category === "paused" ? "Editar ou reativar" : "Editar campanha"}</button>{category === "active" ? <button type="button" className="ds-button" disabled={actionBusy} onClick={() => void pause(c)}>Pausar</button> : null}</div></td> : null}
             </tr>;
@@ -184,7 +189,7 @@ export default function MediaClientCampaigns({ onIntelligence, onManage, onEditW
       <div className="mediaFilteredPerformance">
         {filtered.map((campaign) => <article key={campaign.id}>
           <h4>{campaign.name}</h4>
-          <p>{labelFor(campaignCategory(campaign))} · {campaign.objective || "Sem objetivo informado"}</p>
+          <p>{campaignStatusLabel(campaign)} · {campaign.objective || "Sem objetivo informado"}</p>
           {campaign.metrics ? <dl>{METRICS.map(([key, label, format]) =>
             <div key={key}><dt>{label}</dt><dd>{displayMetric(campaign.metrics?.[key], format)}</dd></div>)}</dl>
             : <p>Sem métricas disponíveis para esta campanha no período.</p>}

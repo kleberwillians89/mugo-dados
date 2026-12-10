@@ -1017,10 +1017,28 @@ async def list_meta_campaigns(client_id: str, *, include_finished: bool = False,
         # A campaign can be ACTIVE while every ad or ad set is paused.
         # Verify ad effective status for each ACTIVE campaign without modifying delivery.
         semaphore = asyncio.Semaphore(5)
+        account_delivery = None
+        if any(row["status"].upper() == "ACTIVE" for row in out):
+            try:
+                remote = await _graph("GET", f"/{account['act']}", token=account["token"],
+                                      params={"fields": "account_status"})
+                status = str(remote.get("account_status") or "")
+            except Exception:
+                status = ""
+            if status in {"3", "8"}:
+                account_delivery = "ACCOUNT_PAYMENT_ISSUE"
+            elif status in {"2", "7", "100", "101"}:
+                account_delivery = "ACCOUNT_NOT_ACTIVE"
+            elif status not in {"1", "9"}:
+                account_delivery = "UNKNOWN"
 
         async def verify(row: Dict[str, Any]) -> None:
             if row["status"].upper() != "ACTIVE":
                 row["delivery_checked"] = False
+                return
+            if account_delivery:
+                row["status"] = account_delivery
+                row["delivery_checked"] = account_delivery != "UNKNOWN"
                 return
             async with semaphore:
                 try:
