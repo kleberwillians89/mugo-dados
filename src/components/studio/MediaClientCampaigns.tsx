@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getActiveClientId, getActiveClientName } from "../../app/activeClient";
-import { approveMetaPause, analyzeMetaCampaignPerformance, readMetaCampaignOverview, type MetaPerformanceAnalysis, type MetaPerformancePeriod, type MetaOverviewCampaign } from "../../app/metaAds";
+import { approveMetaPause, analyzeMetaCampaignPerformance, readMetaCampaignOverview, readMetaCampaignPerformance, type MetaPerformanceAnalysis, type MetaPerformancePeriod, type MetaOverviewCampaign } from "../../app/metaAds";
 import "./MediaClientCampaigns.css";
 
 type CampaignRow = MetaOverviewCampaign;
@@ -65,7 +65,9 @@ export default function MediaClientCampaigns({ onIntelligence, onManage, onEditW
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [period, setPeriod] = useState<MetaPerformancePeriod>();
+  const [performance, setPerformance] = useState<Awaited<ReturnType<typeof readMetaCampaignPerformance>>>();
+  const [metricsLoading, setMetricsLoading] = useState(false);
+  const period: MetaPerformancePeriod | undefined = performance?.period;
   const [metricsUnavailable, setMetricsUnavailable] = useState(false);
   const [insight, setInsight] = useState<{ selection: string; data?: MetaPerformanceAnalysis; error?: string }>();
   const [analyzing, setAnalyzing] = useState(false);
@@ -73,18 +75,22 @@ export default function MediaClientCampaigns({ onIntelligence, onManage, onEditW
 
   useEffect(() => {
     let active = true;
-    setLoading(true); setError(null); setCampaigns([]); setInsight(undefined);
+    setLoading(true); setError(null); setCampaigns([]); setInsight(undefined); setPerformance(undefined); setMetricsUnavailable(false);
     if (!clientId) {
       setLoading(false);
       setError("Selecione uma empresa para visualizar suas campanhas.");
       return () => { active = false; };
     }
-    readMetaCampaignOverview(clientId, true)
+    const current = () => active && getActiveClientId() === clientId;
+    setMetricsLoading(true);
+    void readMetaCampaignPerformance(clientId)
+      .then(data => { if (current()) setPerformance(data); })
+      .catch(() => { if (current()) setMetricsUnavailable(true); })
+      .finally(() => { if (current()) setMetricsLoading(false); });
+    readMetaCampaignOverview(clientId)
       .then((response) => {
         if (active && getActiveClientId() === clientId) {
           setCampaigns(response.campaigns);
-          setPeriod(response.period);
-          setMetricsUnavailable(response.performance_available === false);
         }
       })
       .catch(() => {
@@ -119,7 +125,7 @@ export default function MediaClientCampaigns({ onIntelligence, onManage, onEditW
   const filtered = useMemo(() => campaigns.filter((campaign) => {
     if (status !== "all" && campaignCategory(campaign) !== status) return false;
     return !search.trim() || campaign.name.toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR"));
-  }), [campaigns, status, search]);
+  }).map(campaign => ({ ...campaign, metrics: performance?.metrics[campaign.id] ?? null })), [campaigns, status, search, performance]);
 
   const counts = useMemo(() => FILTERS.reduce((acc, f) => {
     acc[f.value] = f.value === "all" ? campaigns.length : campaigns.filter((c) => campaignCategory(c) === f.value).length;
@@ -150,7 +156,7 @@ export default function MediaClientCampaigns({ onIntelligence, onManage, onEditW
       </div>
       <button className="ds-button" type="button" disabled={loading} onClick={() => setRefreshKey((k) => k + 1)}>Atualizar campanhas</button>
     </div>
-    <div className="mediaAllClientsFilters">
+    {!loading && !error ? <div className="mediaAllClientsFilters">
       <label>Status
         <select aria-label="Filtrar por status" value={status} onChange={(e) => setStatus(e.target.value as CampaignFilter)}>
           {FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label} ({counts[f.value] || 0})</option>)}
@@ -159,7 +165,7 @@ export default function MediaClientCampaigns({ onIntelligence, onManage, onEditW
       <label>Buscar campanha
         <input aria-label="Buscar campanha" placeholder="Nome da campanha" value={search} onChange={(e) => setSearch(e.target.value)} />
       </label>
-    </div>
+    </div> : null}
     {actionMessage ? <p role="status">{actionMessage}</p> : null}
     {loading ? <p role="status">Consultando as campanhas Meta desta empresa…</p> : null}
     {error ? <p role="alert" className="studioError">{error}</p> : null}
@@ -185,6 +191,7 @@ export default function MediaClientCampaigns({ onIntelligence, onManage, onEditW
         </div>
         {onIntelligence ? <button type="button" className="ds-button" onClick={onIntelligence}>Abrir inteligência de mídia</button> : <button type="button" className="ds-button" disabled={analyzing || !period || !filtered.some((c) => c.metrics)} onClick={() => void analyze()}>{analyzing ? "Analisando…" : "Analisar recorte com a Mugô IA"}</button>}
       </div>
+      {metricsLoading ? <p role="status">Consultando métricas do período…</p> : null}
       {metricsUnavailable ? <p role="status" className="mediaAllClientsWarning">A Meta está indisponível para consultar as métricas agora.</p> : null}
       <div className="mediaFilteredPerformance">
         {filtered.map((campaign) => <article key={campaign.id}>
@@ -192,7 +199,7 @@ export default function MediaClientCampaigns({ onIntelligence, onManage, onEditW
           <p>{campaignStatusLabel(campaign)} · {campaign.objective || "Sem objetivo informado"}</p>
           {campaign.metrics ? <dl>{METRICS.map(([key, label, format]) =>
             <div key={key}><dt>{label}</dt><dd>{displayMetric(campaign.metrics?.[key], format)}</dd></div>)}</dl>
-            : <p>Sem métricas disponíveis para esta campanha no período.</p>}
+            : !metricsLoading && !metricsUnavailable ? <p>Sem métricas disponíveis para esta campanha no período.</p> : null}
         </article>)}
       </div>
       {currentInsight?.error ? <p role="alert" className="studioError">{currentInsight.error}</p> : null}
