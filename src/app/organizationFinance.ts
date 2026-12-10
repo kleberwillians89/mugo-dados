@@ -1,0 +1,19 @@
+import { readOrganizationSession, patchOrganizationSession } from "./api";
+
+export type Allocation={client_id:string;basis_points:number};
+export type Worker={user_id:string;kind:"employee"|"contractor"|"partner"|"other";remuneration_cents:number|null;total_cost_cents:number|null;allocations:Allocation[]};
+export type Company={client_id:string;kind:"external"|"internal";fee_cents:number|null;other_direct_cost_cents:number|null;target_margin_bps:number|null};
+export type FinanceSnapshot={month:string;roster_reviewed:boolean;workers:Worker[];companies:Company[]};
+export type FinanceRow={client_id:string;kind:string;team_size:number;fte_bps:number;team_cost_cents:number|null;unknown_cost_workers:number;fee_cents:number|null;direct_cost_cents:number|null;contribution_cents:number|null;margin_bps:number|null;team:{user_id:string;allocation_bps:number;allocated_cost_cents:number|null}[]};
+export type FinanceMonth={organization_id:string;month:string;version:number;writable:boolean;companies:{client_id:string;name:string}[];workers:{user_id:string;name:string}[];snapshot:FinanceSnapshot;calculated:{companies:FinanceRow[];external_revenue_cents:number|null;external_direct_cost_cents:number|null;external_contribution_cents:number|null;external_margin_bps:number|null;internal_direct_cost_cents:number|null;unallocated_cost_cents:number|null;unique_allocated_workers:number}};
+const suffix=(org:string,month:string)=>"/"+encodeURIComponent(org)+"/finance?month="+encodeURIComponent(month);
+export async function readFinance(user:string,org:string,month:string,signal?:AbortSignal){
+  const r=await readOrganizationSession<FinanceMonth>(user,suffix(org,month),signal);
+  if(r.organization_id!==org||r.month!==month||r.snapshot?.month!==month||!Number.isSafeInteger(r.version)||r.version<0||typeof r.writable!=="boolean"||!Array.isArray(r.companies)||!Array.isArray(r.workers)||!Array.isArray(r.snapshot?.workers)||!Array.isArray(r.snapshot?.companies)||!Array.isArray(r.calculated?.companies))throw new Error("Dados financeiros divergentes.");
+  return r;
+}
+export async function saveFinance(user:string,org:string,month:string,version:number,snapshot:FinanceSnapshot){
+  const r=await patchOrganizationSession<{organization_id:string;month:string;version:number}>(user,suffix(org,month),{expected_version:version,snapshot});
+  if(r.organization_id!==org||r.month!==month||r.version!==version+1)throw new Error("Gravação não confirmada.");
+  return r;
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { readOrganizationDashboard, type OrganizationDashboard as Snapshot, type PortfolioMetrics } from "../../app/organizations";
 import "../../styles/clientExecutive.css";
+import OrganizationFinance from "./OrganizationFinance";
 
 const labels:Record<keyof PortfolioMetrics,string>={open:"Abertas",progress:"Em andamento",approval:"Em aprovação",late:"Atrasadas",delivered:"Concluídas no mês",approved:"Aprovações no mês",changes:"Ajustes no mês"};
 const fmt=(value:number)=>value.toLocaleString("pt-BR");
@@ -43,6 +44,7 @@ export default function OrganizationDashboard({org,userId,revision}:{org:string;
           {result.history.map(h=><div className="dashboardChartGroup" key={h.month}><div>{(["approved","internal_changes","client_changes"] as const).map((k,i)=><i key={k} className={["is-approved","is-internal","is-client"][i]} style={{height:(h[k]/max*100)+"%",minHeight:h[k]?2:0}} title={h.month+": "+h[k]+" "+["aprovações","ajustes internos","ajustes do cliente"][i]}/>)}</div><span>{h.month.slice(5)}/{h.month.slice(2,4)}</span></div>)}
         </div><div className="dashboardLegend"><span className="is-approved">Aprovados</span><span className="is-internal">Alterações internas</span><span className="is-client">Alterações do cliente</span></div><p>Contagem de eventos registrados em tarefas e no calendário, não de peças únicas. Não inclui métricas comerciais, fontes externas ou estimativas de IA.</p></article>
       </section>
+      <OrganizationFinance key={userId+":"+org+":"+month+":"+revision} org={org} userId={userId} month={month+"-01"}/>
     </>}
   </div>;
 }

@@ -11,6 +11,7 @@ const api=vi.hoisted(()=>({
   saveOrganizationAccess:vi.fn(),
 }));
 vi.mock("../app/organizations",()=>api);
+vi.mock("../components/dashboard/OrganizationFinance",()=>({default:()=>null,OrganizationFinanceCadastro:()=>null}));
 vi.mock("../components/data/PageHeader",()=>({default:({title,controls}:{title:string;controls:React.ReactNode})=><header><h1>{title}</h1>{controls}</header>}));
 vi.mock("../components/Drawer",()=>({default:({open,children}:{open:boolean;children:React.ReactNode})=>open?<div role="dialog">{children}</div>:null}));
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;

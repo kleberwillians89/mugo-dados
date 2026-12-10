@@ -1,0 +1,81 @@
+import {useEffect,useRef,useState} from "react";
+import {readFinance,saveFinance,type FinanceMonth,type FinanceSnapshot,type Worker,type Company} from "../../app/organizationFinance";
+
+const money=(n:number|null|undefined)=>n==null?"Não informado":(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const pct=(n:number|null|undefined)=>n==null?"—":(n/100).toLocaleString("pt-BR",{maximumFractionDigits:2})+"%";
+function NumberField({label,value,onChange,max=10**12}:{label:string;value:number|null;onChange:(n:number|null)=>void;max?:number}){
+  return <label className="ds-field">{label}<input type="number" min={0} max={max/100} step=".01" value={value===null?"":value/100} onChange={e=>{const s=e.target.value;if(!s){onChange(null);return;}const n=Math.round(Number(s)*100);if(Number.isSafeInteger(n)&&n>=0&&n<=max)onChange(n);}}/></label>;
+}
+export default function OrganizationFinance({org,userId,month,mode="dashboard",onMonthChange}:{org:string;userId:string;month:string;mode?:"dashboard"|"cadastro";onMonthChange?:(month:string)=>void}){
+  const [data,setData]=useState<FinanceMonth|null>(null);
+  const [draft,setDraft]=useState<FinanceSnapshot|null>(null);
+  const [edit,setEdit]=useState(false);
+  const [worker,setWorker]=useState("");
+  const [company,setCompany]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState(false);
+  const [revision,setRevision]=useState(0);
+  const mounted=useRef(false),saving=useRef(false);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;}},[]);
+  useEffect(()=>{
+    let alive=true;const abort=new AbortController();
+    setData(null);setDraft(null);setEdit(false);setWorker("");setCompany("");setError(false);setBusy(false);
+    readFinance(userId,org,month,abort.signal).then(r=>{if(alive)setData(r);}).catch(()=>{/* No finance section without confirmed authority. */});
+    return()=>{alive=false;abort.abort();};
+  },[org,userId,month,revision]);
+  if(!data||data.organization_id!==org||data.month!==month)return error?<section className="dashboardSection"><p role="alert">Gravação não confirmada. Consulte novamente antes de repetir.</p><button type="button" className="ds-button" onClick={()=>setRevision(r=>r+1)}>Atualizar dados financeiros</button></section>:null;
+  const rows=data.calculated.companies;
+  const activeDraft=draft??data.snapshot;
+  const selectedWorker=activeDraft.workers.find(w=>w.user_id===worker);
+  const selectedCompany=activeDraft.companies.find(c=>c.client_id===company);
+  function setWorkerRecord(value:Worker|null){
+    setDraft(old=>old?{...old,roster_reviewed:false,workers:[...old.workers.filter(w=>w.user_id!==worker),...(value?[value]:[])]}:old);
+  }
+  function setCompanyRecord(value:Company){
+    setDraft(old=>old?{...old,companies:[...old.companies.filter(c=>c.client_id!==company),value]}:old);
+  }
+  const invalid=activeDraft.workers.some(w=>w.allocations.reduce((n,a)=>n+a.basis_points,0)>10000||(w.remuneration_cents!==null&&w.total_cost_cents!==null&&w.total_cost_cents<w.remuneration_cents));
+  async function persist(){
+    if(!data?.writable||!draft||invalid||saving.current||error)return;
+    saving.current=true;setBusy(true);
+    try{await saveFinance(userId,org,month,data.version,draft);if(mounted.current)setRevision(r=>r+1);}
+    catch{if(mounted.current){setError(true);setDraft(null);setEdit(false);setData(null);}}
+    finally{saving.current=false;if(mounted.current)setBusy(false);}
+  }
+  return <section className="dashboardSection" aria-label="Gestão financeira">
+    <header><div><span>GESTÃO DA AGÊNCIA</span><h2>{mode==="cadastro"?"Informações financeiras":"Rentabilidade da carteira"}</h2></div><small>Competência {month.slice(0,7)} · revisão {data.version}</small></header>
+    {onMonthChange?<label className="ds-field">Competência financeira<input type="month" min="2000-01" max="2100-12" value={month.slice(0,7)} disabled={busy} onChange={e=>{if(e.target.value)onMonthChange(e.target.value+"-01");}}/></label>:null}
+    {mode==="dashboard"?<>
+    <div className="dashboardMetrics">{([["Receita contratada",data.calculated.external_revenue_cents],["Custos diretos externos",data.calculated.external_direct_cost_cents],["Contribuição externa",data.calculated.external_contribution_cents],["Centros de custo internos",data.calculated.internal_direct_cost_cents],["Custo não alocado",data.calculated.unallocated_cost_cents]] as const).map(([label,n])=><article key={label} className="dashboardMetric" style={{cursor:"default"}}><span>{label}</span><strong>{money(n)}</strong></article>)}</div>
+    <article className="dashboardSurface"><p>Margem externa: <b>{pct(data.calculated.external_margin_bps)}</b> · {data.calculated.unique_allocated_workers} profissionais alocados. Valores incompletos não são tratados como zero. Margem de contribuição, não lucro líquido.</p>
+      <div className="usersScroll"><table className="ds-table usersTable"><thead><tr><th>Cliente</th><th>Equipe / FTE</th><th>Fee</th><th>Custo equipe</th><th>Custos diretos</th><th>Contribuição</th><th>Margem</th></tr></thead><tbody>{rows.map(r=><tr key={r.client_id}><td>{data.companies.find(c=>c.client_id===r.client_id)?.name||r.client_id}{r.kind==="internal"?<small>Centro interno</small>:null}</td><td>{r.team_size} / {(r.fte_bps/10000).toLocaleString("pt-BR")}</td><td>{money(r.fee_cents)}</td><td>{money(r.team_cost_cents)}</td><td>{money(r.direct_cost_cents)}</td><td>{money(r.contribution_cents)}</td><td>{pct(r.margin_bps)}</td></tr>)}</tbody></table></div>
+      {rows.filter(r=>r.team.length).map(r=><details key={r.client_id}><summary>Equipe · {data.companies.find(c=>c.client_id===r.client_id)?.name||r.client_id}</summary>{r.team.map(w=><p key={w.user_id}>{data.workers.find(u=>u.user_id===w.user_id)?.name||w.user_id} · {pct(w.allocation_bps)} · {money(w.allocated_cost_cents)}</p>)}</details>)}
+      </article></>:null}
+    {data.writable?<button className="ds-button" type="button" disabled={busy} onClick={()=>{setDraft(structuredClone(data.snapshot));setEdit(v=>!v);}}>{edit?"Fechar cadastro financeiro":"Editar cadastro financeiro"}</button>:<p>Somente leitura. A revisão histórica é preservada quando a carteira ou a equipe muda.</p>}
+    {edit&&draft?<article className="dashboardSurface"><h3>Cadastro financeiro mensal</h3><p>Campos opcionais. Selecione apenas profissionais da equipe; clientes com acesso não são incluídos automaticamente.</p>
+      <fieldset disabled={busy||error}><legend>Equipe</legend><label className="ds-field">Profissional<select value={worker} onChange={e=>setWorker(e.target.value)}><option value="">Selecionar</option>{data.workers.map(w=><option key={w.user_id} value={w.user_id}>{w.name}</option>)}</select></label>
+      {worker&&!selectedWorker?<button type="button" className="ds-button" onClick={()=>setWorkerRecord({user_id:worker,kind:"employee",remuneration_cents:null,total_cost_cents:null,allocations:[]})}>Incluir na equipe</button>:null}
+      {selectedWorker?<><label className="ds-field">Vínculo<select value={selectedWorker.kind} onChange={e=>setWorkerRecord({...selectedWorker,kind:e.target.value as Worker["kind"]})}><option value="employee">Funcionário</option><option value="contractor">Prestador</option><option value="partner">Sócio</option><option value="other">Outro</option></select></label>
+      <NumberField label="Remuneração mensal (R$)" value={selectedWorker.remuneration_cents} onChange={n=>setWorkerRecord({...selectedWorker,remuneration_cents:n})}/>
+      <NumberField label="Custo mensal total (R$)" value={selectedWorker.total_cost_cents} onChange={n=>setWorkerRecord({...selectedWorker,total_cost_cents:n})}/>
+      {data.companies.map(c=><NumberField key={c.client_id} label={"Alocação (%) · "+c.name} max={10000} value={selectedWorker.allocations.find(a=>a.client_id===c.client_id)?.basis_points??null} onChange={n=>setWorkerRecord({...selectedWorker,allocations:[...selectedWorker.allocations.filter(a=>a.client_id!==c.client_id),...(n?[{client_id:c.client_id,basis_points:n}]:[])]})}/>)}
+      <p>Total alocado: {pct(selectedWorker.allocations.reduce((n,a)=>n+a.basis_points,0))}</p><button type="button" className="ds-button" onClick={()=>setWorkerRecord(null)}>Retirar da equipe desta competência</button></>:null}
+      </fieldset><fieldset disabled={busy||error}><legend>Contrato / centro de custo</legend><label className="ds-field">Empresa<select value={company} onChange={e=>setCompany(e.target.value)}><option value="">Selecionar</option>{data.companies.map(c=><option key={c.client_id} value={c.client_id}>{c.name}</option>)}</select></label>
+      {company&&!selectedCompany?<button type="button" className="ds-button" onClick={()=>setCompanyRecord({client_id:company,kind:"external",fee_cents:null,other_direct_cost_cents:null,target_margin_bps:null})}>Configurar empresa</button>:null}
+      {selectedCompany?<><label className="ds-field">Classificação<select value={selectedCompany.kind} onChange={e=>setCompanyRecord({...selectedCompany,kind:e.target.value as Company["kind"],fee_cents:e.target.value==="internal"?null:selectedCompany.fee_cents})}><option value="external">Contrato externo</option><option value="internal">Centro de custo interno</option></select></label>
+      {selectedCompany.kind==="external"?<><NumberField label="Fee mensal (R$)" value={selectedCompany.fee_cents} onChange={n=>setCompanyRecord({...selectedCompany,fee_cents:n})}/><NumberField label="Margem desejada (%)" max={10000} value={selectedCompany.target_margin_bps} onChange={n=>setCompanyRecord({...selectedCompany,target_margin_bps:n})}/></>:null}
+      <NumberField label="Outros custos diretos (R$)" value={selectedCompany.other_direct_cost_cents} onChange={n=>setCompanyRecord({...selectedCompany,other_direct_cost_cents:n})}/></>:null}</fieldset>
+      <label><input type="checkbox" checked={draft.roster_reviewed} disabled={busy} onChange={e=>setDraft({...draft,roster_reviewed:e.target.checked})}/> Revisei a composição da equipe e suas alocações nesta competência</label>
+      {invalid?<p role="alert">Confira os custos e as alocações: o total não pode exceder 100%.</p>:null}
+      <button type="button" className="ds-button is-primary" disabled={busy||invalid||error} onClick={()=>void persist()}>Salvar revisão mensal</button>
+    </article>:null}
+  </section>;
+}
+
+export function OrganizationFinanceCadastro({org,userId,revision}:{org:string;userId:string;revision:number}){
+  const [month,setMonth]=useState(()=>{
+    const p=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",timeZone:"America/Sao_Paulo"}).formatToParts(new Date());
+    return p.find(x=>x.type==="year")!.value+"-"+p.find(x=>x.type==="month")!.value+"-01";
+  });
+  return <OrganizationFinance key={userId+":"+org+":"+month+":"+revision} org={org} userId={userId} month={month} mode="cadastro" onMonthChange={setMonth}/>;
+}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import secrets
 from datetime import date
@@ -12,7 +13,7 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from services.auth import get_user_from_bearer
 from services.ig_supabase import sb_rpc, mcp_safe_errors
@@ -212,6 +213,57 @@ async def dashboard(organization_id: UUID, month: date, actor: str = Depends(pil
     })
     if result.get("organization_id") != str(organization_id) or result.get("month") != month.strftime("%Y-%m"):
         raise HTTPException(503, "Dashboard indisponível.")
+    return result
+
+
+async def finance_actor(organization_id: UUID, authorization: str | None = Header(default=None)) -> str:
+    from services.organization_provisioning import _uuid_set
+    if str(organization_id) not in _uuid_set("ORGANIZATION_FINANCE_PILOT_IDS"):
+        raise HTTPException(404, "Recurso indisponível.")
+    return await pilot_actor(organization_id, authorization)
+
+
+class FinanceChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected_version: int = Field(ge=0, lt=9007199254740991)
+    snapshot: dict
+
+
+@router.get("/{organization_id}/finance")
+async def read_finance(organization_id: UUID, month: date, actor: str = Depends(finance_actor)):
+    from services.organization_finance import MonthlyFinance, calculate_month
+    result = await _call("read_organization_finance", {
+        "p_organization_id": str(organization_id), "p_actor_id": actor, "p_month": month.isoformat(),
+    })
+    try:
+        if result["organization_id"] != str(organization_id) or result["month"] != month.isoformat():
+            raise ValueError()
+        snapshot = MonthlyFinance.model_validate_json(json.dumps(result["snapshot"]))
+        if snapshot.month != month:
+            raise ValueError()
+        calculated = calculate_month(snapshot,
+            company_ids={c["client_id"] for c in result["companies"]},
+            worker_ids={UUID(w["user_id"]) for w in result["workers"]})
+        return {**result, "calculated": calculated}
+    except (ValidationError, ValueError, TypeError, KeyError):
+        raise HTTPException(503, "Dados financeiros indisponíveis.") from None
+
+
+@router.patch("/{organization_id}/finance")
+async def save_finance(organization_id: UUID, month: date, change: FinanceChange, actor: str = Depends(finance_actor)):
+    from services.organization_finance import MonthlyFinance
+    try:
+        snapshot = MonthlyFinance.model_validate_json(json.dumps(change.snapshot))
+        if snapshot.month != month:
+            raise ValueError()
+    except (ValidationError, ValueError, TypeError):
+        raise HTTPException(422, "Confira os dados financeiros.") from None
+    result = await _call("save_organization_finance", {
+        "p_organization_id": str(organization_id), "p_actor_id": actor, "p_month": month.isoformat(),
+        "p_expected_version": change.expected_version, "p_snapshot": snapshot.model_dump(mode="json"),
+    })
+    if result.get("organization_id") != str(organization_id) or result.get("month") != month.isoformat() or result.get("version") != change.expected_version+1:
+        raise HTTPException(503, "Gravação não confirmada.") from None
     return result
 
 
