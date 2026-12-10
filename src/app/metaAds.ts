@@ -298,6 +298,12 @@ export const readMetaCampaignOverview = (clientId: string, includePerformance = 
     { timeoutMs: 60_000 }
   );
 
+export const readMetaCampaignPerformance = (clientId: string) =>
+  http<{ metrics: Record<string, Record<string, number | null>>; period: MetaPerformancePeriod }>(
+    `/api/clients/${encodeURIComponent(clientId)}/studio/ads/meta-campaigns/performance`,
+    { timeoutMs: 60_000 }
+  );
+
 export function analyzeMetaCampaignPerformance(clientId: string, period: MetaPerformancePeriod, campaigns: MetaOverviewCampaign[]) {
   return http<MetaPerformanceAnalysis>(`/api/clients/${encodeURIComponent(clientId)}/studio/ads/meta-campaigns/analyze`, {
     method: "POST", timeoutMs: 120_000,

@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import MediaClientCampaigns from "./MediaClientCampaigns";
 
-const api = vi.hoisted(() => ({ readMetaCampaignOverview: vi.fn(), analyzeMetaCampaignPerformance: vi.fn() }));
+const api = vi.hoisted(() => ({ readMetaCampaignOverview: vi.fn(), readMetaCampaignPerformance: vi.fn(), analyzeMetaCampaignPerformance: vi.fn() }));
 vi.mock("../../app/metaAds", () => api);
 vi.mock("../../app/activeClient", () => ({ getActiveClientId: () => "ruah", getActiveClientName: () => "Ruah" }));
 
@@ -17,9 +17,14 @@ it("mostra e analisa as mesmas métricas das campanhas no filtro de status", asy
   api.readMetaCampaignOverview.mockResolvedValue({ period, campaigns: [
     { id: "1", name: "Campanha ativa", status: "ACTIVE", metrics: { reach: 100 } }, paused,
   ] });
+  let finishMetrics!: (data: unknown) => void;
+  api.readMetaCampaignPerformance.mockReturnValue(new Promise(resolve => { finishMetrics = resolve; }));
   api.analyzeMetaCampaignPerformance.mockResolvedValue({ resumo: "Análise da campanha pausada", proximos_passos: [] });
   try {
     await act(async () => root.render(<MediaClientCampaigns />));
+    expect(host.querySelector("tbody")?.textContent).toContain("Campanha ativa");
+    expect(host.textContent).toContain("Consultando métricas do período");
+    await act(async () => finishMetrics({ period, metrics: { "1": { reach: 100 }, "2": paused.metrics } }));
     await act(async () => {
       const select = host.querySelector("select")!;
       select.value = "paused";

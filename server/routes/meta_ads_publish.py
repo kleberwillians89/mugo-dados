@@ -263,6 +263,19 @@ async def read_meta_campaign_overview(client_id: str, include_performance: bool 
         raise _http(exc) from None
 
 
+@router.get("/meta-campaigns/performance")
+async def read_meta_campaign_performance(client_id: str, authorization: Optional[str] = Header(default=None)):
+    from services.meta_live_insights import _period, campaign_performance
+
+    cid = await require_client_role(client_id, authorization, allowed_roles=AGENCY)
+    since, until = _period(None, None)
+    try:
+        metrics = await campaign_performance(cid, since, until)
+    except StudioError as exc:
+        raise _http(exc) from None
+    return {"metrics": metrics, "period": {"since": since, "until": until}}
+
+
 @router.post("/meta-campaigns/analyze")
 async def analyze_meta_campaign_performance(client_id: str, body: CampaignPerformanceAnalysis,
                                             authorization: Optional[str] = Header(default=None)):
