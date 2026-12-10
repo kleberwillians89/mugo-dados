@@ -307,6 +307,7 @@ function PrivateApp() {
   const [management, setManagement] = useState<{userId:string;items:OrganizationContext[];failed?:boolean;firstAccess?:FirstAccessState|null;invitations?:MyOrganizationInvitation[]}|null>(null);
   const [organizationInvitesSkipped,setOrganizationInvitesSkipped]=useState<string|null>(null);
   const [selectedOrganization,setSelectedOrganization] = useState<{userId:string;id:string}|null>(null);
+  const [organizationSection,setOrganizationSection]=useState<"dashboard"|"companies"|"users">("dashboard");
   const managementPilot = import.meta.env.VITE_ORGANIZATION_PILOT === "true";
   const [managementRevision,setManagementRevision]=useState(0);
   const sessionUserId=session?.user.id||"";
@@ -1081,16 +1082,28 @@ function PrivateApp() {
     return <div className="ds-page usersPage"><h1>Organizações indisponíveis</h1><p role="alert">Não foi possível consultar suas autorizações gerenciais.</p><button className="ds-button" onClick={()=>setManagementRevision(r=>r+1)}>Tentar novamente</button><button className="ds-button" onClick={()=>void handleLogout()}>Sair</button></div>;
   }
   const organizationContext=activeOrganization || (managementPilot && !activeClientId ? organizations[0] : undefined);
+  const selectOrganization=(id:string)=>{
+    if(!managementPilot||!organizations.some(o=>o.organization_id===id))return;
+    setOrganizationSection("dashboard");
+    setSelectedOrganization({userId:sessionUserId,id});
+    setView("dashboard");
+    openRoute("central");
+  };
+  const openOrganizationCompany=(id:string)=>{
+    if(!clients.some(c=>c.client_id===id))return;
+    handleClientChange(id);
+    openRoute("central");
+  };
   if (managementPilot && !localMode && view==="dashboard" && resolvedUserId===sessionUserId && organizationContext) {
     return <div className="appFrame">
       <AppNavigation route="users" platformAdmin={false} agencyAdmin={false} teamHere={false}
-        canManageIntegrations={false} onOpen={()=>{}} clients={clients} activeClientId={activeClientId}
-        onClientChange={handleClientChange} onLogout={handleLogout} user={navigationUser} canView={()=>false}
+        canManageIntegrations={false} onOpen={()=>setOrganizationSection("dashboard")} clients={clients} activeClientId={activeClientId}
+        onClientChange={openOrganizationCompany} onLogout={handleLogout} user={navigationUser} canView={()=>false}
         organizations={organizations} activeOrganizationId={organizationContext.organization_id}
-        onOrganizationChange={id=>setSelectedOrganization({userId:sessionUserId,id})}
-        onReturnToCompany={activeClientId?()=>setSelectedOrganization(null):undefined}/>
+        onOrganizationChange={selectOrganization}
+        organizationSection={organizationSection} onOrganizationSectionChange={setOrganizationSection}/>
       <div className="appFrameMain"><Suspense fallback={<PageLoading/>}>
-        <OrganizationWorkspace key={sessionUserId+":"+organizationContext.organization_id+":"+organizationContext.role} organization={organizationContext} userId={sessionUserId}/>
+        <OrganizationWorkspace key={sessionUserId+":"+organizationContext.organization_id+":"+organizationContext.role} organization={organizationContext} userId={sessionUserId} section={organizationSection} onOpenCompany={openOrganizationCompany} operationalClientIds={clients.map(c=>c.client_id)}/>
       </Suspense></div>
     </div>;
   }
@@ -1114,6 +1127,8 @@ function PrivateApp() {
           clients={clients}
           activeClientId={activeClientId}
           onClientChange={handleClientChange}
+          organizations={managementPilot?organizations:undefined}
+          onOrganizationChange={selectOrganization}
           onLogout={handleLogout}
           user={navigationUser}
           canView={canView}
@@ -1157,7 +1172,7 @@ function PrivateApp() {
         user={navigationUser}
         canView={canView}
         organizations={managementPilot?organizations:undefined}
-        onOrganizationChange={id=>setSelectedOrganization({userId:sessionUserId,id})}
+        onOrganizationChange={selectOrganization}
       />
       <div className="appFrameMain">
       {route !== "meta" && route !== "google" ? <DataHealthSummary onReconnect={canManageIntegrations ? () => setView("setup") : undefined} /> : null}

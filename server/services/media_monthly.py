@@ -53,7 +53,8 @@ async def generate_for_client(client_id: str, month: str, *, objectives: Optiona
 
 async def run_monthly(client_id: Optional[str] = None, month: Optional[str] = None) -> Dict[str, Any]:
     month = month or datetime.now(SAO_PAULO).strftime("%Y-%m")
-    clients = [client_id] if client_id else await _clients()
+    from .rede_shopping_demo import is_demo
+    clients = [cid for cid in ([client_id] if client_id else await _clients()) if not is_demo(cid)]
     results = []
     for cid in clients:
         try:

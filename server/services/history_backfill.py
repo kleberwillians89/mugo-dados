@@ -509,9 +509,10 @@ async def request_history_all(start: str, *, requested_by: str) -> Dict[str, Any
     start_value = validate_start(start)
     rows = await sb_select("clients", select="id,name,trade_name,status", order="name.asc", limit=500)
     results: List[Dict[str, Any]] = []
+    from .rede_shopping_demo import is_demo
     for row in rows:
         client_id = str(row.get("id") or "").strip()
-        if not client_id or str(row.get("status") or "active").lower() in {"deleted", "inactive", "archived"}:
+        if not client_id or is_demo(client_id) or str(row.get("status") or "active").lower() in {"deleted", "inactive", "archived"}:
             continue
         name = row.get("trade_name") or row.get("name") or client_id
         try:

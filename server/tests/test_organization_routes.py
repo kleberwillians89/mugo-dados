@@ -43,6 +43,18 @@ class OrganizationRouteTests(unittest.TestCase):
             rpc.return_value={**result,"organization_id":FOREIGN}
             self.assertEqual(self.client.get(path,params={"month":"2026-12-01"},headers=HEADERS).status_code,503)
 
+    def test_executive_read_is_scoped_and_separate_from_finance(self):
+        result={"organization_id":ORG,"month":"2026-12","clients":[]}
+        with patch.dict(os.environ,{routes.PILOT_ENV:ORG,"ORGANIZATION_FINANCE_PILOT_IDS":""}),patch.object(routes,"get_user_from_bearer",AsyncMock(return_value={"id":ACTOR})),patch.object(routes,"sb_rpc",AsyncMock(return_value=result)) as rpc:
+            r=self.client.get(URL+"/executive?month=2026-12-01&p_actor_id="+TARGET,headers=HEADERS)
+            self.assertEqual(r.status_code,200)
+            self.assertEqual(r.headers["Cache-Control"],"no-store")
+            rpc.assert_awaited_once_with("read_organization_executive",{"p_organization_id":ORG,"p_actor_id":ACTOR,"p_month":"2026-12-01"})
+            rpc.reset_mock()
+            self.assertEqual(self.client.get("/api/organizations/"+FOREIGN+"/executive?month=2026-12-01",headers=HEADERS).status_code,404)
+            self.assertEqual(self.client.get(URL+"/executive?month=2026-12-02",headers=HEADERS).status_code,422)
+            rpc.assert_not_awaited()
+
     def test_default_off_and_exact_allowlist(self):
         for allow in ("", "*", FOREIGN, ORG + "x"):
             with patch.dict(os.environ, {routes.PILOT_ENV: allow}), patch.object(routes, "get_user_from_bearer", AsyncMock()) as auth, patch.object(routes, "sb_rpc", AsyncMock()) as rpc:

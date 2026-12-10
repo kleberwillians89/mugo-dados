@@ -49,9 +49,12 @@ class ClientCost(StrictModel):
     fee_cents: int | None = Field(default=None, ge=0, le=MAX_MONEY)
     other_direct_cost_cents: int | None = Field(default=None, ge=0, le=MAX_MONEY)
     target_margin_bps: int | None = Field(default=None, ge=0, le=BPS)
+    contracted_work_count: int | None = Field(default=None, ge=0, le=1000000)
 
     @model_validator(mode="after")
     def no_internal_fee(self):
+        if self.kind == "internal" and self.contracted_work_count is not None:
+            raise ValueError("internal cost center does not have a contracted work limit")
         if self.kind == "internal" and self.fee_cents is not None:
             raise ValueError("internal cost center does not have an external fee")
         return self
@@ -142,6 +145,7 @@ def calculate_month(snapshot: MonthlyFinance, *, company_ids: set[str], worker_i
         target = c.target_margin_bps if c else None
         row.update(kind=kind,fee_cents=fee,other_direct_cost_cents=other,team_cost_cents=team_cost,
                    direct_cost_cents=direct,contribution_cents=contribution,margin_bps=margin,
+                   contracted_work_count=c.contracted_work_count if c else None,
                    target_margin_bps=target,below_target=margin<target if margin is not None and target is not None else None)
     external = [r for r in rows.values() if r["kind"]=="external"]
     internal = [r for r in rows.values() if r["kind"]=="internal"]

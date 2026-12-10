@@ -3,24 +3,27 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import OrganizationWorkspace from "./OrganizationWorkspace";
+import {readFinance} from "../app/organizationFinance";
 const api=vi.hoisted(()=>({
   readOrganizationOverview:vi.fn(),
-  readOrganizationDashboard:vi.fn(),
+  readOrganizationExecutive:vi.fn(),
   readOrganizationRoster:vi.fn(),
   readOrganizationOperationalState:vi.fn(),
   saveOrganizationAccess:vi.fn(),
 }));
 vi.mock("../app/organizations",()=>api);
 vi.mock("../components/dashboard/OrganizationFinance",()=>({default:()=>null,OrganizationFinanceCadastro:()=>null}));
+vi.mock("../app/organizationFinance",()=>({readFinance:vi.fn().mockRejectedValue(new Error("denied"))}));
 vi.mock("../components/data/PageHeader",()=>({default:({title,controls}:{title:string;controls:React.ReactNode})=><header><h1>{title}</h1>{controls}</header>}));
 vi.mock("../components/Drawer",()=>({default:({open,children}:{open:boolean;children:React.ReactNode})=>open?<div role="dialog">{children}</div>:null}));
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 let host:HTMLDivElement,root:Root;
 const org={organization_id:"org-a",name:"Rede Modelo",role:"organization_admin" as const};
 beforeEach(()=>{
+  vi.mocked(readFinance).mockRejectedValue(new Error("denied"));
   host=document.createElement("div");document.body.appendChild(host);root=createRoot(host);
   api.readOrganizationOverview.mockResolvedValue({organization_id:"org-a",organization_name:"Rede Modelo",clients:[{client_id:"shop1",name:"Shopping 1",status:"active"}]});
-  api.readOrganizationDashboard.mockImplementation((_actor,org,month)=>Promise.resolve({organization_id:org,month,as_of:"2026-12-10",clients:org==="org-a"?[{client_id:"shop1",name:"Shopping 1",status:"active",metrics:{open:5,progress:3,approval:2,late:1,delivered:10,approved:11,changes:2}}]:[{client_id:"other",name:"Outra empresa",status:"active",metrics:{open:0,progress:0,approval:0,late:0,delivered:0,approved:0,changes:0}}],history:Array.from({length:6},(_,i)=>({month:"2026-0"+(i+1),approved:i,internal_changes:0,client_changes:0}))}));
+  api.readOrganizationExecutive.mockImplementation((_actor,org,month)=>Promise.resolve({organization_id:org,month,clients:[{client_id:org==="org-a"?"shop1":"other",name:org==="org-a"?"Shopping 1":"Outra empresa",status:"active",metrics:{registered_deliveries:10,registered_client_requests:2,unclassified_completed_tasks:1,media_spend_cents:null,coverage:"partial"}}]}));
   api.readOrganizationRoster.mockResolvedValue({organization_id:"org-a",name:"Rede Modelo",members:[{user_id:"u2",role:"organization_member",status:"active",version:1}],provisioning:[{user_id:"u2",login:"mariana",status:"pending_first_access",request_id:"r1"}]});
   api.readOrganizationOperationalState.mockResolvedValue({organization_id:"org-a",user_id:"u2",member_status:"active",first_access_pending:false,clients:[{client_id:"shop1",name:"Shopping 1",state:"direct_access_protected",access_origin:"existing_direct",membership_status:"active",organization_codes:null}]});
 });
@@ -32,18 +35,20 @@ describe("Organization workspace",()=>{
     await show(<OrganizationWorkspace organization={{...org,role:"organization_manager"}} userId="manager"/>);
     expect(host.textContent).toContain("Shopping 1");
     expect(host.textContent).not.toContain("Cadastro");
+    expect([...host.querySelectorAll("button")].some(b=>b.textContent==="Empresas")).toBe(false);
     expect(api.readOrganizationRoster).not.toHaveBeenCalled();
     expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
     expect(host.querySelector("a")).toBeNull();
     expect(host.textContent).toContain("Visão consolidada");
-    expect(host.textContent).toContain("Aprovados × alterações");
+    expect(host.textContent).toContain("Refações solicitadas pelo cliente");
+    expect(host.textContent).not.toContain("Aprovados × alterações");
+    expect(host.textContent).not.toContain("Fee mensal");
     await click("Shopping 1");
     expect(host.textContent).toContain("Detalhe gerencial · somente leitura");
     expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
   });
   it("administrator reads Cadastro and protects preexisting direct access",async()=>{
-    await show(<OrganizationWorkspace organization={org} userId="admin"/>);
-    await click("Cadastro");
+    await show(<OrganizationWorkspace organization={org} userId="admin" section="users"/>);
     expect(host.textContent).toContain("mariana");
     await click("Acessos");
     expect(host.textContent).toContain("Vínculo direto protegido");
@@ -69,8 +74,8 @@ it("selects only the server-projected permissions and reloads after saving",asyn
   api.saveOrganizationAccess.mockResolvedValue({status:"active"});
   const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
   try {
-    await show(<OrganizationWorkspace organization={org} userId="admin"/>);
-    await click("Cadastro");await click("Acessos");await click("Permissões");
+    await show(<OrganizationWorkspace organization={org} userId="admin" section="users"/>);
+    await click("Acessos");await click("Permissões");
     expect(host.textContent).toContain("Ver Meta");
     expect(host.textContent).not.toContain("Gerar relatórios com IA");
     const checkbox=host.querySelector('input[type="checkbox"]') as HTMLInputElement;
@@ -87,12 +92,23 @@ it("does not retry an unconfirmed change without refreshing the snapshot",async(
   api.saveOrganizationAccess.mockRejectedValue(new Error("uncertain"));
   const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
   try {
-    await show(<OrganizationWorkspace organization={org} userId="admin"/>);
-    await click("Cadastro");await click("Acessos");await click("Permissões");await click("Revogar acesso");
+    await show(<OrganizationWorkspace organization={org} userId="admin" section="users"/>);
+    await click("Acessos");await click("Permissões");await click("Revogar acesso");
     expect(host.textContent).toContain("Alteração não confirmada");
     expect([...host.querySelectorAll("button")].find(b=>b.textContent==="Revogar acesso")?.disabled).toBe(true);
     expect(api.saveOrganizationAccess).toHaveBeenCalledTimes(1);
     await click("Atualizar acessos");
     expect(api.readOrganizationOperationalState).toHaveBeenCalledTimes(2);
   } finally {confirm.mockRestore();}
+});
+
+it("opens a company only with a separately authorized operational membership",async()=>{
+  const openCompany=vi.fn();
+  await show(<OrganizationWorkspace organization={org} userId="admin" operationalClientIds={["other"]} onOpenCompany={openCompany}/>);
+  await click("Shopping 1");
+  expect(host.textContent).not.toContain("Acessar Dashboard da empresa");
+  expect(api.readOrganizationRoster).not.toHaveBeenCalled();
+  await show(<OrganizationWorkspace organization={org} userId="admin" operationalClientIds={["shop1"]} onOpenCompany={openCompany}/>);
+  await click("Acessar Dashboard da empresa");
+  expect(openCompany).toHaveBeenCalledWith("shop1");
 });

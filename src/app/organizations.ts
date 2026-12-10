@@ -36,6 +36,16 @@ export async function readOrganizationDashboard(userId:string,org:string,month:s
     ||result.history.some(h=>!h||!/^\d{4}-\d{2}$/.test(h.month)||![h.approved,h.internal_changes,h.client_changes].every(count)))throw new Error("Dashboard divergente.");
   return result;
 }
+export type ExecutiveMetrics={registered_deliveries:number;unclassified_completed_tasks:number;registered_client_requests:number;media_spend_cents:number|null;coverage:"partial"};
+export type ExecutiveSnapshot={organization_id:string;month:string;clients:{client_id:string;name:string;status:string;metrics:ExecutiveMetrics|null}[]};
+export async function readOrganizationExecutive(userId:string,org:string,month:string,signal?:AbortSignal){
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error("Período inválido.");
+  const r=await readOrganizationSession<ExecutiveSnapshot>(userId,path(org)+"/executive?month="+encodeURIComponent(month+"-01"),signal);
+  const count=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0;
+  if(r.organization_id!==org||r.month!==month||!Array.isArray(r.clients)||r.clients.some(c=>!c||typeof c.client_id!=="string"||typeof c.name!=="string"||typeof c.status!=="string"||
+    (c.status==="active"?(!c.metrics||c.metrics.coverage!=="partial"||![c.metrics.registered_deliveries,c.metrics.unclassified_completed_tasks,c.metrics.registered_client_requests].every(count)||c.metrics.media_spend_cents!==null):c.metrics!==null)))throw new Error("Dashboard divergente.");
+  return r;
+}
 export async function readOrganizationRoster(userId:string,org:string,signal?:AbortSignal) {
   const result=await readOrganizationSession<OrganizationRoster>(userId,path(org)+"/roster",signal);
   if(result.organization_id!==org || !Array.isArray(result.members) || !Array.isArray(result.provisioning)) throw new Error("Cadastro divergente.");

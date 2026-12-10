@@ -2,9 +2,9 @@ import { readOrganizationSession, patchOrganizationSession } from "./api";
 
 export type Allocation={client_id:string;basis_points:number};
 export type Worker={user_id:string;kind:"employee"|"contractor"|"partner"|"other";remuneration_cents:number|null;total_cost_cents:number|null;allocations:Allocation[]};
-export type Company={client_id:string;kind:"external"|"internal";fee_cents:number|null;other_direct_cost_cents:number|null;target_margin_bps:number|null};
+export type Company={client_id:string;kind:"external"|"internal";fee_cents:number|null;other_direct_cost_cents:number|null;target_margin_bps:number|null;contracted_work_count?:number|null};
 export type FinanceSnapshot={month:string;roster_reviewed:boolean;workers:Worker[];companies:Company[]};
-export type FinanceRow={client_id:string;kind:string;team_size:number;fte_bps:number;team_cost_cents:number|null;unknown_cost_workers:number;fee_cents:number|null;direct_cost_cents:number|null;contribution_cents:number|null;margin_bps:number|null;team:{user_id:string;allocation_bps:number;allocated_cost_cents:number|null}[]};
+export type FinanceRow={client_id:string;kind:string;team_size:number;fte_bps:number;team_cost_cents:number|null;unknown_cost_workers:number;fee_cents:number|null;direct_cost_cents:number|null;contribution_cents:number|null;margin_bps:number|null;other_direct_cost_cents?:number|null;contracted_work_count?:number|null;team:{user_id:string;allocation_bps:number;allocated_cost_cents:number|null}[]};
 export type FinanceMonth={organization_id:string;month:string;version:number;writable:boolean;scope_token:string;scope_changed:boolean;companies:{client_id:string;name:string;active?:boolean}[];workers:{user_id:string;name:string;active?:boolean}[];snapshot:FinanceSnapshot;calculated:{companies:FinanceRow[];external_revenue_cents:number|null;external_direct_cost_cents:number|null;external_contribution_cents:number|null;external_margin_bps:number|null;internal_direct_cost_cents:number|null;unallocated_cost_cents:number|null;unique_allocated_workers:number}};
 const suffix=(org:string,month:string)=>"/"+encodeURIComponent(org)+"/finance?month="+encodeURIComponent(month);
 export async function readFinance(user:string,org:string,month:string,signal?:AbortSignal){

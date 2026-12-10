@@ -448,6 +448,8 @@ async def analyze_pending(client_id: str, *, limit: int = AI_BATCH * 2, ignore_b
 
 async def refresh_all() -> Dict[str, Any]:
     rows = await sb_select(SETTINGS, select="client_id", filters={"active": "eq.true"}, limit=200)
+    from .rede_shopping_demo import is_demo
+    rows = [row for row in rows if not is_demo(row.get("client_id"))]
     done, failed = 0, 0
     for row in rows:
         try:

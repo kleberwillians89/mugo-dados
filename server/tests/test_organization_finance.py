@@ -80,3 +80,11 @@ class FinanceTests(unittest.TestCase):
         self.assertEqual(r["unique_allocated_workers"],2)
         self.assertEqual(r["companies"][0]["team_size"],2)
         self.assertEqual(r["companies"][0]["fte_bps"],7500)
+
+    def test_contract_scope_is_optional_and_monthly(self):
+        self.assertIsNone(calc([], [c("x")])["companies"][0]["contracted_work_count"])
+        self.assertEqual(calc([], [c("x",contracted_work_count=0)])["companies"][0]["contracted_work_count"],0)
+        self.assertEqual(calc([], [c("x",contracted_work_count=45)])["companies"][0]["contracted_work_count"],45)
+        for v in (-1,1.5,True,1000001):
+            with self.assertRaises(ValidationError):c("x",contracted_work_count=v)
+        with self.assertRaises(ValidationError):c("x",None,kind="internal",contracted_work_count=5)

@@ -1,50 +1,69 @@
-import { useEffect, useState } from "react";
-import { readOrganizationDashboard, type OrganizationDashboard as Snapshot, type PortfolioMetrics } from "../../app/organizations";
+import {useEffect,useState} from "react";
+import {readOrganizationExecutive,type ExecutiveSnapshot} from "../../app/organizations";
+import {readFinance,type FinanceMonth} from "../../app/organizationFinance";
 import "../../styles/clientExecutive.css";
-import OrganizationFinance from "./OrganizationFinance";
 
-const labels:Record<keyof PortfolioMetrics,string>={open:"Abertas",progress:"Em andamento",approval:"Em aprovação",late:"Atrasadas",delivered:"Concluídas no mês",approved:"Aprovações no mês",changes:"Ajustes no mês"};
-const fmt=(value:number)=>value.toLocaleString("pt-BR");
-function monthNow(){const parts=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",timeZone:"America/Sao_Paulo"}).formatToParts(new Date());return parts.find(p=>p.type==="year")!.value+"-"+parts.find(p=>p.type==="month")!.value;}
+const money=(v:number|null|undefined)=>v==null?"—":(v/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const number=(v:number|null|undefined)=>v==null?"—":v.toLocaleString("pt-BR");
+const pct=(v:number|null|undefined)=>v==null?"—":number(v/100)+"%";
+function monthNow(){const p=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",timeZone:"America/Sao_Paulo"}).formatToParts(new Date());return p.find(x=>x.type==="year")!.value+"-"+p.find(x=>x.type==="month")!.value;}
+function Metric({label,value,note}:{label:string;value:string;note?:string}){return <article className="dashboardMetric" style={{cursor:"default"}}><span>{label}</span><strong>{value}</strong>{note?<small>{note}</small>:null}</article>;}
 
-/** Only counts; never changes the operational tenant. */
-export default function OrganizationDashboard({org,userId,revision}:{org:string;userId:string;revision:number}){
-  const [month,setMonth]=useState(monthNow);
-  const [state,setState]=useState<{snapshot:Snapshot;userId:string;revision:number}|null>(null);
-  const [error,setError]=useState(false);
-  const [selected,setSelected]=useState<string|null>(null);
-  useEffect(()=>{
-    let alive=true;const abort=new AbortController();
-    setState(null);setError(false);setSelected(null);
-    readOrganizationDashboard(userId,org,month,abort.signal).then(snapshot=>{if(alive)setState({snapshot,userId,revision});}).catch(()=>{if(alive)setError(true);});
-    return()=>{alive=false;abort.abort();};
-  },[org,userId,month,revision]);
-  const result=state?.userId===userId&&state.revision===revision&&state.snapshot.organization_id===org&&state.snapshot.month===month?state.snapshot:null;
-  const rows=result?.clients||[];
-  const active=rows.filter(c=>c.metrics!==null);
-  const sum=(key:keyof PortfolioMetrics)=>active.reduce((n,c)=>n+(c.metrics?.[key]??0),0);
-  const max=Math.max(1,...(result?.history.flatMap(h=>[h.approved,h.internal_changes,h.client_changes])||[]));
-  const detail=rows.find(c=>c.client_id===selected);
-  return <div className="clientExecutive">
-    <div className="usersToolbar"><label className="ds-field">Mês dos resultados<input type="month" value={month} min="2000-01" max="2100-12" onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label><small>Indicadores de fluxo: posição atual. Resultados: mês selecionado.</small></div>
-    {error?<p role="alert" className="dashboardLoadError">Não foi possível consultar o Dashboard da carteira. Atualize para tentar novamente.</p>:!result?<p role="status">Carregando Dashboard…</p>:<>
-      <section className="dashboardSection" aria-label="Visão consolidada"><header><div><span>01 / CARTEIRA</span><h2>Visão consolidada</h2></div><small>{active.length} de {rows.length} empresas ativas · posição em {result.as_of.split("-").reverse().join("/")}</small></header>
-        <div className="dashboardMetrics">
-          {(["open","progress","approval","late","delivered"] as const).map(key=><article className="dashboardMetric" style={{cursor:"default"}} key={key}><span>{labels[key]}</span><strong>{fmt(sum(key))}</strong><small>{key==="delivered"?"Tarefas concluídas no mês":"Tarefas registradas · posição atual"}</small></article>)}
-        </div>
-      </section>
-      <section className="dashboardSection" aria-label="Resultados por empresa"><header><div><span>02 / UNIDADES</span><h2>Resultados por empresa</h2></div><small>Somente empresas da carteira</small></header>
-        <article className="dashboardSurface"><div className="usersScroll"><table className="ds-table usersTable"><thead><tr><th>Empresa</th>{(["open","approval","late","delivered","approved","changes"] as const).map(k=><th key={k}>{labels[k]}</th>)}</tr></thead><tbody>
-          {rows.map(c=><tr key={c.client_id}><td><button type="button" className="ds-link" disabled={!c.metrics} aria-pressed={selected===c.client_id} onClick={()=>setSelected(old=>old===c.client_id?null:c.client_id)}>{c.name}</button>{c.metrics===null?<small>Não ativa</small>:null}</td>{(["open","approval","late","delivered","approved","changes"] as const).map(k=><td key={k}>{c.metrics?fmt(c.metrics[k]):"—"}</td>)}</tr>)}
-        </tbody></table></div>{!rows.length?<p>Nenhuma empresa vinculada.</p>:null}</article>
-        {detail?.metrics?<article className="dashboardSurface"><div className="dashboardCardTitle"><h3>{detail.name}</h3><small>Detalhe gerencial · somente leitura</small></div><ul className="dashboardStages">{(["open","progress","approval","late","delivered","changes"] as const).map(k=><li key={k}><span>{labels[k]}</span><strong>{fmt(detail.metrics![k])}</strong></li>)}</ul></article>:null}
-      </section>
-      <section className="dashboardSection" aria-label="Histórico de aprovações"><header><div><span>03 / RESULTADOS</span><h2>Aprovados × alterações</h2></div><small>Seis meses até o período selecionado</small></header>
-        <article className="dashboardSurface"><div className="dashboardChart" role="img" aria-label="Eventos registrados de aprovação e ajustes por mês">
-          {result.history.map(h=><div className="dashboardChartGroup" key={h.month}><div>{(["approved","internal_changes","client_changes"] as const).map((k,i)=><i key={k} className={["is-approved","is-internal","is-client"][i]} style={{height:(h[k]/max*100)+"%",minHeight:h[k]?2:0}} title={h.month+": "+h[k]+" "+["aprovações","ajustes internos","ajustes do cliente"][i]}/>)}</div><span>{h.month.slice(5)}/{h.month.slice(2,4)}</span></div>)}
-        </div><div className="dashboardLegend"><span className="is-approved">Aprovados</span><span className="is-internal">Alterações internas</span><span className="is-client">Alterações do cliente</span></div><p>Contagem de eventos registrados em tarefas e no calendário, não de peças únicas. Não inclui métricas comerciais, fontes externas ou estimativas de IA.</p></article>
-      </section>
-      <OrganizationFinance key={userId+":"+org+":"+month+":"+revision} org={org} userId={userId} month={month+"-01"}/>
-    </>}
-  </div>;
+export default function OrganizationDashboard({org,userId,revision,operationalClientIds=[],onOpenCompany}:{org:string;userId:string;revision:number;operationalClientIds?:string[];onOpenCompany?:(id:string)=>void}){
+ const [month,setMonth]=useState(monthNow);
+ return <div className="clientExecutive">
+   <div className="usersToolbar"><label className="ds-field">Competência<input type="month" value={month} min="2000-01" max="2100-12" onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label></div>
+   <ExecutiveMonth key={userId+":"+org+":"+month+":"+revision} org={org} userId={userId} month={month} operationalClientIds={operationalClientIds} onOpenCompany={onOpenCompany}/>
+ </div>;
+}
+function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{org:string;userId:string;month:string;operationalClientIds:string[];onOpenCompany?:(id:string)=>void}){
+ const [result,setResult]=useState<ExecutiveSnapshot|null>(null);
+ const [finance,setFinance]=useState<FinanceMonth|null>(null);
+ const [error,setError]=useState(false);
+ const [selected,setSelected]=useState("");
+ useEffect(()=>{
+   let alive=true;const abort=new AbortController();
+   readOrganizationExecutive(userId,org,month,abort.signal).then(r=>{if(alive)setResult(r);}).catch(()=>{if(alive)setError(true);});
+   // Independent authorization. Failure must never reveal private values,
+   // or imply that an organization role is financial authorization.
+   readFinance(userId,org,month+"-01",abort.signal).then(r=>{if(alive)setFinance(r);}).catch(()=>{});
+   return()=>{alive=false;abort.abort();};
+ },[org,userId,month]);
+ if(error)return <p role="alert">Não foi possível consultar a carteira. Atualize para tentar novamente.</p>;
+ if(!result||result.organization_id!==org||result.month!==month)return <p role="status">Carregando Dashboard…</p>;
+ const authorized=finance?.organization_id===org&&finance.month===month+"-01"?finance:null;
+ const financial=authorized?.calculated;
+ const rows=result.clients.filter(c=>c.status==="active"&&c.metrics);
+ const financialRow=(id:string)=>financial?.companies.find(c=>c.client_id===id);
+ const detail=rows.find(c=>c.client_id===selected);
+ const f=detail?financialRow(detail.client_id):undefined;
+ const sum=(key:"registered_deliveries"|"registered_client_requests")=>rows.reduce((n,c)=>n+c.metrics![key],0);
+ const reviewed=authorized?.snapshot.roster_reviewed===true;
+ return <>
+ <section className="dashboardSection" aria-label="Visão consolidada">
+   <header><div><span>01 / GESTÃO DA CARTEIRA</span><h2>Visão consolidada</h2></div><small>{rows.length} empresas ativas</small></header>
+   <div className="dashboardMetrics">
+     {financial?<><Metric label="Receita contratada" value={money(financial.external_revenue_cents)}/><Metric label="Custos diretos externos" value={money(financial.external_direct_cost_cents)}/><Metric label="Resultado direto" value={money(financial.external_contribution_cents)} note={"Margem: "+pct(financial.external_margin_bps)}/><Metric label="Profissionais alocados" value={reviewed?number(financial.unique_allocated_workers):"—"} note={reviewed?undefined:"Composição ainda não revisada"}/></>:null}
+     <Metric label="Entregas registradas" value={number(sum("registered_deliveries"))} note="Cobertura parcial"/>
+     <Metric label="Refações solicitadas pelo cliente" value={number(sum("registered_client_requests"))} note="Registros disponíveis · cobertura parcial"/>
+     <Metric label="Investimento em mídia" value="—" note="Consolidação de moeda e cobertura pendente"/>
+   </div>
+   <p>As entregas incluem entregáveis explicitamente concluídos e peças de calendário com conclusão registrada. Tarefas sem classificação não são consideradas trabalhos contratados. As refações incluem pedidos do cliente registrados nas fontes selecionadas, sem somar os espelhos do calendário no Kanban. Não representam garantia de cobertura integral do mês.</p>
+   {authorized&&!reviewed?<p role="status">A composição da equipe ainda não foi confirmada nesta competência. Custos e margens incompletos não são tratados como zero.</p>:null}
+ </section>
+ <section className="dashboardSection" aria-label="Carteira de clientes">
+   <header><div><span>02 / CARTEIRA</span><h2>Carteira de clientes</h2></div><small>Selecione uma empresa para aprofundar</small></header>
+   <article className="dashboardSurface"><div className="usersScroll"><table className="ds-table usersTable"><thead><tr><th>Empresa</th>{financial?<><th>Fee mensal</th><th>Custo direto</th><th>Margem</th><th>Equipe / FTE</th><th>Escopo mensal</th></>:null}<th>Entregas registradas</th><th>Refações do cliente</th><th>Mídia</th></tr></thead><tbody>{rows.map(c=>{const x=financialRow(c.client_id);return <tr key={c.client_id}><td><button type="button" className="ds-link" aria-pressed={selected===c.client_id} onClick={()=>setSelected(c.client_id)}>{c.name}</button></td>{financial?<><td>{money(x?.fee_cents)}</td><td>{money(x?.direct_cost_cents)}</td><td>{pct(x?.margin_bps)}</td><td>{reviewed&&x?number(x.team_size)+" / "+number(x.fte_bps/10000):"—"}</td><td>{number(x?.contracted_work_count)}</td></>:null}<td>{number(c.metrics!.registered_deliveries)}</td><td>{number(c.metrics!.registered_client_requests)}</td><td>—</td></tr>;})}</tbody></table></div>{!rows.length?<p>Nenhuma empresa ativa na carteira.</p>:null}</article>
+   {detail?<article className="dashboardSurface"><div className="dashboardCardTitle"><h3>{detail.name}</h3><small>Detalhe gerencial · somente leitura</small></div>
+     <div className="dashboardMetrics">
+       {financial?<><Metric label="Fee mensal" value={money(f?.fee_cents)}/><Metric label="Custo da equipe" value={money(f?.team_cost_cents)}/><Metric label="Outros custos diretos" value={money(f?.other_direct_cost_cents)}/><Metric label="Resultado direto" value={money(f?.contribution_cents)}/><Metric label="Margem" value={pct(f?.margin_bps)}/><Metric label="Pessoas" value={reviewed?number(f?.team_size):"—"}/><Metric label="Dedicação equivalente (FTE)" value={reviewed&&f?number(f.fte_bps/10000):"—"}/><Metric label="Trabalhos contratados" value={number(f?.contracted_work_count)}/></>:null}
+       <Metric label="Entregas registradas" value={number(detail.metrics!.registered_deliveries)} note="Cobertura parcial"/>
+       <Metric label="Refações solicitadas pelo cliente" value={number(detail.metrics!.registered_client_requests)} note="Cobertura parcial"/>
+       <Metric label="Investimento em mídia" value="—" note="Consolidação pendente"/>
+     </div>
+     {detail.metrics!.unclassified_completed_tasks>0?<p>Há {number(detail.metrics!.unclassified_completed_tasks)} cartões concluídos sem classificação de entregável. Não foram incluídos no total. Não compare automaticamente entregas registradas com escopo até validar a unidade contratual.</p>:null}
+     {onOpenCompany&&operationalClientIds.includes(detail.client_id)?<button type="button" className="ds-button" onClick={()=>onOpenCompany(detail.client_id)}>Acessar Dashboard da empresa</button>:null}
+   </article>:null}
+ </section>
+ </>;
 }

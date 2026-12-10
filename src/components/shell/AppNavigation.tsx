@@ -11,6 +11,8 @@ import ClientBrand from "../ClientBrand";
 import ClientSwitcher from "../ClientSwitcher";
 import UserMenu from "./UserMenu";
 
+export type OrganizationSection = "dashboard" | "companies" | "users";
+
 export type NavigationUser = {
   name: string;
   email?: string | null;
@@ -35,7 +37,8 @@ type Props = {
   organizations?: OrganizationContext[];
   activeOrganizationId?: string;
   onOrganizationChange?: (id:string)=>void;
-  onReturnToCompany?: ()=>void;
+  organizationSection?: OrganizationSection;
+  onOrganizationSectionChange?: (section:OrganizationSection)=>void;
 };
 
 /** `also`: telas que vivem dentro deste item (abas). O item fica ativo nelas e abre a primeira permitida. */
@@ -81,7 +84,7 @@ export default function AppNavigation({
   onLogout,
   user,
   canView,
-  organizations, activeOrganizationId, onOrganizationChange, onReturnToCompany,
+  organizations, activeOrganizationId, onOrganizationChange, organizationSection="dashboard", onOrganizationSectionChange,
 }: Props) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Desktop: menu recolhido (lembrado neste navegador). No celular o menu já é gaveta.
@@ -117,8 +120,10 @@ export default function AppNavigation({
   if (platformAdmin || agencyAdmin) adminItems.push({ route: "automations", label: "Automações" });
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
 
+  const activeOrganization=organizations?.find(o=>o.organization_id===activeOrganizationId);
+  const orgAdmin=activeOrganization && activeOrganization.role!=="organization_manager";
   const activeClient = clients?.find((client) => client.client_id === activeClientId);
-  const roleLabel = activeClient?.role ? ACCOUNT_ROLE_LABELS[activeClient.role] || null : null;
+  const roleLabel = activeOrganization ? (orgAdmin ? "Administração" : "Gestor geral") : activeClient?.role ? ACCOUNT_ROLE_LABELS[activeClient.role] || null : null;
 
   const closeDrawer = useCallback((returnFocus: boolean) => {
     setDrawerOpen(false);
@@ -234,7 +239,7 @@ export default function AppNavigation({
         >
           <Menu size={20} aria-hidden="true" />
         </button>
-        {activeClientId ? (
+        {activeOrganization ? <span className="appTopbarCompany">{activeOrganization.name}</span> : activeClientId ? (
           <span className="appTopbarCompany">
             <ClientBrand inline size="compact" titleAs="span" clientId={activeClientId} clientName={activeClient?.name} />
           </span>
@@ -265,24 +270,26 @@ export default function AppNavigation({
           </button>
         </div>
 
-        {agencyAdmin ? <ul className="appNavList">{renderItem({ route: "agency_tasks", label: "Minhas tarefas" })}</ul> : null}
-        {clients && activeClientId && onClientChange ? (
+        {!activeOrganization && agencyAdmin ? <ul className="appNavList">{renderItem({ route: "agency_tasks", label: "Minhas tarefas" })}</ul> : null}
+        {onClientChange && ((clients?.length && activeClientId) || organizations?.length) ? (
           <div className="appSidebarCompany">
-            <ClientSwitcher clients={clients} activeClientId={activeClientId} onChange={onClientChange} />
+            <ClientSwitcher clients={clients||[]} activeClientId={activeClientId||""} onChange={id=>{closeDrawer(false);onClientChange(id);}}
+              organizations={organizations} activeOrganizationId={activeOrganizationId} onOrganizationChange={onOrganizationChange ? id=>{closeDrawer(false);onOrganizationChange(id);} : undefined}/>
           </div>
         ) : null}
-
-        {organizations?.length && onOrganizationChange ? <div className="appSidebarCompany">
-          <label className="ds-field">Organização<select aria-label="Organização" value={activeOrganizationId||""} onChange={e=>{const id=e.target.value;if(organizations.some(o=>o.organization_id===id))onOrganizationChange(id);}}>
-            <option value="" disabled>Visão gerencial</option>
-            {organizations.map(o=><option key={o.organization_id} value={o.organization_id}>{o.name}</option>)}
-          </select></label>
-          {onReturnToCompany?<button type="button" className="ds-button" onClick={onReturnToCompany}>Voltar à empresa</button>:null}
-        </div>:null}
-        <nav className="appSidebarNav" aria-label="Navegação principal">
+        {activeOrganization ? <nav className="appSidebarNav" aria-label="Navegação gerencial">
+          <ul className="appNavList appNavPrimaryList"><li><button type="button" className="appNavLink appOrgNavButton" aria-current={organizationSection==="dashboard"?"page":undefined} onClick={()=>{closeDrawer(false);onOrganizationSectionChange?.("dashboard");}}><LayoutDashboard size={18} className="appNavIcon" aria-hidden="true"/><span className="appNavLabel">Dashboard</span></button></li></ul>
+          <div className="appNavGroup" data-group="org-config">
+            <div className="appNavGroupHead"><button className="appNavGroupLink appOrgNavButton" type="button" aria-expanded={organizationSection!=="dashboard"||openGroups.has("org-config")} aria-controls="app-nav-org-config" onClick={()=>setOpenGroups(prev=>{const next=new Set(prev);if(next.has("org-config"))next.delete("org-config");else next.add("org-config");return next;})}><Settings size={18} className="appNavIcon" aria-hidden="true"/><span className="appNavLabel">Configurações</span><ChevronDown size={15} aria-hidden="true"/></button></div>
+            <ul className="appNavList appNavSubList" id="app-nav-org-config" hidden={organizationSection==="dashboard"&&!openGroups.has("org-config")}>
+              <li><button type="button" className="appNavLink appOrgNavButton" aria-current={organizationSection==="companies"?"page":undefined} onClick={()=>{closeDrawer(false);onOrganizationSectionChange?.("companies");}}><Building2 size={18} className="appNavIcon" aria-hidden="true"/><span className="appNavLabel">Empresas</span></button></li>
+              {orgAdmin?<li><button type="button" className="appNavLink appOrgNavButton" aria-current={organizationSection==="users"?"page":undefined} onClick={()=>{closeDrawer(false);onOrganizationSectionChange?.("users");}}><UserCog size={18} className="appNavIcon" aria-hidden="true"/><span className="appNavLabel">Cadastro</span></button></li>:null}
+            </ul>
+          </div>
+        </nav> : <nav className="appSidebarNav" aria-label="Navegação principal">
           <ul className="appNavList appNavPrimaryList">{primaryItems.map(renderItem)}</ul>
           {adminItems.length ? renderGroup({ id: "config", label: "Configurações", icon: Settings, items: adminItems }) : null}
-        </nav>
+        </nav>}
 
         <div className="appSidebarFooter">
           <UserMenu

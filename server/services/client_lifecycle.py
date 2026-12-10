@@ -19,7 +19,8 @@ CRON_OPERATIONAL_STATUSES = frozenset({'active', 'invitation_pending'})
 
 async def operational_connections(connections):
     """Bounded lookups per invocation. Fail closed if the company read fails."""
-    ids = sorted({str(row.get('client_id') or '') for row in connections if row.get('client_id')})
+    from .rede_shopping_demo import is_demo
+    ids = sorted({str(row.get('client_id') or '') for row in connections if row.get('client_id') and not is_demo(row.get('client_id'))})
     active = set()
     for offset in range(0, len(ids), 100):
         batch = ids[offset:offset+100]

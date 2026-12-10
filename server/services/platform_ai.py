@@ -127,6 +127,9 @@ async def enabled(client_id: Optional[str] = None) -> bool:
 
 async def reason(client_id: Optional[str] = None) -> Optional[str]:
     """Mensagem de por que a IA está desligada (geral ou da empresa); None quando está ligada."""
+    from .rede_shopping_demo import is_demo
+    if is_demo(str(client_id or "").strip()):
+        return "IA desativada para a demonstração Rede Shopping. Use os dados fictícios e o modo manual."
     current = await status()
     if not current["enabled"]:
         return DISABLED_MESSAGE
@@ -153,7 +156,10 @@ async def set_enabled(value: bool, *, user_id: str) -> Dict[str, Any]:
 
 async def set_client_enabled(client_id: str, value: bool, *, user_id: str) -> Dict[str, Any]:
     cid = str(client_id or "").strip()
+    from .rede_shopping_demo import is_demo
     current = await status(fresh=True)
+    if is_demo(cid):
+        return current
     disabled = [c for c in current["disabled_clients"] if c != cid]
     if not value:
         disabled.append(cid)
@@ -164,6 +170,7 @@ async def set_client_enabled(client_id: str, value: bool, *, user_id: str) -> Di
 async def clients_view() -> List[Dict[str, Any]]:
     """Empresas da plataforma com o estado da IA de cada uma (para a tela de Consumo de IA)."""
     from .ig_supabase import sb_select
+    from .rede_shopping_demo import is_demo
     current = await status()
     rows = await sb_select("clients", select="id,name,trade_name,status", order="name.asc")
     out = []
@@ -172,7 +179,7 @@ async def clients_view() -> List[Dict[str, Any]]:
         if not cid:
             continue
         out.append({"client_id": cid, "name": row.get("trade_name") or row.get("name") or cid,
-                    "status": row.get("status"), "enabled": cid not in current["disabled_clients"]})
+                    "status": row.get("status"), "enabled": not is_demo(cid) and cid not in current["disabled_clients"]})
     return out
 
 
