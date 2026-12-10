@@ -31,6 +31,7 @@ describe("Organization workspace",()=>{
     await show(<OrganizationWorkspace organization={{...org,role:"organization_manager"}} userId="manager"/>);
     expect(host.textContent).toContain("Shopping 1");
     expect(host.textContent).not.toContain("Cadastro");
+    expect([...host.querySelectorAll("button")].some(b=>b.textContent==="Empresas")).toBe(false);
     expect(api.readOrganizationRoster).not.toHaveBeenCalled();
     expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
     expect(host.querySelector("a")).toBeNull();
@@ -41,8 +42,7 @@ describe("Organization workspace",()=>{
     expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
   });
   it("administrator reads Cadastro and protects preexisting direct access",async()=>{
-    await show(<OrganizationWorkspace organization={org} userId="admin"/>);
-    await click("Cadastro");
+    await show(<OrganizationWorkspace organization={org} userId="admin" section="users"/>);
     expect(host.textContent).toContain("mariana");
     await click("Acessos");
     expect(host.textContent).toContain("Vínculo direto protegido");
@@ -68,8 +68,8 @@ it("selects only the server-projected permissions and reloads after saving",asyn
   api.saveOrganizationAccess.mockResolvedValue({status:"active"});
   const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
   try {
-    await show(<OrganizationWorkspace organization={org} userId="admin"/>);
-    await click("Cadastro");await click("Acessos");await click("Permissões");
+    await show(<OrganizationWorkspace organization={org} userId="admin" section="users"/>);
+    await click("Acessos");await click("Permissões");
     expect(host.textContent).toContain("Ver Meta");
     expect(host.textContent).not.toContain("Gerar relatórios com IA");
     const checkbox=host.querySelector('input[type="checkbox"]') as HTMLInputElement;
@@ -86,12 +86,23 @@ it("does not retry an unconfirmed change without refreshing the snapshot",async(
   api.saveOrganizationAccess.mockRejectedValue(new Error("uncertain"));
   const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
   try {
-    await show(<OrganizationWorkspace organization={org} userId="admin"/>);
-    await click("Cadastro");await click("Acessos");await click("Permissões");await click("Revogar acesso");
+    await show(<OrganizationWorkspace organization={org} userId="admin" section="users"/>);
+    await click("Acessos");await click("Permissões");await click("Revogar acesso");
     expect(host.textContent).toContain("Alteração não confirmada");
     expect([...host.querySelectorAll("button")].find(b=>b.textContent==="Revogar acesso")?.disabled).toBe(true);
     expect(api.saveOrganizationAccess).toHaveBeenCalledTimes(1);
     await click("Atualizar acessos");
     expect(api.readOrganizationOperationalState).toHaveBeenCalledTimes(2);
   } finally {confirm.mockRestore();}
+});
+
+it("opens a company only with a separately authorized operational membership",async()=>{
+  const openCompany=vi.fn();
+  await show(<OrganizationWorkspace organization={org} userId="admin" operationalClientIds={["other"]} onOpenCompany={openCompany}/>);
+  await click("Shopping 1");
+  expect(host.textContent).not.toContain("Acessar Dashboard da empresa");
+  expect(api.readOrganizationRoster).not.toHaveBeenCalled();
+  await show(<OrganizationWorkspace organization={org} userId="admin" operationalClientIds={["shop1"]} onOpenCompany={openCompany}/>);
+  await click("Acessar Dashboard da empresa");
+  expect(openCompany).toHaveBeenCalledWith("shop1");
 });

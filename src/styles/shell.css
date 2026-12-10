@@ -501,3 +501,8 @@
 @media (max-width: 1023px){
   .appFrameMain{ overflow-x: clip; }
 }
+
+/* Contexto gerencial compartilha o seletor e não herda a marca da empresa anterior. */
+.clientSwitcherOrganization{display:flex;align-items:center;gap:8px;min-width:0;color:var(--text-primary)}
+.clientSwitcherOrganization svg{flex:none;color:var(--accent)}
+.appOrgNavButton{border:0;background:transparent;width:100%;text-align:left;cursor:pointer}

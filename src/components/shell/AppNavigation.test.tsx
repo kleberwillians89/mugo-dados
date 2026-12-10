@@ -97,6 +97,23 @@ describe("AppNavigation — sidebar global", () => {
     expect(link("Fornecedores")).toBeUndefined();
   });
 
+  it("in an organization shows only its management navigation and identity", async () => {
+    const onSection=vi.fn(), onOrg=vi.fn();
+    await render({agencyAdmin:true,platformAdmin:true,organizations:[{organization_id:"org",name:"Rede Shopping",role:"organization_manager"}],
+      activeOrganizationId:"org",onOrganizationChange:onOrg,onOrganizationSectionChange:onSection});
+    expect(container.querySelectorAll(".clientSwitcherTrigger")).toHaveLength(1);
+    expect(container.querySelector(".clientSwitcherTrigger")?.textContent).toBe("Rede Shopping");
+    expect(container.querySelector(".appTopbarCompany")?.textContent).toBe("Rede Shopping");
+    expect(link("Relatório")).toBeUndefined();
+    expect(link("Minhas tarefas")).toBeUndefined();
+    expect(container.textContent).not.toContain("Cadastro");
+    const config=container.querySelector<HTMLButtonElement>('[aria-controls="app-nav-org-config"]')!;
+    await act(async()=>config.click());
+    const button=[...container.querySelectorAll<HTMLButtonElement>(".appOrgNavButton")].find(e=>e.textContent==="Empresas")!;
+    await act(async()=>button.click());
+    expect(onSection).toHaveBeenCalledWith("companies");
+  });
+
   it("links reais: clique simples navega no app; Ctrl/Cmd+clique fica com o navegador", async () => {
     const { onOpen } = await render();
     const home = link("Início")!;
