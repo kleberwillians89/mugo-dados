@@ -58,6 +58,7 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
  // Until account/currency coverage is proven, a real value is a declaration
  // in the authorized monthly finance snapshot, not a platform observation.
  const media=(c:Company,r:FinanceRow|undefined)=>demo?c.metrics?.media_spend_cents:r?.media_spend_cents;
+ const observed=(c:Company,provider:"meta_cents"|"google_cents")=>c.metrics?.observed_media?.[provider];
  const mediaTotal=rows.length&&rows.every(c=>media(c,financialRow(c.client_id))!=null)?rows.reduce((n,c)=>n+media(c,financialRow(c.client_id))!,0):null;
  const utilization=(c:Company,r:FinanceRow|undefined)=>{const cap=limit(r);return demo&&cap!=null&&cap>0?Math.round(c.metrics!.registered_deliveries/cap*10000):null;};
  const financialMeasures:Measure[]=[
@@ -65,6 +66,7 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
    {id:"cost",label:"Custo direto",format:money,get:(_c,r)=>r?.direct_cost_cents},
    {id:"teamcost",label:"Custo da equipe",format:money,get:(_c,r)=>r?.team_cost_cents},
    {id:"media",label:"Investimento em mídia",format:money,get:media},
+   ...(!demo?[{id:"meta-observed",label:"Meta Ads · gasto registrado parcial",format:money,get:(c:Company)=>observed(c,"meta_cents")},{id:"google-observed",label:"Google Ads · gasto registrado parcial",format:money,get:(c:Company)=>observed(c,"google_cents")}]:[]),
  ];
  const operationalMeasures:Measure[]=[
    ...(demo?[{id:"scope",label:network?"Utilização do planejamento":"Utilização do escopo",format:pct,get:utilization,warn:(n:number)=>n>10000}]:[]),
@@ -95,6 +97,7 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
      {demo?<Metric label={network?"Unidades acima do planejamento":"Clientes acima do escopo"} value={number(rows.filter(c=>(utilization(c,financialRow(c.client_id))??0)>10000).length)}/>:null}
      </>}
    </div>
+   {tab==="finance"&&!demo?<p>Valores registrados pelas integrações são parciais e aparecem separados por plataforma. Não substituem o investimento informado ou a base contratual de remuneração.</p>:null}
    {financial&&!model?<p role="status">Defina o modelo gerencial no Cadastro financeiro desta competência. Sem essa definição, a rentabilidade contratual não é exibida.</p>:null}
    {tab==="operation"&&!demo?<p>Contagem parcial dos registros disponíveis. Cartões sem classificação de entregável e eventos espelhados não são somados; o total não certifica todas as rodadas ou entregas do mês.</p>:null}
    {authorized&&!reviewed?<p role="status">A composição da equipe ainda não foi confirmada nesta competência. Custos e margens incompletos não são tratados como zero.</p>:null}
@@ -119,7 +122,8 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
    {detail?<article className="dashboardSurface"><div className="dashboardCardTitle"><h3>{detail.name}</h3><small>Detalhe gerencial · somente leitura</small></div>
      <div className="dashboardMetrics">
        {tab==="finance"&&financial?<>{agency?<><Metric label="Fee mensal" value={money(f?.fee_cents)}/><Metric label="Receita adicional sobre mídia" value={money(f?.media_revenue_cents)} note={f?.media_remuneration==="included"?"Incluída no fee":f?.media_remuneration==="percentage"?"Percentual sobre a base contratual":undefined}/><Metric label="Receita própria total" value={money(f?.own_revenue_cents)}/><Metric label="Resultado direto" value={money(f?.contribution_cents)}/><Metric label="Margem" value={pct(f?.margin_bps)}/></>:null}
-       <Metric label="Custo da equipe" value={money(f?.team_cost_cents)}/><Metric label="Outros custos diretos" value={money(f?.other_direct_cost_cents)}/><Metric label="Custo direto total" value={money(f?.direct_cost_cents)}/><Metric label="Investimento em mídia" value={money(media(detail,f))}/></>:<>
+       <Metric label="Custo da equipe" value={money(f?.team_cost_cents)}/><Metric label="Outros custos diretos" value={money(f?.other_direct_cost_cents)}/><Metric label="Custo direto total" value={money(f?.direct_cost_cents)}/><Metric label="Investimento em mídia" value={money(media(detail,f))} note={demo?coverage:"Valor informado no Cadastro"}/>
+       {!demo?<><Metric label="Meta Ads · gasto registrado" value={money(observed(detail,"meta_cents"))} note="BRL · cobertura não certificada"/><Metric label="Google Ads · gasto registrado" value={money(observed(detail,"google_cents"))} note="BRL · cobertura não certificada"/></>:null}</>:<>
        {financial?<><Metric label={limitLabel} value={number(limit(f))}/><Metric label="Pessoas" value={reviewed?number(f?.team_size):"—"}/><Metric label="Dedicação equivalente (FTE)" value={reviewed&&f?number(f.fte_bps/10000):"—"}/></>:null}
        <Metric label={deliveryLabel} value={number(detail.metrics!.registered_deliveries)} note={coverage}/><Metric label={redoLabel} value={number(detail.metrics!.registered_client_requests)} note={coverage}/></>}
      </div>

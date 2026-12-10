@@ -232,8 +232,10 @@ async def dashboard(organization_id: UUID, month: date, actor: str = Depends(pil
 async def executive(organization_id: UUID, month: date, actor: str = Depends(pilot_actor)):
     if month.day != 1 or not 2000 <= month.year <= 2100:
         raise HTTPException(422, "Período inválido.")
+    from services.organization_provisioning import _uuid_set
     result = await _call("read_organization_executive", {
         "p_organization_id": str(organization_id), "p_actor_id": actor, "p_month": month.isoformat(),
+        "p_include_media": str(organization_id) in _uuid_set("ORGANIZATION_FINANCE_PILOT_IDS"),
     })
     if result.get("organization_id") != str(organization_id) or result.get("month") != month.strftime("%Y-%m"):
         raise HTTPException(503, "Dashboard indisponível.")

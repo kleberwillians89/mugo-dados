@@ -127,3 +127,18 @@ Não inferir moeda, base de remuneração, cobertura ou percentual pelas
 integrações. A automação das métricas reais continua pendente. Nenhuma
 nova migration é necessária para os campos opcionais do snapshot JSON
 versionado. Nenhuma alteração no fluxo operacional.
+
+### Investimento observado nas integrações
+
+A consulta de leitura gerencial (000232, ainda não aplicada) separa
+Meta Ads e Google Ads, usando os fatos diários da conexão/conta selecionada
+com moeda BRL evidenciada nos metadados existentes. Exclui conexões
+ambíguas e contas compartilhadas dentro da carteira. Não consulta
+credenciais, não chama as plataformas e não soma gastos de moedas
+diferentes. O resultado é explicitamente parcial: não prova cobertura
+integral, nem ausência de gasto quando não há registros. A declaração
+financeira mensal continua sendo a fonte do total de mídia e da base
+contratual; não é substituída automaticamente. A evidência dos provedores
+aparece separadamente no detalhe financeiro e no comparativo.
+
+A leitura dos gastos reais exige a flag financeira e autorização financeira explícita revalidada no mesmo snapshot SQL; a função gerencial por padrão não retorna gastos.
