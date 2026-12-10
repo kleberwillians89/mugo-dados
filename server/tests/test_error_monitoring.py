@@ -21,6 +21,13 @@ class ErrorMonitoringTests(unittest.TestCase):
     def test_expected_client_errors_are_dropped(self):
         self.assertIsNone(em.before_send({"message": "x"}, {"exc_info": (Http4xx, Http4xx(), None)}))
 
+    def test_finance_events_are_never_exported(self):
+        for event in (
+            {"request": {"url": "https://example.test/api/organizations/demo/finance?month=2026-12-01"}, "extra": {"fixture": "confidential"}},
+            {"transaction": "/api/organizations/{organization_id}/finance", "exception": {"values": [{"value": "confidential"}]}},
+        ):
+            self.assertIsNone(em.before_send(event))
+
     def test_personal_data_and_secrets_are_removed(self):
         event = {
             "user": {"email": "ana@loja.com"},

@@ -43,6 +43,15 @@ def before_send(event: Dict[str, Any], hint: Optional[Dict[str, Any]] = None) ->
     if isinstance(status, int) and 400 <= status < 500:
         return None
     request = event.get("request")
+    # Financial routes intentionally do not export exception payloads, including
+    # stack-frame locals, to external monitoring. Match both concrete and
+    # parameterized paths, with or without an absolute URL or query string.
+    url = request.get("url", "") if isinstance(request, dict) else ""
+    for path in (url, event.get("transaction", "")):
+        if isinstance(path, str):
+            clean = path.split("?", 1)[0].rstrip("/")
+            if "/api/organizations/" in clean and clean.endswith("/finance"):
+                return None
     if isinstance(request, dict):
         request.pop("data", None)
         request.pop("cookies", None)

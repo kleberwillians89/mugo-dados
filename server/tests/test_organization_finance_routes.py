@@ -53,3 +53,11 @@ class FinanceRoutes(unittest.TestCase):
             r=self.client.get(URL,headers=HEADERS)
             self.assertEqual(r.status_code,403)
             self.assertNotIn("secret",r.text)
+
+    def test_unexpected_failure_is_sanitized_and_not_cacheable(self):
+        with patch.dict(os.environ,{routes.PILOT_ENV:ORG,"ORGANIZATION_FINANCE_PILOT_IDS":ORG}),patch.object(routes,"get_user_from_bearer",AsyncMock(return_value={"id":ACTOR})),patch("routes.organizations._call",AsyncMock(side_effect=RuntimeError("confidential fixture amount"))),patch("builtins.print") as log:
+            r=self.client.get(URL,headers=HEADERS)
+            self.assertEqual(r.status_code,503)
+            self.assertEqual(r.headers["Cache-Control"],"no-store")
+            self.assertNotIn("confidential",r.text)
+            self.assertNotIn("confidential",str(log.call_args_list))

@@ -31,3 +31,20 @@ Ainda requer revisão independente, homologação autenticada com duas organiza�
 ## Demonstração
 
 A #921 incorporou apenas seed local validado (4 unidades, 64 rascunhos, 174 tarefas, 144 eventos); não está em produção. Preparar implantação separada com isolamento, nenhuma publicação/integração real, piloto gerencial explícito e validação no Render/Vercel. A autorização operacional das tarefas/aprovações e testes de Storage permanecem pendentes. Não contornar o guard do seed local para executar em produção. Render conectado: serviço mugo-dados, branch main, deploy automático; a publicação da #921 foi confirmada como live, sem as variáveis de piloto organizacional cadastradas no serviço. A ativação gerencial requer seed de implantação separado, revisão do escopo de visibilidade, autorização explícita e configuração de allowlist no backend e flag no build do frontend. Não habilitar operação, integrações ou publicação automática. Nenhum ambiente ou flag alterado nesta PR.
+
+## Checklist único de aceite antes da publicação
+
+Revisão de privacidade: a autenticação financeira usa get_user_from_bearer (consulta Auth sem cache positivo). A API retorna no-store, inclusive nos erros financeiros; exceções inesperadas são substituídas por mensagem genérica sem traceback ou valores. Eventos de erro identificados como rota financeira são descartados pelo monitoramento externo do backend. Os testes focados cobrem estes comportamentos. Ainda é preciso verificar telemetria de navegador e configuração efetiva do ambiente, backups e política de retenção/acesso ao histórico.
+
+A prévia isolada no Mac utiliza o seed local da Rede Shopping, 221 migrations e Auth/PostgREST reais em loopback. A criação das contas fictícias foi bloqueada; o banco da prévia tem zero usuários e zero revisões financeiras. A prévia ainda executa a versão anterior à reconciliação do mês e não foi homologada via navegador. Não usar credenciais reais de produção nesse ambiente.
+
+Aceite em ambiente de homologação aprovado, com contas de teste previamente disponibilizadas por um responsável autorizado:
+
+1. Gestor A: quatro unidades, apenas sua carteira, Dashboard e Cadastro conforme papel. Gestor B: carteira diferente. Usuário de unidade: nenhuma visão financeira. Administrador global: nenhuma remuneração de agência sem concessão explícita.
+2. Permissões financeiras read/write independentes. Testar leitura, edição, sessão encerrada, revogação da autoridade e troca de organização em duas instâncias.
+3. Com valores exclusivamente fictícios, validar fee, custo total, alocação compartilhada, margem negativa, centro interno, ausência de informação, revisão do mês e concorrência. Confirmar que alterar o mês corrente não reescreve o anterior.
+4. Entrada/saída de empresa e profissional no mês corrente: histórico preservado, revisão obrigatória, nova empresa/profissional selecionável e rejeição de gravação de tela antiga. Confirmar os casos em que a competência anterior fica somente leitura.
+5. Revisar logs, telemetria, cache e retenção sem dados reais de remuneração. Confirmar ausência de dados sensíveis em erros e exportações.
+6. Só após aceite, revisar a migration exata 000231 e seu ledger, realizar a publicação controlada com pilotos desligados e validar clientes existentes. Ativação gerencial separada da ativação financeira; não cadastrar a carteira real da Mugô por inferência. Não liberar rotas operacionais ainda não homologadas.
+
+O aceite acima não foi realizado nesta rodada. A #922 permanece draft e nenhuma ação de implantação ou concessão de acesso real foi executada.

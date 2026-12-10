@@ -27,7 +27,19 @@ class OrganizationRoute(APIRoute):
                 response = await handler(request)
             except RequestValidationError:
                 # Never echo invitation secrets or identity fields in validation errors.
-                raise HTTPException(422, "Confira os dados enviados.") from None
+                raise HTTPException(422, "Confira os dados enviados.", headers={"Cache-Control": "no-store"}) from None
+            except HTTPException as exc:
+                if request.url.path.endswith("/finance"):
+                    exc.headers = {**(exc.headers or {}), "Cache-Control": "no-store"}
+                raise
+            except Exception:
+                # Unexpected finance exceptions may contain salary data in their
+                # messages, traceback locals or request context. Do not forward
+                # them to the general traceback/Sentry handler.
+                if request.url.path.endswith("/finance"):
+                    print("[organizations][finance] unexpected_failure")
+                    raise HTTPException(503, "Dados financeiros indisponíveis. Consulte novamente.", headers={"Cache-Control": "no-store"}) from None
+                raise
             response.headers["Cache-Control"] = "no-store"
             return response
 
