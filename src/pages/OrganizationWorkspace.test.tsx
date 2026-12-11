@@ -6,6 +6,8 @@ import OrganizationWorkspace from "./OrganizationWorkspace";
 import {readFinance} from "../app/organizationFinance";
 const api=vi.hoisted(()=>({
   readOrganizationOverview:vi.fn(),
+  grantManagementView:vi.fn(),
+  revokeManagementView:vi.fn(),
   readOrganizationExecutive:vi.fn(),
   readOrganizationRoster:vi.fn(),
   readOrganizationOperationalState:vi.fn(),
@@ -204,4 +206,24 @@ it("keeps commercial-only access away from individual and payroll-derived indica
   expect(host.textContent).not.toContain("Profissionais alocados");
   expect(host.textContent).not.toContain("Dedicação equivalente (FTE)");
   expect(host.textContent).toContain("Trabalhos contratados");
+});
+
+it("explicit-management Cadastro grants only overview to existing accounts and revokes manager access",async()=>{
+ api.readOrganizationOverview.mockResolvedValue({organization_id:"org-a",organization_name:"Rede Modelo",explicit_management:true,clients:[]});
+ api.readOrganizationRoster.mockResolvedValue({organization_id:"org-a",name:"Rede Modelo",members:[{user_id:"u2",role:"organization_manager",status:"active",version:4}],provisioning:[]});
+ api.grantManagementView.mockResolvedValue({status:"active"});
+ api.revokeManagementView.mockResolvedValue({status:"inactive"});
+ const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+ try{
+   await show(<OrganizationWorkspace organization={org} userId="admin" section="users"/>);
+   expect(host.textContent).not.toContain("Novo funcionário");
+   expect(host.textContent).not.toContain("Acessos por empresa");
+   const email=host.querySelector('input[type="email"]') as HTMLInputElement;
+   await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(email,"staff@example.test");email.dispatchEvent(new Event("input",{bubbles:true}));});
+   await click("Conceder Visão Geral");
+   expect(api.grantManagementView).toHaveBeenCalledWith("admin","org-a","staff@example.test");
+   await click("Revogar Visão Geral");
+   expect(api.revokeManagementView).toHaveBeenCalledWith("admin","org-a","u2",4);
+   expect(api.saveOrganizationAccess).not.toHaveBeenCalled();
+ }finally{confirm.mockRestore();}
 });

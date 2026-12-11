@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -30,14 +30,14 @@ class OrganizationRoute(APIRoute):
                 # Never echo invitation secrets or identity fields in validation errors.
                 raise HTTPException(422, "Confira os dados enviados.", headers={"Cache-Control": "no-store"}) from None
             except HTTPException as exc:
-                if request.url.path.endswith(("/finance", "/scenario-advice")):
+                if request.url.path.endswith(("/finance", "/scenario-advice", "/management-access")):
                     exc.headers = {**(exc.headers or {}), "Cache-Control": "no-store"}
                 raise
             except Exception:
                 # Unexpected finance exceptions may contain salary data in their
                 # messages, traceback locals or request context. Do not forward
                 # them to the general traceback/Sentry handler.
-                if request.url.path.endswith(("/finance", "/scenario-advice")):
+                if request.url.path.endswith(("/finance", "/scenario-advice", "/management-access")):
                     print("[organizations][finance] unexpected_failure")
                     raise HTTPException(503, "Dados financeiros indisponíveis. Consulte novamente.", headers={"Cache-Control": "no-store"}) from None
                 raise
@@ -80,10 +80,28 @@ def _pilot_ids() -> set[str]:
     return allowed
 
 
-async def pilot_actor(organization_id: UUID, authorization: str | None = Header(default=None)) -> str:
+async def _management_gate(organization_id: UUID, actor: str) -> dict:
+    return await _call("organization_pilot_gate", {"p_org": str(organization_id), "p_actor": actor})
+
+
+async def pilot_actor(organization_id: UUID, request: Request, authorization: str | None = Header(default=None)) -> str:
     if str(organization_id) not in _pilot_ids():
         raise HTTPException(404, "Recurso indisponível.")
-    return await _verified_actor(authorization)
+    actor = await _verified_actor(authorization)
+    gate = await _management_gate(organization_id, actor)
+    if gate.get("allowed") is not True or type(gate.get("explicit")) is not bool:
+        raise HTTPException(403, "Acesso não autorizado.")
+    if gate["explicit"]:
+        # Internal agency overview is distinct from delegated operational
+        # administration. No legacy mutation, invitations or provisioning.
+        suffix = request.url.path.rsplit("/", 1)[-1]
+        permitted = request.method == "GET" and suffix in {"overview", "dashboard", "executive", "finance"}
+        permitted = permitted or (request.method == "GET" and suffix == "roster" and gate.get("role") == "organization_admin")
+        permitted = permitted or (request.method == "PATCH" and suffix == "finance")
+        permitted = permitted or (request.method in {"POST", "PATCH"} and suffix == "management-access" and gate.get("role") == "organization_admin")
+        if not permitted or gate.get("role") not in {"organization_admin", "organization_manager"}:
+            raise HTTPException(403, "Acesso não autorizado.")
+    return actor
 
 
 async def _verified_actor(authorization: str | None) -> str:
@@ -285,11 +303,11 @@ async def scenario_advice(organization_id: UUID, month: date, body: AdviceReques
             "advice": answer.model_dump()}
 
 
-async def finance_actor(organization_id: UUID, authorization: str | None = Header(default=None)) -> str:
+async def finance_actor(organization_id: UUID, request: Request, authorization: str | None = Header(default=None)) -> str:
     from services.organization_provisioning import _uuid_set
     if str(organization_id) not in _uuid_set("ORGANIZATION_FINANCE_PILOT_IDS"):
         raise HTTPException(404, "Recurso indisponível.")
-    return await pilot_actor(organization_id, authorization)
+    return await pilot_actor(organization_id, request, authorization)
 
 
 class FinanceChange(BaseModel):
@@ -349,6 +367,37 @@ async def save_finance(organization_id: UUID, month: date, change: FinanceChange
     if result.get("organization_id") != str(organization_id) or result.get("month") != month.isoformat() or result.get("version") != change.expected_version+1:
         raise HTTPException(503, "Gravação não confirmada.") from None
     return result
+
+
+class ManagementGrant(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    email: str = Field(min_length=3, max_length=254)
+
+
+class ManagementRevoke(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    user_id: str = Field(pattern=r"^[a-f0-9-]{36}$")
+    expected_version: int = Field(ge=1, le=9007199254740991)
+
+
+@router.post("/{organization_id}/management-access")
+async def grant_management_view(organization_id: UUID, body: ManagementGrant, actor: str = Depends(pilot_actor)):
+    return await _call("set_organization_management_view", {
+        "p_org": str(organization_id), "p_actor": actor, "p_email": body.email,
+        "p_target": None, "p_version": None, "p_grant": True,
+    })
+
+
+@router.patch("/{organization_id}/management-access")
+async def revoke_management_view(organization_id: UUID, body: ManagementRevoke, actor: str = Depends(pilot_actor)):
+    try:
+        target = str(UUID(body.user_id))
+    except ValueError:
+        raise HTTPException(422, "Confira os dados enviados.") from None
+    return await _call("set_organization_management_view", {
+        "p_org": str(organization_id), "p_actor": actor, "p_email": None,
+        "p_target": target, "p_version": body.expected_version, "p_grant": False,
+    })
 
 
 @router.get("/{organization_id}/roster")

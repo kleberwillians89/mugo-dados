@@ -16,6 +16,9 @@ SNAP={"month":MONTH,"roster_reviewed":True,"companies":[{"client_id":"a","fee_ce
 RESULT={"organization_id":ORG,"month":MONTH,"version":1,"access_level":"write","writable":True,"scope_token":SCOPE,"scope_changed":False,"companies":[{"client_id":"a","name":"A"}],"workers":[],"snapshot":SNAP}
 class FinanceRoutes(unittest.TestCase):
     def setUp(self):
+        gate = patch.object(routes, "_management_gate", AsyncMock(return_value={"allowed": True, "explicit": False, "role": None}))
+        gate.start()
+        self.addCleanup(gate.stop)
         app=FastAPI()
         app.include_router(routes.router)
         self.client=TestClient(app)

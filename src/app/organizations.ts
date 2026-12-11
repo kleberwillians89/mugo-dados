@@ -1,7 +1,7 @@
 import { deleteOrganizationSession, patchOrganizationSession, postOrganizationSession, readOrganizationSession, type OrganizationContext } from "./api";
 
 export const organizationPilotEnabled = () => import.meta.env.VITE_ORGANIZATION_PILOT === "true";
-export type OrganizationOverview = { organization_id: string; organization_name: string; clients: {client_id:string;name:string;status:string}[] };
+export type OrganizationOverview = { organization_id: string; organization_name: string; explicit_management?: boolean; clients: {client_id:string;name:string;status:string}[] };
 export type OrganizationMember = {user_id:string;role:string;status:string;version:number;name?:string|null};
 export type OrganizationProvisioning = {request_id:string;login:string;status:string;user_id:string|null;first_access?:string};
 export type OrganizationInvitation = {invitation_id:string;email:string;status:string;expires_at:string};
@@ -127,4 +127,11 @@ export async function acceptOrganizationInvitation(userId:string,invitation:MyOr
   const result=await postOrganizationSession<{organization_id:string;user_id:string;status:string}>(userId,path(invitation.organization_id)+"/invitations/"+encodeURIComponent(invitation.invitation_id)+"/accept",{token:token.trim()});
   if(result.organization_id!==invitation.organization_id||result.user_id!==userId)throw new Error("Aceite não confirmado.");
   return result;
+}
+
+export async function grantManagementView(actor:string,org:string,email:string){
+ return postOrganizationSession(actor,path(org)+"/management-access",{email:email.trim()});
+}
+export async function revokeManagementView(actor:string,org:string,user:string,version:number){
+ return patchOrganizationSession(actor,path(org)+"/management-access",{user_id:user,expected_version:version});
 }
