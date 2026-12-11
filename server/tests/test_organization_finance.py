@@ -118,3 +118,21 @@ class FinanceTests(unittest.TestCase):
         self.assertIsNone(r["external_margin_bps"])
         self.assertEqual(r["portfolio_direct_cost_cents"],100000)
         self.assertEqual(r["portfolio_media_spend_cents"],300000)
+
+    def test_sector_breakdown_reconciles_allocations(self):
+        r=calc([w(alloc=[a("x",3333),a("y",6667)],department="Criação"),w(uid=B,cost=None,alloc=[a("x",5000)],department="Criação")],[c("x"),c("y")])
+        x,y=r["companies"]
+        self.assertIsNone(x["departments"][0]["allocated_cost_cents"])
+        self.assertEqual(y["departments"][0]["allocated_cost_cents"],500025)
+        self.assertEqual(x["departments"][0]["fte_bps"],8333)
+        self.assertIsNone(calc([w(alloc=[a("x",10000)],department="Criação")],[c("x")],reviewed=False)["companies"][0]["departments"][0]["allocated_cost_cents"])
+
+    def test_expense_detail_is_not_double_counted(self):
+        from services.organization_finance import DirectCostItem
+        item=DirectCostItem(category="Produção",description="Fornecedor",amount_cents=120000)
+        row=calc([], [c("x",other=120000,other_direct_cost_items=[item])])["companies"][0]
+        self.assertEqual(row["direct_cost_cents"],120000)
+        self.assertEqual(row["other_direct_cost_items"][0]["amount_cents"],120000)
+        self.assertIsNone(calc([], [c("x",other=None)])["companies"][0]["other_direct_cost_items"])
+        self.assertEqual(calc([], [c("x",other=0,other_direct_cost_items=[])])["companies"][0]["other_direct_cost_items"],[])
+        with self.assertRaises(ValidationError):c("x",other=1,other_direct_cost_items=[item])

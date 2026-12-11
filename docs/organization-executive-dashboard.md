@@ -142,3 +142,34 @@ contratual; não é substituída automaticamente. A evidência dos provedores
 aparece separadamente no detalhe financeiro e no comparativo.
 
 A leitura dos gastos reais exige a flag financeira e autorização financeira explícita revalidada no mesmo snapshot SQL; a função gerencial por padrão não retorna gastos.
+
+## Aprofundamento gerencial — próxima revisão
+
+Os cartões de equipe, outros custos e custos diretos abrem o Drawer
+existente, com composição em gráfico de rosca e detalhamento por
+categoria. O escopo do consolidado acompanha a competência financeira,
+inclusive rótulos históricos. Um único setor de custo declarado por
+profissional na competência evita distribuir o mesmo custo duas vezes;
+não se inferem setores pelas permissões ou pelos departamentos operacionais.
+A discriminação opcional das despesas deve reconciliar exatamente com o
+total, e não inclui equipe nem verba de mídia. Os registros legados
+agregados continuam válidos; ausência não é zero. Os campos opcionais
+usam o snapshot JSON existente, sem nova migration.
+
+A Rede Shopping recebe nomes fictícios e despesas discriminadas,
+mantendo o isolamento reservado. A interface não expõe detalhamento
+nominal real nesta revisão: a autorização financeira atual é integral,
+não segregada por granularidade; o financeiro real continua desabilitado.
+Antes de habilitá-lo será necessário implementar autorização efetiva no
+backend para leitura agregada versus individual (inclusive considerar
+inferência em setores de uma única pessoa). Esta entrega não promete
+essa separação.
+
+Simulador: próxima etapa, em memória, sobre cópia virtual da competência;
+ações genéricas (Contratar, Desligar profissional, alterar custo,
+redistribuir, alterar contrato/despesa etc.), parâmetros livres,
+alterações combináveis, sem IA obrigatória ou gravação de operação.
+Custos extraordinários e período devem ser explícitos; não inferir
+produtividade, receita ou redução de qualidade de alterações de pessoal.
+IA opcional deverá propor premissas revisáveis, com autorização financeira
+e minimização de dados. Não implementado nesta revisão.

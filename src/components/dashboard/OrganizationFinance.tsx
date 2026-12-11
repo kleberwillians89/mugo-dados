@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {readFinance,saveFinance,type FinanceMonth,type FinanceSnapshot,type Worker,type Company,type ManagementModel} from "../../app/organizationFinance";
+import {readFinance,saveFinance,type FinanceMonth,type FinanceSnapshot,type Worker,type Company,type ManagementModel,type DirectCostItem} from "../../app/organizationFinance";
 
 const money=(n:number|null|undefined)=>n==null?"Não informado":(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const pct=(n:number|null|undefined)=>n==null?"—":(n/100).toLocaleString("pt-BR",{maximumFractionDigits:2})+"%";
@@ -35,7 +35,8 @@ export default function OrganizationFinance({org,userId,month,mode="dashboard",o
     setDraft(old=>old?{...old,companies:[...old.companies.filter(c=>c.client_id!==company),value]}:old);
   }
   const invalidModel=activeDraft.management_model==="network"&&activeDraft.companies.some(c=>c.kind!=="internal");
-  const invalid=invalidModel||activeDraft.workers.some(w=>w.allocations.reduce((n,a)=>n+a.basis_points,0)>10000||(w.remuneration_cents!==null&&w.total_cost_cents!==null&&w.total_cost_cents<w.remuneration_cents));
+  const invalidExpenses=activeDraft.companies.some(c=>c.other_direct_cost_items!=null&&(c.other_direct_cost_items.some(i=>!i.category.trim()||!i.description.trim())||c.other_direct_cost_items.reduce((n,i)=>n+i.amount_cents,0)>10**12));
+  const invalid=invalidExpenses||invalidModel||activeDraft.workers.some(w=>w.allocations.reduce((n,a)=>n+a.basis_points,0)>10000||(w.remuneration_cents!==null&&w.total_cost_cents!==null&&w.total_cost_cents<w.remuneration_cents));
   async function persist(){
     if(!data?.writable||!draft||invalid||saving.current||error)return;
     saving.current=true;setBusy(true);
@@ -59,6 +60,7 @@ export default function OrganizationFinance({org,userId,month,mode="dashboard",o
       <fieldset disabled={busy||error}><legend>Equipe</legend><label className="ds-field">Profissional<select value={worker} onChange={e=>setWorker(e.target.value)}><option value="">Selecionar</option>{data.workers.map(w=><option key={w.user_id} value={w.user_id}>{w.name}{w.active===false?" (histórico do mês)":""}</option>)}</select></label>
       {worker&&!selectedWorker?<button type="button" className="ds-button" onClick={()=>setWorkerRecord({user_id:worker,kind:"employee",remuneration_cents:null,total_cost_cents:null,allocations:[]})}>Incluir na equipe</button>:null}
       {selectedWorker?<><label className="ds-field">Vínculo<select value={selectedWorker.kind} onChange={e=>setWorkerRecord({...selectedWorker,kind:e.target.value as Worker["kind"]})}><option value="employee">Funcionário</option><option value="contractor">Prestador</option><option value="partner">Sócio</option><option value="other">Outro</option></select></label>
+      <label className="ds-field">Setor de custo (competência)<input maxLength={60} value={selectedWorker.department??""} onChange={e=>setWorkerRecord({...selectedWorker,department:e.target.value||null})}/></label>
       <NumberField label="Remuneração mensal (R$)" value={selectedWorker.remuneration_cents} onChange={n=>setWorkerRecord({...selectedWorker,remuneration_cents:n})}/>
       <NumberField label="Custo mensal total (R$)" value={selectedWorker.total_cost_cents} onChange={n=>setWorkerRecord({...selectedWorker,total_cost_cents:n})}/>
       {data.companies.map(c=><NumberField key={c.client_id} label={"Alocação (%) · "+c.name} max={10000} value={selectedWorker.allocations.find(a=>a.client_id===c.client_id)?.basis_points??null} onChange={n=>setWorkerRecord({...selectedWorker,allocations:[...selectedWorker.allocations.filter(a=>a.client_id!==c.client_id),...(n?[{client_id:c.client_id,basis_points:n}]:[])]})}/>)}
@@ -71,12 +73,20 @@ export default function OrganizationFinance({org,userId,month,mode="dashboard",o
       <NumberField label="Margem desejada (%)" max={10000} value={selectedCompany.target_margin_bps} onChange={n=>setCompanyRecord({...selectedCompany,target_margin_bps:n})}/></>:null}
       {selectedCompany.kind==="internal"?<label className="ds-field">Trabalhos planejados no mês (opcional)<input type="number" min={0} max={1000000} step={1} value={selectedCompany.planned_work_count??""} onChange={e=>{const v=e.target.value;const n=Number(v);if(!v||(Number.isSafeInteger(n)&&n>=0&&n<=1000000))setCompanyRecord({...selectedCompany,planned_work_count:v?n:null});}}/></label>:null}
       <NumberField label="Investimento em mídia informado (R$)" value={selectedCompany.media_spend_cents} onChange={n=>setCompanyRecord({...selectedCompany,media_spend_cents:n})}/>
-      <NumberField label="Outros custos diretos, sem verba de mídia (R$)" value={selectedCompany.other_direct_cost_cents} onChange={n=>setCompanyRecord({...selectedCompany,other_direct_cost_cents:n})}/></>:null}</fieldset>
+      {selectedCompany.other_direct_cost_items==null?<><NumberField label="Outros custos diretos, sem verba de mídia (R$)" value={selectedCompany.other_direct_cost_cents} onChange={n=>setCompanyRecord({...selectedCompany,other_direct_cost_cents:n})}/>
+      <button type="button" className="ds-button" onClick={()=>{const items=selectedCompany.other_direct_cost_cents!=null&&selectedCompany.other_direct_cost_cents>0?[{category:"Não discriminado",description:"Saldo anteriormente informado",amount_cents:selectedCompany.other_direct_cost_cents}]:selectedCompany.other_direct_cost_cents==null?[{category:"",description:"",amount_cents:0}]:[];setCompanyRecord({...selectedCompany,other_direct_cost_items:items,other_direct_cost_cents:items.reduce((n,i)=>n+i.amount_cents,0)});}}>Discriminar despesas</button></>:<DirectCosts items={selectedCompany.other_direct_cost_items} onChange={items=>setCompanyRecord({...selectedCompany,other_direct_cost_items:items,other_direct_cost_cents:items.reduce((n,i)=>n+i.amount_cents,0)})} onSummary={()=>setCompanyRecord({...selectedCompany,other_direct_cost_items:null})}/>}</>:null}</fieldset>
       <label><input type="checkbox" checked={draft.roster_reviewed} disabled={busy} onChange={e=>setDraft({...draft,roster_reviewed:e.target.checked})}/> Revisei a composição da equipe e suas alocações nesta competência</label>
       {invalid?<p role="alert">Confira o modelo gerencial, a classificação das empresas, os custos e as alocações: o total não pode exceder 100%.</p>:null}
       <button type="button" className="ds-button is-primary" disabled={busy||invalid||error} onClick={()=>void persist()}>Salvar revisão mensal</button>
     </article>:null}
   </section>;
+}
+
+function DirectCosts({items,onChange,onSummary}:{items:DirectCostItem[];onChange:(items:DirectCostItem[])=>void;onSummary:()=>void}){
+  function update(index:number,patch:Partial<DirectCostItem>){onChange(items.map((i,j)=>j===index?{...i,...patch}:i));}
+  return <section aria-label="Despesas discriminadas"><h4>Outros custos diretos</h4><p>Não inclua a verba de mídia nem o custo da equipe novamente. O total é calculado pelos lançamentos.</p>
+  {items.map((i,j)=><div key={j} className="orgExpenseEntry"><label className="ds-field">Categoria<input maxLength={60} value={i.category} onChange={e=>update(j,{category:e.target.value})}/></label><label className="ds-field">Descrição<input maxLength={160} value={i.description} onChange={e=>update(j,{description:e.target.value})}/></label><NumberField label="Valor (R$)" value={i.amount_cents} onChange={n=>{if(n!=null)update(j,{amount_cents:n});}}/><button type="button" className="ds-button" onClick={()=>onChange(items.filter((_,k)=>k!==j))}>Remover despesa</button></div>)}
+  <p><strong>Total: {money(items.reduce((n,i)=>n+i.amount_cents,0))}</strong></p><button type="button" className="ds-button" disabled={items.length>=100} onClick={()=>onChange([...items,{category:"",description:"",amount_cents:0}])}>Adicionar despesa</button> <button type="button" className="ds-button" onClick={onSummary}>Voltar ao valor agregado</button></section>;
 }
 
 export function OrganizationFinanceCadastro({org,userId,revision}:{org:string;userId:string;revision:number}){

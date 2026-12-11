@@ -2,12 +2,16 @@ import {useEffect,useState} from "react";
 import {readOrganizationExecutive,type ExecutiveSnapshot} from "../../app/organizations";
 import {readFinance,type FinanceMonth,type FinanceRow} from "../../app/organizationFinance";
 import "../../styles/clientExecutive.css";
+import OrganizationCostDetail,{total,type CostDetailKind} from "./OrganizationCostDetail";
 
 const money=(v:number|null|undefined)=>v==null?"—":(v/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const number=(v:number|null|undefined)=>v==null?"—":v.toLocaleString("pt-BR");
 const pct=(v:number|null|undefined)=>v==null?"—":number(v/100)+"%";
 function monthNow(){const p=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",timeZone:"America/Sao_Paulo"}).formatToParts(new Date());return p.find(x=>x.type==="year")!.value+"-"+p.find(x=>x.type==="month")!.value;}
-function Metric({label,value,note}:{label:string;value:string;note?:string}){return <article className="dashboardMetric" style={{cursor:"default"}}><span>{label}</span><strong>{value}</strong>{note?<small>{note}</small>:null}</article>;}
+function Metric({label,value,note,onOpen}:{label:string;value:string;note?:string;onOpen?:()=>void}){
+ const content=<><span>{label}</span><strong>{value}</strong>{note?<small>{note}</small>:null}{onOpen?<span className="orgMetricLink">Ver composição ↗</span>:null}</>;
+ return onOpen?<button type="button" className="dashboardMetric orgMetricInteractive" aria-label={"Detalhar "+label} onClick={onOpen}>{content}</button>:<article className="dashboardMetric" style={{cursor:"default"}}>{content}</article>;
+}
 type Company=ExecutiveSnapshot["clients"][number];
 type Measure={id:string;label:string;format:(v:number|null|undefined)=>string;get:(c:Company,f:FinanceRow|undefined)=>number|null|undefined;warn?:(v:number)=>boolean};
 
@@ -27,6 +31,7 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
  const [measureId,setMeasureId]=useState("");
  const [ascending,setAscending]=useState(false);
  const [query,setQuery]=useState("");
+ const [costDetail,setCostDetail]=useState<{kind:CostDetailKind;company?:string;external?:boolean}|null>(null);
  useEffect(()=>{
    let alive=true;const abort=new AbortController();
    readOrganizationExecutive(userId,org,month,abort.signal).then(r=>{
@@ -48,6 +53,9 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
  const financialRow=(id:string)=>financial?.companies.find(c=>c.client_id===id);
  const detail=rows.find(c=>c.client_id===selected);
  const f=detail?financialRow(detail.client_id):undefined;
+ const costRows=financial?.companies??[];
+ const activeCostRows=costRows.filter(r=>rows.some(c=>c.client_id===r.client_id));
+ const openCost=(kind:CostDetailKind,company?:string,external?:boolean)=>()=>setCostDetail({kind,company,external});
  const sum=(key:"registered_deliveries"|"registered_client_requests")=>rows.reduce((n,c)=>n+c.metrics![key],0);
  const reviewed=demo||authorized?.snapshot.roster_reviewed===true;
  const deliveryLabel=demo?"Trabalhos executados":"Entregas registradas";
@@ -82,13 +90,15 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
  return <>
  {demo?<p role="status"><strong>Ambiente demonstrativo · dados fictícios.</strong> Cenário ilustrativo fixo da rede, não representa registros financeiros editáveis.</p>:null}
  {financial?<div className="usersToolbar orgExecutiveTabs" role="group" aria-label="Visão gerencial">
-   <button type="button" className={"ds-button"+(tab==="finance"?" is-primary":"")} aria-pressed={tab==="finance"} onClick={()=>{onView("finance");setMeasureId("");}}>Financeiro</button>
-   <button type="button" className={"ds-button"+(tab==="operation"?" is-primary":"")} aria-pressed={tab==="operation"} onClick={()=>{onView("operation");setMeasureId("");}}>Operacional</button>
+   <button type="button" className={"ds-button"+(tab==="finance"?" is-primary":"")} aria-pressed={tab==="finance"} onClick={()=>{onView("finance");setMeasureId("");setCostDetail(null);}}>Financeiro</button>
+   <button type="button" className={"ds-button"+(tab==="operation"?" is-primary":"")} aria-pressed={tab==="operation"} onClick={()=>{onView("operation");setMeasureId("");setCostDetail(null);}}>Operacional</button>
  </div>:null}
  <section className="dashboardSection" aria-label="Visão consolidada">
    <header><div><span>01 / GESTÃO DA CARTEIRA</span><h2>{tab==="finance"?"Indicadores financeiros":"Indicadores operacionais"}</h2></div><small>{rows.length} empresas ativas{model?" · "+(agency?"Agência":"Rede de empresas"):""}</small></header>
    <div className="dashboardMetrics">
-     {tab==="finance"&&financial?<>{agency?<><Metric label="Receita própria" value={money(financial.external_revenue_cents)}/><Metric label="Custos diretos externos" value={money(financial.external_direct_cost_cents)}/><Metric label="Resultado direto" value={money(financial.external_contribution_cents)}/><Metric label="Margem da carteira" value={pct(financial.external_margin_bps)} note="Margem de contribuição"/></>:<Metric label="Custos diretos da carteira" value={money(financial.portfolio_direct_cost_cents)}/>}
+     {tab==="finance"&&financial?<>{agency?<><Metric label="Receita própria" value={money(financial.external_revenue_cents)}/><Metric label="Custos diretos externos" value={money(financial.external_direct_cost_cents)} onOpen={financial.external_direct_cost_cents!=null?openCost("direct",undefined,true):undefined}/><Metric label="Resultado direto" value={money(financial.external_contribution_cents)}/><Metric label="Margem da carteira" value={pct(financial.external_margin_bps)} note="Margem de contribuição"/></>:<Metric label="Custos diretos da carteira" value={money(financial.portfolio_direct_cost_cents)} onOpen={openCost("direct")}/>}
+     <Metric label="Custo da equipe" value={money(total(costRows,"team_cost_cents"))} onOpen={openCost("team")}/>
+     <Metric label="Outros custos diretos" value={money(total(costRows,"other_direct_cost_cents"))} onOpen={openCost("other")}/>
      <Metric label="Investimento em mídia" value={money(mediaTotal)} note={demo?coverage:"Valores informados · separado dos custos diretos"}/>
      {agency?<Metric label="Receita adicional sobre mídia" value={money(financial.external_media_revenue_cents)}/>:null}</>:<>
      <Metric label={deliveryLabel} value={number(sum("registered_deliveries"))} note={coverage}/>
@@ -122,7 +132,7 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
    {detail?<article className="dashboardSurface"><div className="dashboardCardTitle"><h3>{detail.name}</h3><small>Detalhe gerencial · somente leitura</small></div>
      <div className="dashboardMetrics">
        {tab==="finance"&&financial?<>{agency?<><Metric label="Fee mensal" value={money(f?.fee_cents)}/><Metric label="Receita adicional sobre mídia" value={money(f?.media_revenue_cents)} note={f?.media_remuneration==="included"?"Incluída no fee":f?.media_remuneration==="percentage"?"Percentual sobre a base contratual":undefined}/><Metric label="Receita própria total" value={money(f?.own_revenue_cents)}/><Metric label="Resultado direto" value={money(f?.contribution_cents)}/><Metric label="Margem" value={pct(f?.margin_bps)}/></>:null}
-       <Metric label="Custo da equipe" value={money(f?.team_cost_cents)}/><Metric label="Outros custos diretos" value={money(f?.other_direct_cost_cents)}/><Metric label="Custo direto total" value={money(f?.direct_cost_cents)}/><Metric label="Investimento em mídia" value={money(media(detail,f))} note={demo?coverage:"Valor informado no Cadastro"}/>
+       <Metric label="Custo da equipe" value={money(f?.team_cost_cents)} onOpen={openCost("team",detail.client_id)}/><Metric label="Outros custos diretos" value={money(f?.other_direct_cost_cents)} onOpen={openCost("other",detail.client_id)}/><Metric label="Custo direto total" value={money(f?.direct_cost_cents)} onOpen={openCost("direct",detail.client_id)}/><Metric label="Investimento em mídia" value={money(media(detail,f))} note={demo?coverage:"Valor informado no Cadastro"}/>
        {!demo?<><Metric label="Meta Ads · gasto registrado" value={money(observed(detail,"meta_cents"))} note="BRL · cobertura não certificada"/><Metric label="Google Ads · gasto registrado" value={money(observed(detail,"google_cents"))} note="BRL · cobertura não certificada"/></>:null}</>:<>
        {financial?<><Metric label={limitLabel} value={number(limit(f))}/><Metric label="Pessoas" value={reviewed?number(f?.team_size):"—"}/><Metric label="Dedicação equivalente (FTE)" value={reviewed&&f?number(f.fte_bps/10000):"—"}/></>:null}
        <Metric label={deliveryLabel} value={number(detail.metrics!.registered_deliveries)} note={coverage}/><Metric label={redoLabel} value={number(detail.metrics!.registered_client_requests)} note={coverage}/></>}
@@ -132,5 +142,6 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
      {onOpenCompany&&operationalClientIds.includes(detail.client_id)?<button type="button" className="ds-button" onClick={()=>onOpenCompany(detail.client_id)}>Acessar Dashboard da empresa</button>:null}
    </article>:null}
  </section>
+ {costDetail&&financial?<OrganizationCostDetail key={costDetail.kind+":"+costDetail.company+":"+costDetail.external} kind={costDetail.kind} rows={costDetail.company?activeCostRows.filter(r=>r.client_id===costDetail.company):costDetail.external?costRows.filter(r=>r.kind==="external"):costRows} companyName={costDetail.company?rows.find(c=>c.client_id===costDetail.company)?.name??"Empresa":costDetail.external?"Contratos externos da competência":"Toda a carteira da competência"} demo={demo} reviewed={reviewed} onClose={()=>setCostDetail(null)}/>:null}
  </>;
 }

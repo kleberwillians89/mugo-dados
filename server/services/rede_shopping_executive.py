@@ -7,7 +7,7 @@ finance privileges, and never creates users, links, credentials or integrations.
 from datetime import date
 from uuid import UUID
 
-from .organization_finance import Allocation, ClientCost, MonthlyFinance, WorkerCost, calculate_month
+from .organization_finance import Allocation, ClientCost, DirectCostItem, MonthlyFinance, WorkerCost, calculate_month
 from .rede_shopping_demo import CLIENT_IDS
 
 ORGANIZATION_ID = "9e5a0000-0000-4000-8000-000000000001"
@@ -24,25 +24,32 @@ def scenario(result: dict, month: date) -> dict:
         return result
 
     # Fixed fictitious scenario for every selected competency. No real users.
+    names = ("Mariana", "Rafael", "Camila", "Lucas", "Beatriz", "Pedro", "Isabela", "Gabriel")
+    departments = ("Atendimento", "Planejamento", "Criação", "Digital", "Mídia", "Criação", "Digital", "Produção")
     workers = [
-        WorkerCost(user_id=UUID(int=i), kind="employee", total_cost_cents=400000,
+        WorkerCost(user_id=UUID(int=i), kind="employee", department=departments[i-1], total_cost_cents=400000,
                    allocations=[Allocation(client_id=SHOP1, basis_points=5000),
                                 Allocation(client_id=SHOP2, basis_points=5000)])
         for i in range(1, 6)
     ]
     workers += [
-        WorkerCost(user_id=UUID(int=i), kind="employee", total_cost_cents=cost,
+        WorkerCost(user_id=UUID(int=i), kind="employee", department=departments[i-1], total_cost_cents=cost,
                    allocations=[Allocation(client_id=SHOP2, basis_points=10000)])
         for i, cost in enumerate((300000, 300000, 400000), 6)
     ]
     snapshot = MonthlyFinance(month=month, management_model="network", roster_reviewed=True, workers=workers, companies=[
-        ClientCost(client_id=SHOP1, kind="internal", other_direct_cost_cents=0, planned_work_count=50, media_spend_cents=5000000),
-        ClientCost(client_id=SHOP2, kind="internal", other_direct_cost_cents=100000, planned_work_count=45, media_spend_cents=4000000),
+        ClientCost(client_id=SHOP1, kind="internal", other_direct_cost_cents=0, other_direct_cost_items=[], planned_work_count=50, media_spend_cents=5000000),
+        ClientCost(client_id=SHOP2, kind="internal", other_direct_cost_cents=100000, other_direct_cost_items=[
+            DirectCostItem(category="Produção", description="Produção terceirizada", amount_cents=60000),
+            DirectCostItem(category="Licenças", description="Banco de imagens", amount_cents=15000),
+            DirectCostItem(category="Serviços", description="Serviços externos", amount_cents=25000),
+        ], planned_work_count=45, media_spend_cents=4000000),
     ])
     calculated = calculate_month(snapshot, company_ids=set(CLIENT_IDS), worker_ids={w.user_id for w in workers})
-    # Only the aggregate, fictitious figures go to the executive view.
+    # The names and identities are synthetic, never from auth.users.
     for row in calculated["companies"]:
-        row["team"] = []
+        for person in row["team"]:
+            person["name"] = names[UUID(person["user_id"]).int-1]
     facts = {SHOP1: (45, 4, 5000000), SHOP2: (70, 21, 4000000)}
     return {**result, "demo_finance": calculated, "clients": [
         {**r, "metrics": {"registered_deliveries": facts[r["client_id"]][0],

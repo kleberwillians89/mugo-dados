@@ -123,6 +123,10 @@ it("shows a clearly labelled synthetic portfolio without consulting private fina
   expect(host.textContent).toContain("Ambiente demonstrativo · dados fictícios");
   expect(host.textContent).toContain("Indicadores financeiros");
   expect(host.textContent).not.toContain("Receita própria");
+  const drill=host.querySelector('button[aria-label="Detalhar Custo da equipe"]') as HTMLButtonElement;
+  expect(drill).toBeTruthy();
+  await act(async()=>drill.click());
+  expect(host.querySelector('[role="dialog"]')).toBeTruthy();
   await click("Operacional");
   expect(host.textContent).toContain("Trabalhos executados");
   expect(host.textContent).not.toContain("Cobertura parcial");
