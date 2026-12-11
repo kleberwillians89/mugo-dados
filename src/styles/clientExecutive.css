@@ -65,3 +65,22 @@
 .orgHistoryChart{width:100%;max-height:300px;background:#fff;border:1px solid #e7eceb;border-radius:12px}
 .orgHistoryValues{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.orgHistoryValues>div{display:grid;gap:6px;padding:10px;border:1px solid #e7eceb;border-radius:7px}.orgHistoryValues span{font-size:11px;color:#647681}.orgHistoryValues strong{font-size:13px;color:#0c4160}
 @media(max-width:560px){.orgExecutive .orgExecutiveMetrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.orgExecutive .dashboardMetric{padding:12px;min-height:110px}.orgExecutive .dashboardMetric strong{font-size:19px}.orgHistoryAction{margin-left:0}.orgAttention{align-items:flex-start;flex-direction:column}.orgHistoryValues{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Executive overview: independent financial and operational panels. */
+.orgExecutiveDimension{display:grid;gap:20px;min-width:0}
+.orgExecutiveActions,.orgComparisonFooter{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap}
+.orgComparisonFooter{justify-content:space-between;margin:8px 0}
+.orgExecutiveComparison.is-limited{max-height:245px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;align-content:start}
+.orgExecutiveComparison.is-limited .orgExecutiveCompany{min-height:44px;padding-block:10px}
+.orgHistoryMiniGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.orgHistoryMini{display:grid;gap:8px;text-align:left;color:inherit;font:inherit;cursor:pointer;min-width:0;padding:14px}
+.orgHistoryMini:hover,.orgHistoryMini:focus-visible{border-color:#b79830}
+.orgHistoryMini>strong{font-size:13px}.orgHistoryMini>span{font-size:20px;font-weight:700;color:#0c4160}
+.orgHistoryMini>small{font-size:11px;color:#647681}.orgHistoryMini svg{width:100%;display:block}
+.orgScenarioTabs{display:flex;justify-content:flex-start;gap:8px;flex-wrap:wrap}
+.orgScenarioForm{min-width:0;display:grid;gap:10px;border:1px solid #dfe6e7;border-radius:12px;padding:14px 16px}
+.orgScenarioForm legend{font-size:14px;font-weight:700;padding:0 6px}
+.orgScenarioForm>small{display:block;font-size:12px;line-height:1.5;color:#647681}
+.orgScenarioAdd{display:flex;justify-content:flex-end;padding-top:4px}
+.orgScenarioAdd .ds-button{width:auto;min-width:0;max-width:100%;white-space:normal;font-size:13px;padding:8px 16px}
+@media(max-width:760px){.orgHistoryMiniGrid{grid-template-columns:1fr}.orgHistoryMini svg{max-height:145px}.orgScenarioForm{padding:12px}}
