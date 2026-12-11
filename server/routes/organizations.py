@@ -259,7 +259,7 @@ class FinanceChange(BaseModel):
 
 @router.get("/{organization_id}/finance")
 async def read_finance(organization_id: UUID, month: date, actor: str = Depends(finance_actor)):
-    from services.organization_finance import MonthlyFinance, calculate_month
+    from services.organization_finance import MonthlyFinance, calculate_month, calculate_commercial_month
     result = await _call("read_organization_finance", {
         "p_organization_id": str(organization_id), "p_actor_id": actor, "p_month": month.isoformat(),
     })
@@ -269,6 +269,20 @@ async def read_finance(organization_id: UUID, month: date, actor: str = Depends(
         snapshot = MonthlyFinance.model_validate_json(json.dumps(result["snapshot"]))
         if snapshot.month != month:
             raise ValueError()
+        level = result["access_level"]
+        if level not in ("aggregate", "read", "write") or type(result["writable"]) is not bool or (result["writable"] and level != "write"):
+            raise ValueError()
+        if level == "aggregate":
+            if result["workers"] or snapshot.workers or result["scope_token"] != "0"*32:
+                raise ValueError()
+            calculated = calculate_commercial_month(snapshot, company_ids={c["client_id"] for c in result["companies"]})
+            return {"organization_id": str(organization_id), "month": month.isoformat(),
+                    "access_level": level, "version": result["version"], "writable": False,
+                    "scope_token": "0"*32, "scope_changed": False,
+                    "companies": [{"client_id": c["client_id"], "name": c["name"]} for c in result["companies"]],
+                    "workers": [], "snapshot": {"month": month.isoformat(), "management_model": snapshot.management_model,
+                        "roster_reviewed": False, "workers": [], "companies": []},
+                    "calculated": calculated}
         calculated = calculate_month(snapshot,
             company_ids={c["client_id"] for c in result["companies"]},
             worker_ids={UUID(w["user_id"]) for w in result["workers"]})

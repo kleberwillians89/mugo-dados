@@ -13,7 +13,7 @@ SCOPE="a"*32
 URL="/api/organizations/"+ORG+"/finance?month="+MONTH
 HEADERS={"Authorization":"Bearer fixture","X-Client-Id":"foreign"}
 SNAP={"month":MONTH,"roster_reviewed":True,"companies":[{"client_id":"a","fee_cents":100000,"other_direct_cost_cents":0}],"workers":[]}
-RESULT={"organization_id":ORG,"month":MONTH,"version":1,"writable":True,"scope_token":SCOPE,"scope_changed":False,"companies":[{"client_id":"a","name":"A"}],"workers":[],"snapshot":SNAP}
+RESULT={"organization_id":ORG,"month":MONTH,"version":1,"access_level":"write","writable":True,"scope_token":SCOPE,"scope_changed":False,"companies":[{"client_id":"a","name":"A"}],"workers":[],"snapshot":SNAP}
 class FinanceRoutes(unittest.TestCase):
     def setUp(self):
         app=FastAPI()
@@ -61,3 +61,38 @@ class FinanceRoutes(unittest.TestCase):
             self.assertEqual(r.headers["Cache-Control"],"no-store")
             self.assertNotIn("confidential",r.text)
             self.assertNotIn("confidential",str(log.call_args_list))
+
+
+    def test_aggregate_projection_excludes_individual_and_derived_data(self):
+        snap = {**SNAP, "roster_reviewed": False, "management_model": "agency",
+                "companies": [{"client_id":"a","fee_cents":100000,"media_remuneration":"none",
+                               "other_direct_cost_cents":12000,"media_spend_cents":30000}]}
+        result = {**RESULT,"access_level":"aggregate","writable":False,"scope_token":"0"*32,
+                  "snapshot":snap,"unexpected_private_field":"secret salary"}
+        with patch.dict(os.environ,{routes.PILOT_ENV:ORG,"ORGANIZATION_FINANCE_PILOT_IDS":ORG}),patch.object(routes,"get_user_from_bearer",AsyncMock(return_value={"id":ACTOR})),patch.object(routes,"sb_rpc",AsyncMock(return_value=result)):
+            r=self.client.get(URL,headers=HEADERS)
+            self.assertEqual(r.status_code,200)
+            data=r.json(); calc=data["calculated"]; row=calc["companies"][0]
+            self.assertEqual(data["access_level"],"aggregate")
+            self.assertFalse(data["writable"])
+            self.assertEqual(data["snapshot"]["companies"],[])
+            self.assertEqual(data["workers"],[])
+            self.assertEqual(calc["external_revenue_cents"],100000)
+            self.assertEqual(row["other_direct_cost_cents"],12000)
+            for k in ("team_cost_cents","team_size","fte_bps","direct_cost_cents","margin_bps","contribution_cents"):
+                self.assertIsNone(row[k])
+            for k in ("external_margin_bps","external_contribution_cents","unallocated_cost_cents","unique_allocated_workers"):
+                self.assertIsNone(calc[k])
+            self.assertNotIn("secret salary",r.text)
+            self.assertNotIn("departments",row)
+
+    def test_missing_or_inconsistent_access_fails_closed(self):
+        invalid = [{k:v for k,v in RESULT.items() if k!="access_level"},
+                   {**RESULT,"access_level":"aggregate","writable":True},
+                   {**RESULT,"access_level":"aggregate","writable":False,"scope_token":"0"*32,
+                    "workers":[{"user_id":ACTOR,"name":"secret"}]}]
+        with patch.dict(os.environ,{routes.PILOT_ENV:ORG,"ORGANIZATION_FINANCE_PILOT_IDS":ORG}),patch.object(routes,"get_user_from_bearer",AsyncMock(return_value={"id":ACTOR})),patch.object(routes,"sb_rpc",AsyncMock(side_effect=invalid)):
+            for _ in invalid:
+                r=self.client.get(URL,headers=HEADERS)
+                self.assertEqual(r.status_code,503)
+                self.assertNotIn("secret",r.text)

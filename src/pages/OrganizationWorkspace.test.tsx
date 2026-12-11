@@ -168,3 +168,28 @@ it("compares ten agency clients by one measure, preserves selection across tabs 
   expect(host.querySelector(".orgExecutiveCompany[aria-pressed=true]")?.textContent).toContain("Cliente 0");
   expect(host.querySelector("table")).toBeNull();
 });
+
+it("keeps commercial-only access away from individual and payroll-derived indicators",async()=>{
+  vi.mocked(readFinance).mockImplementation(async(_actor,org,month)=>({organization_id:org,month,version:1,access_level:"aggregate",writable:false,snapshot:{management_model:"agency",roster_reviewed:false,workers:[],companies:[]},
+    calculated:{management_model:"agency",external_revenue_cents:1000000,portfolio_media_spend_cents:250000,companies:[{client_id:"shop1",fee_cents:1000000,own_revenue_cents:1000000,other_direct_cost_cents:20000,media_spend_cents:250000,contracted_work_count:15,team_cost_cents:null,margin_bps:null,team:[]}]}} as unknown as Awaited<ReturnType<typeof readFinance>>));
+  await show(<OrganizationWorkspace organization={org} userId="commercial"/>);
+  expect(host.textContent).toContain("Acesso financeiro gerencial");
+  expect(host.textContent).toContain("Receita própria");
+  expect(host.textContent).toContain("Outros custos diretos");
+  expect(host.textContent).not.toContain("Custo da equipe");
+  expect(host.textContent).not.toContain("Margem da carteira");
+  expect(host.textContent).not.toContain("Resultado direto");
+  expect(host.textContent).not.toContain("Simular cenário");
+  expect(host.querySelector('option[value="margin"]')).toBeNull();
+  expect(host.querySelector('button[aria-label="Detalhar Outros custos diretos"]')).toBeNull();
+  await click("Shopping 1");
+  expect(host.textContent).toContain("Fee mensal");
+  expect(host.textContent).not.toContain("Custo direto total");
+  await click("Evolução financeira ↗");
+  expect(host.querySelector('[role="dialog"] option[value="cost"]')).toBeNull();
+  expect(host.querySelector('[role="dialog"] option[value="result"]')).toBeNull();
+  await click("Operacional");
+  expect(host.textContent).not.toContain("Profissionais alocados");
+  expect(host.textContent).not.toContain("Dedicação equivalente (FTE)");
+  expect(host.textContent).toContain("Trabalhos contratados");
+});

@@ -232,3 +232,32 @@ def calculate_month(snapshot: MonthlyFinance, *, company_ids: set[str], worker_i
             "unallocated_fte_bps":unallocated_bps,"unallocated_known_cost_cents":unallocated_known,
             "unallocated_unknown_cost_workers":unallocated_unknown,
             "unallocated_cost_cents":unallocated_known if snapshot.roster_reviewed and not unallocated_unknown else None}
+
+
+def calculate_commercial_month(snapshot: MonthlyFinance, *, company_ids: set[str]) -> dict:
+    """Conservative aggregate projection: no payroll-derived values or counts."""
+    if snapshot.workers or snapshot.roster_reviewed or any(c.other_direct_cost_items is not None for c in snapshot.companies):
+        raise ValueError("individual data in commercial projection")
+    result = calculate_month(snapshot, company_ids=company_ids, worker_ids=set())
+    row_keys = ("client_id", "kind", "fee_cents", "other_direct_cost_cents",
+                "media_spend_cents", "media_remuneration", "media_rate_bps", "media_base_cents",
+                "media_revenue_cents", "own_revenue_cents", "planned_work_count",
+                "contracted_work_count", "target_margin_bps")
+    rows = [{k: r[k] for k in row_keys} for r in result["companies"]]
+    external = [r for r in rows if r["kind"] == "external"]
+    complete = bool(external) and all(r["kind"] != "unclassified" for r in rows) and all(r["own_revenue_cents"] is not None for r in external)
+    for row in rows:
+        row.update(team_size=None, fte_bps=None, unknown_cost_workers=None, team=[],
+                   team_cost_cents=None, direct_cost_cents=None, contribution_cents=None,
+                   margin_bps=None, other_direct_cost_items=None)
+    return {
+        "month": result["month"], "management_model": result["management_model"],
+        "roster_reviewed": False, "companies": rows,
+        "portfolio_direct_cost_cents": None,
+        "portfolio_media_spend_cents": result["portfolio_media_spend_cents"],
+        "external_media_revenue_cents": result["external_media_revenue_cents"],
+        "external_revenue_cents": sum(r["own_revenue_cents"] for r in external) if complete else None,
+        "external_direct_cost_cents": None, "external_contribution_cents": None,
+        "external_margin_bps": None, "internal_direct_cost_cents": None,
+        "unallocated_cost_cents": None, "unique_allocated_workers": None,
+    }
