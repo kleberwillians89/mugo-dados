@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from services.auth import get_user_from_bearer
 from services.ig_supabase import sb_rpc, mcp_safe_errors
+from services.organization_scenario_advice import AdviceRequest
 
 class OrganizationRoute(APIRoute):
     def get_route_handler(self):
@@ -29,14 +30,14 @@ class OrganizationRoute(APIRoute):
                 # Never echo invitation secrets or identity fields in validation errors.
                 raise HTTPException(422, "Confira os dados enviados.", headers={"Cache-Control": "no-store"}) from None
             except HTTPException as exc:
-                if request.url.path.endswith("/finance"):
+                if request.url.path.endswith(("/finance", "/scenario-advice")):
                     exc.headers = {**(exc.headers or {}), "Cache-Control": "no-store"}
                 raise
             except Exception:
                 # Unexpected finance exceptions may contain salary data in their
                 # messages, traceback locals or request context. Do not forward
                 # them to the general traceback/Sentry handler.
-                if request.url.path.endswith("/finance"):
+                if request.url.path.endswith(("/finance", "/scenario-advice")):
                     print("[organizations][finance] unexpected_failure")
                     raise HTTPException(503, "Dados financeiros indisponíveis. Consulte novamente.", headers={"Cache-Control": "no-store"}) from None
                 raise
@@ -240,7 +241,48 @@ async def executive(organization_id: UUID, month: date, actor: str = Depends(pil
     if result.get("organization_id") != str(organization_id) or result.get("month") != month.strftime("%Y-%m"):
         raise HTTPException(503, "Dashboard indisponível.")
     from services.rede_shopping_executive import scenario
-    return scenario(result, month)
+    result = scenario(result, month)
+    if result.get("demo_finance") is not None:
+        result["scenario_advice_available"] = _scenario_advice_allowed(str(organization_id), actor)
+    return result
+
+
+def _scenario_advice_allowed(org: str, actor: str) -> bool:
+    from services.rede_shopping_executive import ORGANIZATION_ID
+    from services.organization_provisioning import _uuid_set
+    return org == ORGANIZATION_ID and actor in _uuid_set("ORGANIZATION_SCENARIO_AI_DEMO_ACTOR_IDS")
+
+
+@router.post("/{organization_id}/scenario-advice")
+async def scenario_advice(organization_id: UUID, month: date, body: AdviceRequest, actor: str = Depends(pilot_actor)):
+    from services.rede_shopping_executive import scenario
+    from services.organization_scenario_advice import prepare, advise
+    if not _scenario_advice_allowed(str(organization_id), actor):
+        raise HTTPException(404, "Recurso indisponível.")
+    if month.day != 1 or not 2000 <= month.year <= 2100:
+        raise HTTPException(422, "Período inválido.")
+    result = await _call("read_organization_executive", {
+        "p_organization_id": str(organization_id), "p_actor_id": actor, "p_month": month.isoformat(),
+        "p_include_media": False,
+    })
+    # Never accept a browser-supplied reference, real portfolio or injected
+    # demo_finance key from the RPC. Regenerate after exact scope validation.
+    result.pop("demo_finance", None)
+    result = scenario(result, month)
+    if "demo_finance" not in result:
+        raise HTTPException(403, "Acesso não autorizado.")
+    try:
+        payload = prepare(result["demo_finance"], body)
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(422, "Revise as premissas do cenário.") from None
+    try:
+        answer = await advise(payload)
+    except Exception as exc:
+        if getattr(exc, "code", None) == "AI_RATE_LIMIT":
+            raise HTTPException(429, "Limite de consultas atingido. Tente novamente mais tarde.") from None
+        raise HTTPException(503, "Consulta à IA indisponível.") from None
+    return {"organization_id": str(organization_id), "month": month.strftime("%Y-%m"),
+            "advice": answer.model_dump()}
 
 
 async def finance_actor(organization_id: UUID, authorization: str | None = Header(default=None)) -> str:

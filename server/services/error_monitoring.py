@@ -50,7 +50,7 @@ def before_send(event: Dict[str, Any], hint: Optional[Dict[str, Any]] = None) ->
     for path in (url, event.get("transaction", "")):
         if isinstance(path, str):
             clean = path.split("?", 1)[0].rstrip("/")
-            if "/api/organizations/" in clean and clean.endswith("/finance"):
+            if "/api/organizations/" in clean and clean.endswith(("/finance", "/scenario-advice")):
                 return None
     if isinstance(request, dict):
         request.pop("data", None)

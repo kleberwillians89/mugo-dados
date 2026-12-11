@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import {act} from "react";
 import {createRoot,type Root} from "react-dom/client";
-import {beforeEach,afterEach,it,expect} from "vitest";
+import {beforeEach,afterEach,it,expect,vi} from "vitest";
+import {consultScenario} from "../../app/organizationScenarioAdvice";
+vi.mock("../../app/organizationScenarioAdvice",async(importOriginal)=>({...await importOriginal<typeof import("../../app/organizationScenarioAdvice")>(),consultScenario:vi.fn()}));
 import OrganizationScenario from "./OrganizationScenario";
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 let host:HTMLDivElement,root:Root;
 const base=[{id:"a",team:100000,other:20000,media:50000},{id:"b",team:200000,other:10000,media:60000}];
 const companies=[{client_id:"a",name:"Unidade A"},{client_id:"b",name:"Unidade B"}];
-beforeEach(()=>{host=document.createElement("div");document.body.appendChild(host);root=createRoot(host);});
+beforeEach(()=>{vi.mocked(consultScenario).mockReset();host=document.createElement("div");document.body.appendChild(host);root=createRoot(host);});
 afterEach(()=>{act(()=>root.unmount());host.remove();});
 const setValue=async(el:HTMLInputElement|HTMLSelectElement,v:string)=>{
  const proto=el instanceof HTMLInputElement?HTMLInputElement.prototype:HTMLSelectElement.prototype;
@@ -82,4 +84,44 @@ it("withholds comparison if removing a prerequisite makes either alternative inv
  await click("Editar cenário A (1)");
  await click("Reiniciar cenário");
  expect(host.querySelector('table[aria-label="Comparação consolidada"]')).not.toBeNull();
+});
+
+it("only requests AI on explicit consent; a scenario change aborts and invalidates the old answer",async()=>{
+ const access={org:"9e5a0000-0000-4000-8000-000000000001",userId:"viewer"};
+ let resolve!:(value:Awaited<ReturnType<typeof consultScenario>>)=>void;
+ vi.mocked(consultScenario).mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));
+ await act(async()=>root.render(<OrganizationScenario month="2026-12" base={base} companies={companies} adviceAccess={access} onClose={()=>{}}/>));
+ expect(host.textContent).not.toContain("Consultar Mugô IA");
+ await setValue(host.querySelector("input")!,"500");
+ await click("Adicionar ao cenário");
+ const button=()=>[...host.querySelectorAll("button")].find(b=>b.textContent==="Consultar Mugô IA")!;
+ expect(button().disabled).toBe(true);
+ expect(consultScenario).not.toHaveBeenCalled();
+ await act(async()=>host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+ expect(button().disabled).toBe(false);
+ await click("Consultar Mugô IA");
+ expect(consultScenario).toHaveBeenCalledTimes(1);
+ const args=vi.mocked(consultScenario).mock.calls[0];
+ expect(args.slice(0,4)).toEqual(["viewer",access.org,"2026-12",1]);
+ expect(args[4][0]).toMatchObject({kind:"hire",amount:50000});
+ expect(args[5]).toBeNull();
+ await setValue(host.querySelector("select")!,"3");
+ expect(args[6].aborted).toBe(true);
+ await act(async()=>resolve({leitura:"Resposta antiga",riscos:"r",premissas:"p",proximos_passos:"s"}));
+ expect(host.textContent).not.toContain("Resposta antiga");
+ expect(button().disabled).toBe(true);
+ vi.mocked(consultScenario).mockResolvedValueOnce({leitura:"Análise atual",riscos:"r",premissas:"p",proximos_passos:"s"});
+ await act(async()=>host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+ await click("Consultar Mugô IA");
+ expect(host.textContent).toContain("Análise atual");
+ expect(host.textContent).not.toContain("Consultar Mugô IA");
+ await click("Reiniciar cenário");
+ expect(host.textContent).not.toContain("Análise atual");
+});
+it("never exposes a consultation in a scenario without the separately authorized capability",async()=>{
+ await act(async()=>root.render(<OrganizationScenario month="2026-12" base={base} companies={companies} onClose={()=>{}}/>));
+ await setValue(host.querySelector("input")!,"500");
+ await click("Adicionar ao cenário");
+ expect(host.textContent).not.toContain("Consultar Mugô IA");
+ expect(consultScenario).not.toHaveBeenCalled();
 });

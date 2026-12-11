@@ -1,5 +1,6 @@
 import {useState} from "react";
 import Drawer from "../Drawer";
+import OrganizationScenarioAdvice from "./OrganizationScenarioAdvice";
 import {simulateScenario,compareScenarios,scenarioLabels,type ScenarioKind,type ScenarioAction,type ScenarioBase} from "../../app/organizationScenario";
 
 const money=(n:number|null)=>n===null?"—":(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -7,7 +8,7 @@ const difference=(a:number|null,b:number|null)=>a===null||b===null?null:b-a;
 const signed=(n:number|null)=>n!==null&&n>0?"+"+money(n):money(n);
 const measures=[["team","Custo mensal da equipe"],["other","Outras despesas mensais"],["direct","Custo direto mensal"],["extra","Custos extraordinários (uma vez)"],["periodDirect","Custo direto no período"],["media","Investimento mensal em mídia"],["periodMedia","Investimento em mídia no período"]] as const;
 
-export default function OrganizationScenario({month,base,companies,onClose}:{month:string;base:ScenarioBase[];companies:{client_id:string;name:string}[];onClose:()=>void}){
+export default function OrganizationScenario({month,base,companies,onClose,adviceAccess}:{month:string;base:ScenarioBase[];companies:{client_id:string;name:string}[];onClose:()=>void;adviceAccess?:{org:string;userId:string}}){
  const [months,setMonths]=useState(1);
  const [kind,setKind]=useState<ScenarioKind>("hire");
  const [company,setCompany]=useState(companies[0]?.client_id??"");
@@ -75,5 +76,8 @@ export default function OrganizationScenario({month,base,companies,onClose}:{mon
  <div className="usersScroll"><table className="ds-table usersTable" aria-label="Comparação por unidade"><thead><tr><th>Unidade</th><th>Indicador no período</th><th>Referência</th><th>Cenário A</th><th>Cenário B</th><th>B − A</th></tr></thead><tbody>{comparison.units.map(u=><tr key={u.id+":direct"}><th scope="row">{name(u.id)}</th><td>Custo direto</td><td>{money(u.reference.periodDirect)}</td><td>{money(u.a.periodDirect)}</td><td>{money(u.b.periodDirect)}</td><td>{signed(u.deltaBA.periodDirect)}</td></tr>)}{comparison.units.map(u=><tr key={u.id+":media"}><th scope="row">{name(u.id)}</th><td>Mídia</td><td>{money(u.reference.periodMedia)}</td><td>{money(u.a.periodMedia)}</td><td>{money(u.b.periodMedia)}</td><td>{signed(u.deltaBA.periodMedia)}</td></tr>)}</tbody></table></div>
  <p>Alternativas em memória. Ao fechar o simulador ou trocar de competência, ambas são descartadas.</p>
  </>:null}</section>:null}
+ {adviceAccess&&(compare?comparison:result)&&(alternatives.A.length>0||(compare&&alternatives.B.length>0))?
+ <OrganizationScenarioAdvice key={JSON.stringify([adviceAccess,month,months,alternatives.A,compare?alternatives.B:null])}
+ access={adviceAccess} month={month} months={months} a={alternatives.A} b={compare?alternatives.B:null}/>:null}
  </div></Drawer>;
 }

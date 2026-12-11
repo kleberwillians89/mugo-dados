@@ -161,7 +161,7 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
      {onOpenCompany&&operationalClientIds.includes(detail.client_id)?<button type="button" className="ds-button" onClick={()=>onOpenCompany(detail.client_id)}>Acessar Dashboard da empresa</button>:null}
    </article>:null}
  </section>
- {scenarioOpen&&canSimulate&&tab==="finance"&&result.demo_finance?<OrganizationScenario month={month} base={scenarioBase(result.demo_finance.companies)} companies={rows} onClose={()=>setScenarioOpen(false)}/>:null}
+ {scenarioOpen&&canSimulate&&tab==="finance"&&result.demo_finance?<OrganizationScenario month={month} base={scenarioBase(result.demo_finance.companies)} companies={rows} adviceAccess={result.scenario_advice_available===true?{org,userId}:undefined} onClose={()=>setScenarioOpen(false)}/>:null}
  {historyOpen&&financial?<OrganizationHistory key={commercialOnly?"commercial":"full"} commercialOnly={commercialOnly} org={org} userId={userId} month={month} demo={demo} agency={agency} current={financial} onClose={()=>setHistoryOpen(false)}/>:null}
  {costDetail&&financial&&!commercialOnly?<OrganizationCostDetail key={costDetail.kind+":"+costDetail.company+":"+costDetail.external} kind={costDetail.kind} rows={costDetail.company?activeCostRows.filter(r=>r.client_id===costDetail.company):costDetail.external?costRows.filter(r=>r.kind==="external"):costRows} companyName={costDetail.company?rows.find(c=>c.client_id===costDetail.company)?.name??"Empresa":costDetail.external?"Contratos externos da competência":"Toda a carteira da competência"} demo={demo} reviewed={reviewed} onClose={()=>setCostDetail(null)}/>:null}
  </>;
