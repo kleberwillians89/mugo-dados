@@ -3,6 +3,8 @@ import {readOrganizationExecutive,type ExecutiveSnapshot} from "../../app/organi
 import {readFinance,type FinanceMonth,type FinanceRow} from "../../app/organizationFinance";
 import "../../styles/clientExecutive.css";
 import OrganizationHistory from "./OrganizationHistory";
+import OrganizationScenario from "./OrganizationScenario";
+import {scenarioBase} from "../../app/organizationScenario";
 import OrganizationCostDetail,{total,type CostDetailKind} from "./OrganizationCostDetail";
 
 const money=(v:number|null|undefined)=>v==null?"—":(v/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -33,6 +35,7 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
  const [ascending,setAscending]=useState(false);
  const [query,setQuery]=useState("");
  const [historyOpen,setHistoryOpen]=useState(false);
+ const [scenarioOpen,setScenarioOpen]=useState(false);
  const [attentionOnly,setAttentionOnly]=useState(false);
  const [costDetail,setCostDetail]=useState<{kind:CostDetailKind;company?:string;external?:boolean}|null>(null);
  useEffect(()=>{
@@ -51,6 +54,8 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
  const financial=result.demo_finance??authorized?.calculated;
  const model=financial?.management_model??authorized?.snapshot.management_model??null;
  const agency=model==="agency",network=model==="network";
+ // Real data is deliberately excluded until backend financial granularity is enforced.
+ const canSimulate=demo&&network&&org==="9e5a0000-0000-4000-8000-000000000001";
  const tab=financial&&view==="finance"?"finance":"operation";
  const rows=result.clients.filter(c=>c.status==="active"&&c.metrics);
  const financialRow=(id:string)=>financial?.companies.find(c=>c.client_id===id);
@@ -100,6 +105,7 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
    <button type="button" className={"ds-button"+(tab==="finance"?" is-primary":"")} aria-pressed={tab==="finance"} onClick={()=>{onView("finance");setMeasureId("");setCostDetail(null);setAttentionOnly(false);}}>Financeiro</button>
    <button type="button" className={"ds-button"+(tab==="operation"?" is-primary":"")} aria-pressed={tab==="operation"} onClick={()=>{onView("operation");setMeasureId("");setCostDetail(null);setAttentionOnly(false);}}>Operacional</button>
    {tab==="finance"?<button type="button" className="ds-button orgHistoryAction" onClick={()=>setHistoryOpen(true)}>Evolução financeira ↗</button>:null}
+   {tab==="finance"&&canSimulate?<button type="button" className="ds-button" onClick={()=>{setHistoryOpen(false);setCostDetail(null);setScenarioOpen(true);}}>Simular cenário ↗</button>:null}
  </div>:null}
  <section className="dashboardSection" aria-label="Visão consolidada">
    <header><div><span>01 / GESTÃO DA CARTEIRA</span><h2>{tab==="finance"?"Indicadores financeiros":"Indicadores operacionais"}</h2></div><small>{rows.length} empresas ativas{model?" · "+(agency?"Agência":"Rede de empresas"):""}</small></header>
@@ -152,6 +158,7 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
      {onOpenCompany&&operationalClientIds.includes(detail.client_id)?<button type="button" className="ds-button" onClick={()=>onOpenCompany(detail.client_id)}>Acessar Dashboard da empresa</button>:null}
    </article>:null}
  </section>
+ {scenarioOpen&&canSimulate&&tab==="finance"&&result.demo_finance?<OrganizationScenario month={month} base={scenarioBase(result.demo_finance.companies)} companies={rows} onClose={()=>setScenarioOpen(false)}/>:null}
  {historyOpen&&financial?<OrganizationHistory org={org} userId={userId} month={month} demo={demo} agency={agency} current={financial} onClose={()=>setHistoryOpen(false)}/>:null}
  {costDetail&&financial?<OrganizationCostDetail key={costDetail.kind+":"+costDetail.company+":"+costDetail.external} kind={costDetail.kind} rows={costDetail.company?activeCostRows.filter(r=>r.client_id===costDetail.company):costDetail.external?costRows.filter(r=>r.kind==="external"):costRows} companyName={costDetail.company?rows.find(c=>c.client_id===costDetail.company)?.name??"Empresa":costDetail.external?"Contratos externos da competência":"Toda a carteira da competência"} demo={demo} reviewed={reviewed} onClose={()=>setCostDetail(null)}/>:null}
  </>;

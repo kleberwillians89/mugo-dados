@@ -190,3 +190,8 @@ interpoladas. A carteira pode mudar entre competências. Rede Shopping
 usa uma série sintética determinística coerente com os totais mensais,
 preservando a referência de dezembro. Nenhum registro histórico fictício
 é gravado no banco. A série não significa previsão.
+
+
+### Simulador de cenários — primeira fatia demonstrativa
+
+Somente a Rede Shopping reservada, a partir da resposta sintética autorizada, tem acesso ao Drawer. O cálculo puro em centavos usa custos alocados da competência, nunca o cadastro de profissionais reais. Alterações combináveis de contratação/desligamento (valores informados, sem alterar pessoas ou FTE), aumento/redução de equipe, transferência entre unidades, outras despesas, mídia e custo extraordinário único. Horizonte explícito de 1 a 12 meses com repetição constante das premissas. Compara referência e cenário, inclusive custo direto por unidade, sem confundir mídia com custo direto. Valores ausentes não são zero; saldos negativos e transferências inválidas são rejeitados. Nenhum RPC adicional, persistência, IA ou efeitos operacionais. Fechar ou trocar competência/contexto descarta o cenário. Ações nominais, agência real, comparação entre dois cenários independentes e permissões financeiras granulares permanecem pendentes.
