@@ -43,6 +43,7 @@ describe("Organization workspace",()=>{
     expect(host.textContent).toContain("Refações solicitadas pelo cliente");
     expect(host.textContent).not.toContain("Aprovados × alterações");
     expect(host.textContent).not.toContain("Fee mensal");
+    expect(host.textContent).not.toContain("Simular cenário");
     await click("Shopping 1");
     expect(host.textContent).toContain("Detalhe gerencial · somente leitura");
     expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
@@ -123,6 +124,12 @@ it("shows a clearly labelled synthetic portfolio without consulting private fina
   expect(host.textContent).toContain("Ambiente demonstrativo · dados fictícios");
   expect(host.textContent).toContain("Indicadores financeiros");
   expect(host.textContent).not.toContain("Receita própria");
+  await click("Simular cenário ↗");
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Impacto na carteira");
+  expect(readFinance).not.toHaveBeenCalled();
+  await click("Operacional");
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  await click("Financeiro");
   const drill=host.querySelector('button[aria-label="Detalhar Custo da equipe"]') as HTMLButtonElement;
   expect(drill).toBeTruthy();
   await act(async()=>drill.click());
@@ -150,6 +157,7 @@ it("compares ten agency clients by one measure, preserves selection across tabs 
   await show(<OrganizationWorkspace organization={org} userId="admin"/>);
   expect(host.textContent).toContain("Indicadores financeiros");
   expect(host.querySelectorAll(".orgExecutiveCompany")).toHaveLength(10);
+  expect(host.textContent).not.toContain("Simular cenário");
   expect(host.querySelector(".orgExecutiveTrack.is-diverging")).not.toBeNull();
   expect(host.querySelector(".orgExecutiveCompany:last-child")?.textContent).toContain("Cliente 9");
   await click("Cliente 0");

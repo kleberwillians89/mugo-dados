@@ -102,8 +102,8 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
  return <>
  {demo?<p role="status"><strong>Ambiente demonstrativo · dados fictícios.</strong> Cenário ilustrativo da rede por competência, não representa registros financeiros editáveis.</p>:null}
  {financial?<div className="usersToolbar orgExecutiveTabs" role="group" aria-label="Visão gerencial">
-   <button type="button" className={"ds-button"+(tab==="finance"?" is-primary":"")} aria-pressed={tab==="finance"} onClick={()=>{onView("finance");setMeasureId("");setCostDetail(null);setAttentionOnly(false);}}>Financeiro</button>
-   <button type="button" className={"ds-button"+(tab==="operation"?" is-primary":"")} aria-pressed={tab==="operation"} onClick={()=>{onView("operation");setMeasureId("");setCostDetail(null);setAttentionOnly(false);}}>Operacional</button>
+   <button type="button" className={"ds-button"+(tab==="finance"?" is-primary":"")} aria-pressed={tab==="finance"} onClick={()=>{onView("finance");setMeasureId("");setCostDetail(null);setScenarioOpen(false);setAttentionOnly(false);}}>Financeiro</button>
+   <button type="button" className={"ds-button"+(tab==="operation"?" is-primary":"")} aria-pressed={tab==="operation"} onClick={()=>{onView("operation");setMeasureId("");setCostDetail(null);setScenarioOpen(false);setAttentionOnly(false);}}>Operacional</button>
    {tab==="finance"?<button type="button" className="ds-button orgHistoryAction" onClick={()=>setHistoryOpen(true)}>Evolução financeira ↗</button>:null}
    {tab==="finance"&&canSimulate?<button type="button" className="ds-button" onClick={()=>{setHistoryOpen(false);setCostDetail(null);setScenarioOpen(true);}}>Simular cenário ↗</button>:null}
  </div>:null}
