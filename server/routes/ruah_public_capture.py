@@ -18,6 +18,8 @@ ALLOWED_ORIGINS = {"https://ruahparfums.com.br", "https://www.ruahparfums.com.br
 EXPECTED_HOSTS = {"ruahparfums.com.br", "www.ruahparfums.com.br"}
 CAMPAIGN = "ruah_black_friday_2026"
 MAX_BODY = 8192
+WELCOME_TEMPLATE = "ruah_boas_vindas_cadastro"
+RUAH_SELECTION_URL = "https://ruahparfums.com.br/collections/all"
 QUIZ_PROFILES = {"citrico": "Cítricos", "floral": "Florais", "amadeirado": "Amadeirados", "doce": "Doces"}
 logger = logging.getLogger(__name__)
 
@@ -39,7 +41,7 @@ async def _send_quiz_selection(client_id: str, phone: str, name: str, profile: s
             return
         await whatsapp_transport.send_template(
             client_id, number_id=number_id, to=to, template=template, language="pt_BR",
-            params=[name.split()[0], profile],
+            params=[name.split()[0], RUAH_SELECTION_URL if template == WELCOME_TEMPLATE else profile],
         )
     except Exception as exc:
         # Capture is already committed. Do not repeat an unconfirmed provider send.
@@ -139,6 +141,10 @@ async def _receive(request: Request, *, env_prefix: str, campaign: str, origin: 
     except lead_capture.LeadCaptureError as exc:
         raise HTTPException(exc.status, exc.message) from None
     duplicate = bool(result.get("duplicate"))
-    if requested_selection and not duplicate and background_tasks is not None and profile is not None:
+    template = os.getenv("RUAH_QUIZ_WHATSAPP_TEMPLATE", "").strip()
+    can_send_selection = requested_selection and (
+        template != WELCOME_TEMPLATE or form.get("consent_whatsapp") == "sim"
+    )
+    if can_send_selection and not duplicate and background_tasks is not None and profile is not None:
         background_tasks.add_task(_send_quiz_selection, client_id, phone, name, profile)
     return {"ok": True, "accepted": True, "duplicate": duplicate}
