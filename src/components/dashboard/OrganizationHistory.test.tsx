@@ -30,3 +30,15 @@ it("loads demonstration history without a real finance request",async()=>{
  expect(host.textContent).toContain("não representa histórico real");
  expect(host.textContent).not.toContain("Receita própria");
 });
+
+it("renders three inline charts from one authorized series and opens detail without another fetch",async()=>{
+ vi.mocked(readOrganizationExecutive).mockResolvedValue({demo_finance:{...current,management_model:"network",companies:[{team_cost_cents:80000,other_direct_cost_cents:20000}]}} as unknown as Awaited<ReturnType<typeof readOrganizationExecutive>>);
+ await act(async()=>root.render(<OrganizationHistory org="demo" userId="u" month="2026-12" demo agency={false} current={{...current,management_model:"network"}} inline onClose={()=>{}}/>));
+ expect(host.querySelectorAll(".orgHistoryMini")).toHaveLength(3);
+ expect(readOrganizationExecutive).toHaveBeenCalledTimes(5);
+ expect(host.querySelector('[role="dialog"]')).toBeNull();
+ await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="Aprofundar Custo da equipe"]')!.click());
+ expect(host.querySelector('[role="dialog"] select')?.getAttribute("value")??(host.querySelector('[role="dialog"] select') as HTMLSelectElement).value).toBe("team");
+ expect(readOrganizationExecutive).toHaveBeenCalledTimes(5);
+ expect(readFinance).not.toHaveBeenCalled();
+});

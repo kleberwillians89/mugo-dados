@@ -15,7 +15,7 @@ vi.mock("../app/organizations",()=>api);
 vi.mock("../components/dashboard/OrganizationFinance",()=>({default:()=>null,OrganizationFinanceCadastro:()=>null}));
 vi.mock("../app/organizationFinance",()=>({readFinance:vi.fn().mockRejectedValue(new Error("denied"))}));
 vi.mock("../components/data/PageHeader",()=>({default:({title,controls}:{title:string;controls:React.ReactNode})=><header><h1>{title}</h1>{controls}</header>}));
-vi.mock("../components/Drawer",()=>({default:({open,children}:{open:boolean;children:React.ReactNode})=>open?<div role="dialog">{children}</div>:null}));
+vi.mock("../components/Drawer",()=>({default:({open,children,onClose}:{open:boolean;children:React.ReactNode;onClose:()=>void})=>open?<div role="dialog"><button onClick={onClose}>Fechar</button>{children}</div>:null}));
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 let host:HTMLDivElement,root:Root;
 const org={organization_id:"org-a",name:"Rede Modelo",role:"organization_admin" as const};
@@ -29,7 +29,7 @@ beforeEach(()=>{
 });
 afterEach(()=>{act(()=>root.unmount());host.remove();vi.resetAllMocks();});
 const show=async(node:React.ReactNode)=>{await act(async()=>root.render(node));await act(async()=>{});};
-const click=async(label:string)=>{const btn=[...host.querySelectorAll("button")].find(b=>b.textContent===label||b.querySelector(".orgExecutiveCompanyName")?.textContent===label);expect(btn).toBeTruthy();await act(async()=>btn!.click());};
+const click=async(label:string,scope:ParentNode=host)=>{const btn=[...scope.querySelectorAll("button")].find(b=>b.textContent===label||b.querySelector(".orgExecutiveCompanyName")?.textContent===label);expect(btn).toBeTruthy();await act(async()=>btn!.click());};
 describe("Organization workspace",()=>{
   it("manager sees portfolio only, without fetching the roster or operational state",async()=>{
     await show(<OrganizationWorkspace organization={{...org,role:"organization_manager"}} userId="manager"/>);
@@ -127,45 +127,56 @@ it("shows a clearly labelled synthetic portfolio without consulting private fina
   await click("Simular cenário ↗");
   expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Impacto na carteira");
   expect(readFinance).not.toHaveBeenCalled();
-  await click("Operacional");
+  expect(host.textContent).toContain("Indicadores operacionais");
+  await click("Fechar");
   expect(host.querySelector('[role="dialog"]')).toBeNull();
-  await click("Financeiro");
   const drill=host.querySelector('button[aria-label="Detalhar Custo da equipe"]') as HTMLButtonElement;
   expect(drill).toBeTruthy();
   await act(async()=>drill.click());
   expect(host.querySelector('[role="dialog"]')).toBeTruthy();
-  await click("Operacional");
+  await click("Fechar");
   expect(host.textContent).toContain("Trabalhos executados");
   expect(host.textContent).not.toContain("Cobertura parcial");
   expect(readFinance).not.toHaveBeenCalled();
-  await click("Shopping 2");
+  const operational=host.querySelector('[aria-label="Carteira operacional"]')!;
+  await click("Shopping 2",operational);
   expect(host.textContent).toContain("25 acima do planejamento");
   await click("Analisar ↗");
-  expect(host.querySelectorAll(".orgExecutiveCompany")).toHaveLength(1);
-  expect(host.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Shopping 2");
+  expect(operational.querySelectorAll(".orgExecutiveCompany")).toHaveLength(1);
+  expect(operational.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Shopping 2");
   await click("Ver todas");
-  expect(host.querySelectorAll(".orgExecutiveCompany")).toHaveLength(2);
+  expect(operational.querySelectorAll(".orgExecutiveCompany")).toHaveLength(2);
   expect(host.textContent).not.toContain("Margem");
   expect(host.textContent).not.toContain("Acessar Dashboard da empresa");
 });
 
-it("compares ten agency clients by one measure, preserves selection across tabs and hides unknown margin",async()=>{
+it("compares ten agency clients in independent panels with scroll, expansion and unknown margin",async()=>{
   const ids=Array.from({length:10},(_,i)=>"client-"+i);
   api.readOrganizationExecutive.mockImplementationOnce((_actor,org,month)=>Promise.resolve({organization_id:org,month,
     clients:ids.map((id,i)=>({client_id:id,name:"Cliente "+i,status:"active",metrics:{registered_deliveries:i+1,registered_client_requests:i,unclassified_completed_tasks:0,media_spend_cents:null,coverage:"partial"}}))}));
   vi.mocked(readFinance).mockImplementationOnce(async(_actor,org,month)=>({organization_id:org,month,snapshot:{management_model:"agency",roster_reviewed:true},calculated:{management_model:"agency",companies:ids.map((id,i)=>({client_id:id,fee_cents:2000000,media_spend_cents:5000000,media_revenue_cents:750000,own_revenue_cents:2750000,margin_bps:i===0?-500:i===9?null:i*100,team_size:5,fte_bps:25000,contracted_work_count:45})),external_revenue_cents:27500000,unique_allocated_workers:8}} as unknown as Awaited<ReturnType<typeof readFinance>>));
   await show(<OrganizationWorkspace organization={org} userId="admin"/>);
   expect(host.textContent).toContain("Indicadores financeiros");
-  expect(host.querySelectorAll(".orgExecutiveCompany")).toHaveLength(10);
+  const fin=host.querySelector('[aria-label="Carteira financeira"]')!;
+  const op=host.querySelector('[aria-label="Carteira operacional"]')!;
+  expect(fin.querySelectorAll(".orgExecutiveCompany")).toHaveLength(10);
+  expect(op.querySelectorAll(".orgExecutiveCompany")).toHaveLength(10);
+  expect(fin.querySelector(".orgExecutiveComparison.is-limited")).not.toBeNull();
+  expect(op.querySelector(".orgExecutiveComparison.is-limited")).not.toBeNull();
+  await click("Expandir",fin);
+  expect(fin.querySelector(".orgExecutiveComparison.is-limited")).toBeNull();
+  expect(op.querySelector(".orgExecutiveComparison.is-limited")).not.toBeNull();
+  await click("Recolher",fin);
   expect(host.textContent).not.toContain("Simular cenário");
   expect(host.querySelector(".orgExecutiveTrack.is-diverging")).not.toBeNull();
   expect(host.querySelector(".orgExecutiveCompany:last-child")?.textContent).toContain("Cliente 9");
-  await click("Cliente 0");
-  expect(host.textContent).toContain("Receita adicional sobre mídia");
-  await click("Operacional");
-  expect(host.textContent).toContain("Trabalhos contratados");
-  expect(host.textContent).not.toContain("Receita própria total");
-  expect(host.querySelector(".orgExecutiveCompany[aria-pressed=true]")?.textContent).toContain("Cliente 0");
+  await click("Cliente 0",fin);
+  expect(fin.textContent).toContain("Receita adicional sobre mídia");
+  await click("Cliente 8",op);
+  expect(op.textContent).toContain("Trabalhos contratados");
+  expect(op.textContent).not.toContain("Receita própria total");
+  expect(fin.querySelector(".orgExecutiveCompany[aria-pressed=true]")?.textContent).toContain("Cliente 0");
+  expect(op.querySelector(".orgExecutiveCompany[aria-pressed=true]")?.textContent).toContain("Cliente 8");
   expect(host.querySelector("table")).toBeNull();
 });
 
@@ -188,7 +199,8 @@ it("keeps commercial-only access away from individual and payroll-derived indica
   await click("Evolução financeira ↗");
   expect(host.querySelector('[role="dialog"] option[value="cost"]')).toBeNull();
   expect(host.querySelector('[role="dialog"] option[value="result"]')).toBeNull();
-  await click("Operacional");
+  await click("Fechar");
+  await click("Shopping 1",host.querySelector('[aria-label="Carteira operacional"]')!);
   expect(host.textContent).not.toContain("Profissionais alocados");
   expect(host.textContent).not.toContain("Dedicação equivalente (FTE)");
   expect(host.textContent).toContain("Trabalhos contratados");
