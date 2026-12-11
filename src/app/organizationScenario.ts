@@ -49,3 +49,21 @@ export function simulateScenario(base:ScenarioBase[],actions:ScenarioAction[],mo
  }
  return {base:scenarioTotals(original,months),projected:scenarioTotals(units,months),units:units.map(u=>({id:u.id,base:scenarioTotals(original.filter(v=>v.id===u.id),months),projected:scenarioTotals([u],months)}))};
 }
+
+
+export type ScenarioComparison = ReturnType<typeof compareScenarios>;
+export function compareScenarios(base:ScenarioBase[],a:ScenarioAction[],b:ScenarioAction[],months:number){
+ // Each alternative starts at the same unmodified competence; neither is
+ // applied to the other's output. An invalid alternative cannot be ranked.
+ const first=simulateScenario(base,a,months),second=simulateScenario(base,b,months);
+ const diff=(x:number|null,y:number|null)=>x===null||y===null?null:y-x;
+ const delta=(x:typeof first.projected,y:typeof first.projected)=>{
+   return {team:diff(x.team,y.team),other:diff(x.other,y.other),media:diff(x.media,y.media),
+           extra:diff(x.extra,y.extra),direct:diff(x.direct,y.direct),
+           periodDirect:diff(x.periodDirect,y.periodDirect),periodMedia:diff(x.periodMedia,y.periodMedia)};
+ };
+ return {reference:first.base,a:first.projected,b:second.projected,deltaA:delta(first.base,first.projected),
+   deltaB:delta(first.base,second.projected),deltaBA:delta(first.projected,second.projected),
+   units:first.units.map((u,i)=>({id:u.id,reference:u.base,a:u.projected,b:second.units[i].projected,
+     deltaBA:delta(u.projected,second.units[i].projected)}))};
+}
