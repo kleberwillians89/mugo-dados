@@ -90,13 +90,13 @@ resolvida antes do aceite comercial.
 
 ## Rede Shopping — demonstração exclusivamente sintética
 
-Cenário fixo de leitura, identificado na interface em todas as competências.
+Cenário determinístico de leitura por competência, identificado na interface como fictício.
 Somente o UUID reservado da Rede Shopping com exatamente as duas unidades
 ativas reservadas pode recebê-lo, e somente depois da autorização normal
 do RPC gerencial. Nenhuma linha é gravada em cadastro financeiro, nenhuma
 identidade real é usada, nenhum acesso é concedido, e nenhuma chamada de
 mídia é efetuada. O cálculo usa a função financeira existente sobre oito
-profissionais fictícios em memória, retornando apenas agregados. A origem
+profissionais fictícios em memória, retornando agregados e detalhes sintéticos. A origem
 fictícia nunca é aplicada a uma carteira real ou mista. Os valores reais
 não preenchidos continuam ausentes; o financeiro real depende de sua
 autorização explícita. O cenário demonstra a comparação do escopo
@@ -142,3 +142,70 @@ contratual; não é substituída automaticamente. A evidência dos provedores
 aparece separadamente no detalhe financeiro e no comparativo.
 
 A leitura dos gastos reais exige a flag financeira e autorização financeira explícita revalidada no mesmo snapshot SQL; a função gerencial por padrão não retorna gastos.
+
+## Aprofundamento gerencial — próxima revisão
+
+Os cartões de equipe, outros custos e custos diretos abrem o Drawer
+existente, com composição em gráfico de rosca e detalhamento por
+categoria. O escopo do consolidado acompanha a competência financeira,
+inclusive rótulos históricos. Um único setor de custo declarado por
+profissional na competência evita distribuir o mesmo custo duas vezes;
+não se inferem setores pelas permissões ou pelos departamentos operacionais.
+A discriminação opcional das despesas deve reconciliar exatamente com o
+total, e não inclui equipe nem verba de mídia. Os registros legados
+agregados continuam válidos; ausência não é zero. Os campos opcionais
+usam o snapshot JSON existente, sem nova migration.
+
+A Rede Shopping recebe nomes fictícios e despesas discriminadas,
+mantendo o isolamento reservado. A interface não expõe detalhamento
+nominal real nesta revisão: a autorização financeira atual é integral,
+não segregada por granularidade; o financeiro real continua desabilitado.
+Antes de habilitá-lo será necessário implementar autorização efetiva no
+backend para leitura agregada versus individual (inclusive considerar
+inferência em setores de uma única pessoa). Esta entrega não promete
+essa separação.
+
+Simulador: próxima etapa, em memória, sobre cópia virtual da competência;
+ações genéricas (Contratar, Desligar profissional, alterar custo,
+redistribuir, alterar contrato/despesa etc.), parâmetros livres,
+alterações combináveis, sem IA obrigatória ou gravação de operação.
+Custos extraordinários e período devem ser explícitos; não inferir
+produtividade, receita ou redução de qualidade de alterações de pessoal.
+IA opcional deverá propor premissas revisáveis, com autorização financeira
+e minimização de dados. Não implementado nesta revisão.
+
+### Refinamento visual e atenção gerencial
+
+Estilos restritos à visão organizacional. Um alerta de margem negativa
+usa somente valores calculados e autorizados; alerta de excesso de
+escopo permanece restrito à demonstração enquanto a cobertura real não
+for certificada. A ação Analisar filtra a carteira e seleciona o indicador
+e a empresa correspondente; Ver todas restaura a carteira.
+
+Evolução financeira sob demanda, até seis competências, sem IA e sem
+novo RPC. Reutiliza a leitura autenticada já existente, com cancelamento
+ao fechar ou trocar contexto. Somente revisões reais registradas e de
+mesmo modelo gerencial entram na série; lacunas não são preenchidas nem
+interpoladas. A carteira pode mudar entre competências. Rede Shopping
+usa uma série sintética determinística coerente com os totais mensais,
+preservando a referência de dezembro. Nenhum registro histórico fictício
+é gravado no banco. A série não significa previsão.
+
+
+### Simulador de cenários — primeira fatia demonstrativa
+
+Somente a Rede Shopping reservada, a partir da resposta sintética autorizada, tem acesso ao Drawer. O cálculo puro em centavos usa custos alocados da competência, nunca o cadastro de profissionais reais. Alterações combináveis de contratação/desligamento (valores informados, sem alterar pessoas ou FTE), aumento/redução de equipe, transferência entre unidades, outras despesas, mídia e custo extraordinário único. Horizonte explícito de 1 a 12 meses com repetição constante das premissas. Compara referência e cenário, inclusive custo direto por unidade, sem confundir mídia com custo direto. Valores ausentes não são zero; saldos negativos e transferências inválidas são rejeitados. Nenhum RPC adicional, persistência, IA ou efeitos operacionais. Fechar ou trocar competência/contexto descarta o cenário. Ações nominais, agência real, comparação entre dois cenários independentes e permissões financeiras granulares permanecem pendentes.
+
+### Comparação de alternativas — segunda fatia demonstrativa
+
+Modo opcional de comparação no mesmo Drawer, sem página nova. A e B começam na mesma referência mensal e compartilham horizonte de 1 a 12 meses. As listas de alterações são independentes: criar, remover ou reiniciar uma alternativa não altera a outra. A opção de cenário único preserva A; B fica em memória enquanto o Drawer estiver aberto. A comparação mostra os dois custos diretos projetados, a diferença de cada alternativa perante a referência e B menos A, no consolidado e por unidade; mídia é mantida separada. O custo extraordinário incide uma única vez. Se uma alternativa ficar inválida (inclusive por retirada de alteração anterior), a comparação é suspensa até revisão; valores desconhecidos não viram zero. Menor custo não equivale automaticamente a melhor decisão. Sem IA, persistência, novo endpoint ou alteração de operação.
+
+Permanece restrito à Rede Shopping fictícia. As permissões granulares já têm fundação técnica na migration 000233, ainda não implantada; não há liberação de dados reais, alteração de contrato/receita de agência, concessão pelo Cadastro, previsão de produtividade nem consulta à IA nesta etapa. Fechar ou trocar competência/contexto descarta A e B.
+
+### Consulta gerencial opcional à Mugô IA — terceira fatia demonstrativa
+
+A consulta aparece no mesmo Drawer somente após uma hipótese válida e a capacidade explícita retornada pela API. A lista ORGANIZATION_SCENARIO_AI_DEMO_ACTOR_IDS é vazia por padrão e independente do piloto organizacional. Só permite os atores verificados e a organização reservada Rede Shopping; o POST revalida o escopo exato de duas unidades ativas a cada consulta. Nenhuma configuração ou concessão real foi ativada. Consentimento booleano obrigatório e aviso de possível consumo de créditos antes de cada tentativa. O formulário não envia texto livre, nomes, identidade do usuário, dados de pessoal, referência financeira ou resultado do browser. O backend reconstrói a referência sintética, valida alterações tipadas e recalcula cada alternativa independentemente. Envia ao provedor somente valores em centavos, hipóteses, horizonte e rótulos genéricos de unidades.
+
+Reutiliza a camada central de credenciais/modelo, controles de habilitação da IA e contabilização de uso da unidade demonstrativa reservada 1 (não um cliente real ou o X-Client-Id enviado pelo navegador). Uma chamada estruturada, limite solicitado de 1800 tokens e timeout de 45 segundos, sem contexto de marcas, histórico de conversas, pesquisa externa, ferramentas, ações ou nova persistência de cenários. Não usa o fluxo de auditoria de marca que adicionaria nomes de outros clientes ao prompt. A saída textual é validada, exibida sem HTML e limitada a leitura, riscos, premissas e próximos passos. Os valores calculados pelo simulador prevalecem. Não há presunção de receita, produtividade, capacidade ou execução de decisões. O usuário deve revisar a saída. Alterações ou fechamento invalidam a consulta local; abortar a requisição no browser não garante cancelamento do consumo já iniciado no servidor/provedor. Repetição requer nova autorização. Rate limit atual é local por processo, não uma franquia distribuída; antes de ativação, definir orçamento do piloto e limites globais de uso. A unidade de cobrança deve ser conferida e aprovada expressamente.
+
+Testes locais com provedor mockado (nenhuma chamada real de IA): validação de consentimento estrito, autoridade e escopo, referência regenerada, minimização, cálculo independente, erro sanitizado, ausência de consulta automática e descarte de resposta obsoleta. 47 testes backend focados, 34 frontend em 6 arquivos e TypeScript aprovados. Todos os checks GitHub do commit 7761fbc5 aprovados. Homologação do provedor, custo, visual e autenticação real ainda pendente. Não publicar automaticamente nem aplicar migrations em produção. O modo de agência real, permissões pelo Cadastro e ações nominais permanecem fora do piloto.

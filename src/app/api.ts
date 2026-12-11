@@ -2471,8 +2471,8 @@ export function readOrganizationSession<T>(userId: string, suffix: string, signa
 export function patchOrganizationSession<T>(userId: string, suffix: string, body: unknown): Promise<T> {
   return organizationSessionRequest<T>(userId,suffix,{method:"PATCH",body:JSON.stringify(body)});
 }
-export function postOrganizationSession<T>(userId: string, suffix: string, body?: unknown): Promise<T> {
-  return organizationSessionRequest<T>(userId,suffix,{method:"POST",...(body===undefined?{}:{body:JSON.stringify(body)})});
+export function postOrganizationSession<T>(userId: string, suffix: string, body?: unknown, options?: {signal?:AbortSignal;timeoutMs?:number}): Promise<T> {
+  return organizationSessionRequest<T>(userId,suffix,{method:"POST",...options,...(body===undefined?{}:{body:JSON.stringify(body)})});
 }
 export function deleteOrganizationSession<T>(userId: string, suffix: string): Promise<T> {
   return organizationSessionRequest<T>(userId,suffix,{method:"DELETE"});

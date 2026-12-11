@@ -28,12 +28,17 @@ class Allocation(StrictModel):
 class WorkerCost(StrictModel):
     user_id: UUID
     kind: Literal["employee", "contractor", "partner", "other"]
+    department: str | None = Field(default=None, min_length=1, max_length=60)
     remuneration_cents: int | None = Field(default=None, ge=0, le=MAX_MONEY)
     total_cost_cents: int | None = Field(default=None, ge=0, le=MAX_MONEY)
     allocations: list[Allocation] = Field(default_factory=list, max_length=200)
 
     @model_validator(mode="after")
     def valid_cost_and_allocations(self):
+        if self.department is not None:
+            self.department = self.department.strip()
+            if not self.department:
+                raise ValueError("department cannot be blank")
         if (self.remuneration_cents is not None and self.total_cost_cents is not None
                 and self.total_cost_cents < self.remuneration_cents):
             raise ValueError("total cost cannot be below remuneration")
@@ -43,11 +48,26 @@ class WorkerCost(StrictModel):
         return self
 
 
+class DirectCostItem(StrictModel):
+    category: str = Field(min_length=1, max_length=60)
+    description: str = Field(min_length=1, max_length=160)
+    amount_cents: int = Field(ge=0, le=MAX_MONEY)
+
+    @model_validator(mode="after")
+    def nonblank(self):
+        self.category = self.category.strip()
+        self.description = self.description.strip()
+        if not self.category or not self.description:
+            raise ValueError("expense category and description required")
+        return self
+
+
 class ClientCost(StrictModel):
     client_id: str = Field(min_length=1, max_length=160)
     kind: Literal["external", "internal"] = "external"
     fee_cents: int | None = Field(default=None, ge=0, le=MAX_MONEY)
     other_direct_cost_cents: int | None = Field(default=None, ge=0, le=MAX_MONEY)
+    other_direct_cost_items: list[DirectCostItem] | None = Field(default=None, max_length=100)
     target_margin_bps: int | None = Field(default=None, ge=0, le=BPS)
     contracted_work_count: int | None = Field(default=None, ge=0, le=1000000)
     planned_work_count: int | None = Field(default=None, ge=0, le=1000000)
@@ -58,6 +78,10 @@ class ClientCost(StrictModel):
 
     @model_validator(mode="after")
     def no_internal_fee(self):
+        if self.other_direct_cost_items is not None:
+            total = sum(i.amount_cents for i in self.other_direct_cost_items)
+            if total > MAX_MONEY or self.other_direct_cost_cents != total:
+                raise ValueError("expense breakdown must reconcile with declared total")
         if self.kind == "internal" and self.contracted_work_count is not None:
             raise ValueError("internal cost center does not have a contracted work limit")
         if self.kind == "internal" and self.fee_cents is not None:
@@ -122,7 +146,7 @@ def calculate_month(snapshot: MonthlyFinance, *, company_ids: set[str], worker_i
         raise ValueError("allocation outside authorized snapshot")
     configured = {c.client_id:c for c in snapshot.companies}
     rows = {cid: {"client_id":cid,"team_size":0,"fte_bps":0,"known_team_cost_cents":0,
-                  "unknown_cost_workers":0,"team":[]} for cid in sorted(company_ids)}
+                  "unknown_cost_workers":0,"team":[],"departments":{}} for cid in sorted(company_ids)}
     unallocated_known = 0
     unallocated_unknown = 0
     unallocated_bps = 0
@@ -144,7 +168,14 @@ def calculate_month(snapshot: MonthlyFinance, *, company_ids: set[str], worker_i
                 row["unknown_cost_workers"] += 1
             else:
                 row["known_team_cost_cents"] += allocated[a.client_id]
-            row["team"].append({"user_id":str(w.user_id),"kind":w.kind,"allocation_bps":a.basis_points,
+            department = w.department or "Não classificado"
+            sector = row["departments"].setdefault(department, {"name":department,"fte_bps":0,"known_cost_cents":0,"unknown_workers":0})
+            sector["fte_bps"] += a.basis_points
+            if cost is None:
+                sector["unknown_workers"] += 1
+            else:
+                sector["known_cost_cents"] += allocated[a.client_id]
+            row["team"].append({"user_id":str(w.user_id),"kind":w.kind,"department":department,"allocation_bps":a.basis_points,
                                 "allocated_cost_cents":allocated.get(a.client_id)})
     for cid,row in rows.items():
         c = configured.get(cid)
@@ -167,7 +198,12 @@ def calculate_month(snapshot: MonthlyFinance, *, company_ids: set[str], worker_i
         contribution = own_revenue - direct if own_revenue is not None and direct is not None else None
         margin = ratio_bps(contribution,own_revenue) if contribution is not None else None
         target = c.target_margin_bps if c else None
-        row.update(kind=kind,fee_cents=fee,media_spend_cents=c.media_spend_cents if c else None,
+        row["departments"] = [
+            {**d, "allocated_cost_cents": d["known_cost_cents"] if snapshot.roster_reviewed and not d["unknown_workers"] else None}
+            for _,d in sorted(row["departments"].items())
+        ]
+        row.update(kind=kind,fee_cents=fee,
+                   other_direct_cost_items=[i.model_dump() for i in c.other_direct_cost_items] if c and c.other_direct_cost_items is not None else None,media_spend_cents=c.media_spend_cents if c else None,
                    media_remuneration=mode,media_rate_bps=c.media_rate_bps if c else None,
                    media_base_cents=c.media_base_cents if c else None,media_revenue_cents=commission,
                    own_revenue_cents=own_revenue,planned_work_count=c.planned_work_count if c else None,other_direct_cost_cents=other,team_cost_cents=team_cost,
@@ -196,3 +232,32 @@ def calculate_month(snapshot: MonthlyFinance, *, company_ids: set[str], worker_i
             "unallocated_fte_bps":unallocated_bps,"unallocated_known_cost_cents":unallocated_known,
             "unallocated_unknown_cost_workers":unallocated_unknown,
             "unallocated_cost_cents":unallocated_known if snapshot.roster_reviewed and not unallocated_unknown else None}
+
+
+def calculate_commercial_month(snapshot: MonthlyFinance, *, company_ids: set[str]) -> dict:
+    """Conservative aggregate projection: no payroll-derived values or counts."""
+    if snapshot.workers or snapshot.roster_reviewed or any(c.other_direct_cost_items is not None for c in snapshot.companies):
+        raise ValueError("individual data in commercial projection")
+    result = calculate_month(snapshot, company_ids=company_ids, worker_ids=set())
+    row_keys = ("client_id", "kind", "fee_cents", "other_direct_cost_cents",
+                "media_spend_cents", "media_remuneration", "media_rate_bps", "media_base_cents",
+                "media_revenue_cents", "own_revenue_cents", "planned_work_count",
+                "contracted_work_count", "target_margin_bps")
+    rows = [{k: r[k] for k in row_keys} for r in result["companies"]]
+    external = [r for r in rows if r["kind"] == "external"]
+    complete = bool(external) and all(r["kind"] != "unclassified" for r in rows) and all(r["own_revenue_cents"] is not None for r in external)
+    for row in rows:
+        row.update(team_size=None, fte_bps=None, unknown_cost_workers=None, team=[],
+                   team_cost_cents=None, direct_cost_cents=None, contribution_cents=None,
+                   margin_bps=None, other_direct_cost_items=None)
+    return {
+        "month": result["month"], "management_model": result["management_model"],
+        "roster_reviewed": False, "companies": rows,
+        "portfolio_direct_cost_cents": None,
+        "portfolio_media_spend_cents": result["portfolio_media_spend_cents"],
+        "external_media_revenue_cents": result["external_media_revenue_cents"],
+        "external_revenue_cents": sum(r["own_revenue_cents"] for r in external) if complete else None,
+        "external_direct_cost_cents": None, "external_contribution_cents": None,
+        "external_margin_bps": None, "internal_direct_cost_cents": None,
+        "unallocated_cost_cents": None, "unique_allocated_workers": None,
+    }

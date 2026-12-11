@@ -43,6 +43,7 @@ describe("Organization workspace",()=>{
     expect(host.textContent).toContain("Refações solicitadas pelo cliente");
     expect(host.textContent).not.toContain("Aprovados × alterações");
     expect(host.textContent).not.toContain("Fee mensal");
+    expect(host.textContent).not.toContain("Simular cenário");
     await click("Shopping 1");
     expect(host.textContent).toContain("Detalhe gerencial · somente leitura");
     expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
@@ -123,12 +124,27 @@ it("shows a clearly labelled synthetic portfolio without consulting private fina
   expect(host.textContent).toContain("Ambiente demonstrativo · dados fictícios");
   expect(host.textContent).toContain("Indicadores financeiros");
   expect(host.textContent).not.toContain("Receita própria");
+  await click("Simular cenário ↗");
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Impacto na carteira");
+  expect(readFinance).not.toHaveBeenCalled();
+  await click("Operacional");
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  await click("Financeiro");
+  const drill=host.querySelector('button[aria-label="Detalhar Custo da equipe"]') as HTMLButtonElement;
+  expect(drill).toBeTruthy();
+  await act(async()=>drill.click());
+  expect(host.querySelector('[role="dialog"]')).toBeTruthy();
   await click("Operacional");
   expect(host.textContent).toContain("Trabalhos executados");
   expect(host.textContent).not.toContain("Cobertura parcial");
   expect(readFinance).not.toHaveBeenCalled();
   await click("Shopping 2");
   expect(host.textContent).toContain("25 acima do planejamento");
+  await click("Analisar ↗");
+  expect(host.querySelectorAll(".orgExecutiveCompany")).toHaveLength(1);
+  expect(host.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Shopping 2");
+  await click("Ver todas");
+  expect(host.querySelectorAll(".orgExecutiveCompany")).toHaveLength(2);
   expect(host.textContent).not.toContain("Margem");
   expect(host.textContent).not.toContain("Acessar Dashboard da empresa");
 });
@@ -141,6 +157,7 @@ it("compares ten agency clients by one measure, preserves selection across tabs 
   await show(<OrganizationWorkspace organization={org} userId="admin"/>);
   expect(host.textContent).toContain("Indicadores financeiros");
   expect(host.querySelectorAll(".orgExecutiveCompany")).toHaveLength(10);
+  expect(host.textContent).not.toContain("Simular cenário");
   expect(host.querySelector(".orgExecutiveTrack.is-diverging")).not.toBeNull();
   expect(host.querySelector(".orgExecutiveCompany:last-child")?.textContent).toContain("Cliente 9");
   await click("Cliente 0");
@@ -150,4 +167,29 @@ it("compares ten agency clients by one measure, preserves selection across tabs 
   expect(host.textContent).not.toContain("Receita própria total");
   expect(host.querySelector(".orgExecutiveCompany[aria-pressed=true]")?.textContent).toContain("Cliente 0");
   expect(host.querySelector("table")).toBeNull();
+});
+
+it("keeps commercial-only access away from individual and payroll-derived indicators",async()=>{
+  vi.mocked(readFinance).mockImplementation(async(_actor,org,month)=>({organization_id:org,month,version:1,access_level:"aggregate",writable:false,snapshot:{management_model:"agency",roster_reviewed:false,workers:[],companies:[]},
+    calculated:{management_model:"agency",external_revenue_cents:1000000,portfolio_media_spend_cents:250000,companies:[{client_id:"shop1",fee_cents:1000000,own_revenue_cents:1000000,other_direct_cost_cents:20000,media_spend_cents:250000,contracted_work_count:15,team_cost_cents:null,margin_bps:null,team:[]}]}} as unknown as Awaited<ReturnType<typeof readFinance>>));
+  await show(<OrganizationWorkspace organization={org} userId="commercial"/>);
+  expect(host.textContent).toContain("Acesso financeiro gerencial");
+  expect(host.textContent).toContain("Receita própria");
+  expect(host.textContent).toContain("Outros custos diretos");
+  expect(host.textContent).not.toContain("Custo da equipe");
+  expect(host.textContent).not.toContain("Margem da carteira");
+  expect(host.textContent).not.toContain("Resultado direto");
+  expect(host.textContent).not.toContain("Simular cenário");
+  expect(host.querySelector('option[value="margin"]')).toBeNull();
+  expect(host.querySelector('button[aria-label="Detalhar Outros custos diretos"]')).toBeNull();
+  await click("Shopping 1");
+  expect(host.textContent).toContain("Fee mensal");
+  expect(host.textContent).not.toContain("Custo direto total");
+  await click("Evolução financeira ↗");
+  expect(host.querySelector('[role="dialog"] option[value="cost"]')).toBeNull();
+  expect(host.querySelector('[role="dialog"] option[value="result"]')).toBeNull();
+  await click("Operacional");
+  expect(host.textContent).not.toContain("Profissionais alocados");
+  expect(host.textContent).not.toContain("Dedicação equivalente (FTE)");
+  expect(host.textContent).toContain("Trabalhos contratados");
 });
