@@ -133,6 +133,11 @@ it("shows a clearly labelled synthetic portfolio without consulting private fina
   expect(readFinance).not.toHaveBeenCalled();
   await click("Shopping 2");
   expect(host.textContent).toContain("25 acima do planejamento");
+  await click("Analisar ↗");
+  expect(host.querySelectorAll(".orgExecutiveCompany")).toHaveLength(1);
+  expect(host.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Shopping 2");
+  await click("Ver todas");
+  expect(host.querySelectorAll(".orgExecutiveCompany")).toHaveLength(2);
   expect(host.textContent).not.toContain("Margem");
   expect(host.textContent).not.toContain("Acessar Dashboard da empresa");
 });

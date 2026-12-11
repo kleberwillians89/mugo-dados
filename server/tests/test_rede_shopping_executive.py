@@ -45,3 +45,13 @@ class DemoExecutiveTests(TestCase):
         for result in variants:
             self.assertIs(scenario(result,MONTH),result)
             self.assertNotIn("demo_finance",result)
+
+    def test_demo_months_are_deterministic_and_reconcile(self):
+        nov = date(2026,11,1)
+        base={**BASE,"month":"2026-11"}
+        r=scenario(base,nov)
+        self.assertEqual(r,scenario(base,nov))
+        self.assertNotEqual(r["demo_finance"]["portfolio_direct_cost_cents"],scenario(BASE,MONTH)["demo_finance"]["portfolio_direct_cost_cents"])
+        self.assertEqual(sum(x["metrics"]["media_spend_cents"] for x in r["clients"]),r["demo_finance"]["portfolio_media_spend_cents"])
+        for row in r["demo_finance"]["companies"]:
+            self.assertEqual(sum(d["allocated_cost_cents"] for d in row["departments"]),row["team_cost_cents"])

@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import {readOrganizationExecutive,type ExecutiveSnapshot} from "../../app/organizations";
 import {readFinance,type FinanceMonth,type FinanceRow} from "../../app/organizationFinance";
 import "../../styles/clientExecutive.css";
+import OrganizationHistory from "./OrganizationHistory";
 import OrganizationCostDetail,{total,type CostDetailKind} from "./OrganizationCostDetail";
 
 const money=(v:number|null|undefined)=>v==null?"—":(v/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -18,7 +19,7 @@ type Measure={id:string;label:string;format:(v:number|null|undefined)=>string;ge
 export default function OrganizationDashboard({org,userId,revision,operationalClientIds=[],onOpenCompany}:{org:string;userId:string;revision:number;operationalClientIds?:string[];onOpenCompany?:(id:string)=>void}){
  const [month,setMonth]=useState(monthNow);
  const [view,setView]=useState<"finance"|"operation">("finance");
- return <div className="clientExecutive">
+ return <div className="clientExecutive orgExecutive">
    <div className="usersToolbar"><label className="ds-field">Competência<input type="month" value={month} min="2000-01" max="2100-12" onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label></div>
    <ExecutiveMonth key={userId+":"+org+":"+month+":"+revision} org={org} userId={userId} month={month} view={view} onView={setView} operationalClientIds={operationalClientIds} onOpenCompany={onOpenCompany}/>
  </div>;
@@ -31,6 +32,8 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
  const [measureId,setMeasureId]=useState("");
  const [ascending,setAscending]=useState(false);
  const [query,setQuery]=useState("");
+ const [historyOpen,setHistoryOpen]=useState(false);
+ const [attentionOnly,setAttentionOnly]=useState(false);
  const [costDetail,setCostDetail]=useState<{kind:CostDetailKind;company?:string;external?:boolean}|null>(null);
  useEffect(()=>{
    let alive=true;const abort=new AbortController();
@@ -82,20 +85,25 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
    {id:"redo",label:redoLabel,format:number,get:c=>c.metrics?.registered_client_requests},
    ...(financial&&reviewed?[{id:"fte",label:"Dedicação da equipe (FTE)",format:number,get:(_c:Company,r:FinanceRow|undefined)=>r?r.fte_bps/10000:null}]:[]),
  ];
+ const deficitIds=rows.filter(c=>agency&&(financialRow(c.client_id)?.margin_bps??0)<0).map(c=>c.client_id);
+ const overScopeIds=rows.filter(c=>demo&&(utilization(c,financialRow(c.client_id))??0)>10000).map(c=>c.client_id);
+ const attentionIds=tab==="finance"?deficitIds:overScopeIds;
+ const attentionMeasure=tab==="finance"?"margin":"scope";
  const measures=tab==="finance"?financialMeasures:operationalMeasures;
  const measure=measures.find(m=>m.id===measureId)??measures[0];
- const ranked=rows.map(c=>({c,value:measure.get(c,financialRow(c.client_id))})).filter(({c})=>c.name.toLocaleLowerCase("pt-BR").includes(query.trim().toLocaleLowerCase("pt-BR"))).sort((a,b)=>a.value==null?(b.value==null?a.c.name.localeCompare(b.c.name,"pt-BR"):1):b.value==null?-1:(ascending?a.value-b.value:b.value-a.value)||a.c.name.localeCompare(b.c.name,"pt-BR"));
+ const ranked=rows.map(c=>({c,value:measure.get(c,financialRow(c.client_id))})).filter(({c})=>(!attentionOnly||attentionIds.includes(c.client_id))&&c.name.toLocaleLowerCase("pt-BR").includes(query.trim().toLocaleLowerCase("pt-BR"))).sort((a,b)=>a.value==null?(b.value==null?a.c.name.localeCompare(b.c.name,"pt-BR"):1):b.value==null?-1:(ascending?a.value-b.value:b.value-a.value)||a.c.name.localeCompare(b.c.name,"pt-BR"));
  const hasNegative=ranked.some(r=>r.value!=null&&r.value<0);
  const max=Math.max(1,...ranked.map(r=>Math.abs(r.value??0)));
  return <>
- {demo?<p role="status"><strong>Ambiente demonstrativo · dados fictícios.</strong> Cenário ilustrativo fixo da rede, não representa registros financeiros editáveis.</p>:null}
+ {demo?<p role="status"><strong>Ambiente demonstrativo · dados fictícios.</strong> Cenário ilustrativo da rede por competência, não representa registros financeiros editáveis.</p>:null}
  {financial?<div className="usersToolbar orgExecutiveTabs" role="group" aria-label="Visão gerencial">
-   <button type="button" className={"ds-button"+(tab==="finance"?" is-primary":"")} aria-pressed={tab==="finance"} onClick={()=>{onView("finance");setMeasureId("");setCostDetail(null);}}>Financeiro</button>
-   <button type="button" className={"ds-button"+(tab==="operation"?" is-primary":"")} aria-pressed={tab==="operation"} onClick={()=>{onView("operation");setMeasureId("");setCostDetail(null);}}>Operacional</button>
+   <button type="button" className={"ds-button"+(tab==="finance"?" is-primary":"")} aria-pressed={tab==="finance"} onClick={()=>{onView("finance");setMeasureId("");setCostDetail(null);setAttentionOnly(false);}}>Financeiro</button>
+   <button type="button" className={"ds-button"+(tab==="operation"?" is-primary":"")} aria-pressed={tab==="operation"} onClick={()=>{onView("operation");setMeasureId("");setCostDetail(null);setAttentionOnly(false);}}>Operacional</button>
+   {tab==="finance"?<button type="button" className="ds-button orgHistoryAction" onClick={()=>setHistoryOpen(true)}>Evolução financeira ↗</button>:null}
  </div>:null}
  <section className="dashboardSection" aria-label="Visão consolidada">
    <header><div><span>01 / GESTÃO DA CARTEIRA</span><h2>{tab==="finance"?"Indicadores financeiros":"Indicadores operacionais"}</h2></div><small>{rows.length} empresas ativas{model?" · "+(agency?"Agência":"Rede de empresas"):""}</small></header>
-   <div className="dashboardMetrics">
+   <div className="dashboardMetrics orgExecutiveMetrics">
      {tab==="finance"&&financial?<>{agency?<><Metric label="Receita própria" value={money(financial.external_revenue_cents)}/><Metric label="Custos diretos externos" value={money(financial.external_direct_cost_cents)} onOpen={financial.external_direct_cost_cents!=null?openCost("direct",undefined,true):undefined}/><Metric label="Resultado direto" value={money(financial.external_contribution_cents)}/><Metric label="Margem da carteira" value={pct(financial.external_margin_bps)} note="Margem de contribuição"/></>:<Metric label="Custos diretos da carteira" value={money(financial.portfolio_direct_cost_cents)} onOpen={openCost("direct")}/>}
      <Metric label="Custo da equipe" value={money(total(costRows,"team_cost_cents"))} onOpen={openCost("team")}/>
      <Metric label="Outros custos diretos" value={money(total(costRows,"other_direct_cost_cents"))} onOpen={openCost("other")}/>
@@ -107,6 +115,7 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
      {demo?<Metric label={network?"Unidades acima do planejamento":"Clientes acima do escopo"} value={number(rows.filter(c=>(utilization(c,financialRow(c.client_id))??0)>10000).length)}/>:null}
      </>}
    </div>
+   {attentionIds.length>0?<div className="orgAttention"><div><span>ATENÇÃO GERENCIAL</span><strong>{attentionIds.length} {tab==="finance"?(attentionIds.length===1?"cliente com margem negativa":"clientes com margem negativa"):(network?"unidade(s) acima do planejamento":"cliente(s) acima do escopo")}</strong><small>{tab==="finance"?"Margem de contribuição registrada.":"Dados demonstrativos; compare o planejado com o executado."}</small></div><button type="button" className="ds-button" onClick={()=>{setMeasureId(attentionMeasure);setAscending(tab==="finance");setQuery("");setAttentionOnly(true);setSelected(attentionIds[0]);}}>Analisar ↗</button></div>:null}
    {tab==="finance"&&!demo?<p>Valores registrados pelas integrações são parciais e aparecem separados por plataforma. Não substituem o investimento informado ou a base contratual de remuneração.</p>:null}
    {financial&&!model?<p role="status">Defina o modelo gerencial no Cadastro financeiro desta competência. Sem essa definição, a rentabilidade contratual não é exibida.</p>:null}
    {tab==="operation"&&!demo?<p>Contagem parcial dos registros disponíveis. Cartões sem classificação de entregável e eventos espelhados não são somados; o total não certifica todas as rodadas ou entregas do mês.</p>:null}
@@ -116,10 +125,11 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
    <header><div><span>02 / CARTEIRA</span><h2>Comparativo da carteira</h2></div><small>Selecione uma empresa para aprofundar</small></header>
    <article className="dashboardSurface">
      <div className="usersToolbar orgExecutiveControls">
-       <label className="ds-field">Indicador<select value={measure.id} onChange={e=>setMeasureId(e.target.value)}>{measures.map(m=><option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
+       <label className="ds-field">Indicador<select value={measure.id} onChange={e=>{setMeasureId(e.target.value);setAttentionOnly(false);}}>{measures.map(m=><option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
        <label className="ds-field">Ordenação<select value={ascending?"asc":"desc"} onChange={e=>setAscending(e.target.value==="asc")}><option value="desc">Maior primeiro</option><option value="asc">Menor primeiro</option></select></label>
        <label className="ds-field">Buscar empresa<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Nome da empresa"/></label>
      </div>
+     {attentionOnly?<div className="orgAttentionFilter"><span>Exibindo apenas empresas sinalizadas</span><button type="button" className="ds-button" onClick={()=>setAttentionOnly(false)}>Ver todas</button></div>:null}
      <div className="orgExecutiveComparison">{ranked.map(({c,value})=><button type="button" className="orgExecutiveCompany" key={c.client_id} aria-label={c.name+": "+measure.format(value)} aria-pressed={selected===c.client_id} onClick={()=>setSelected(c.client_id)}>
        <span className="orgExecutiveCompanyName">{c.name}</span>
        <span className={"orgExecutiveTrack"+(hasNegative?" is-diverging":"")} aria-hidden="true">{value!=null?<span className={"orgExecutiveBar"+((measure.warn?.(value)||value<0)?" is-warning":"")} style={{left:hasNegative?(value<0?50-Math.abs(value)/max*50:50)+"%":"0%",width:Math.abs(value)/max*(hasNegative?50:100)+"%"}}/>:null}</span>
@@ -142,6 +152,7 @@ function ExecutiveMonth({org,userId,month,view,onView,operationalClientIds,onOpe
      {onOpenCompany&&operationalClientIds.includes(detail.client_id)?<button type="button" className="ds-button" onClick={()=>onOpenCompany(detail.client_id)}>Acessar Dashboard da empresa</button>:null}
    </article>:null}
  </section>
+ {historyOpen&&financial?<OrganizationHistory org={org} userId={userId} month={month} demo={demo} agency={agency} current={financial} onClose={()=>setHistoryOpen(false)}/>:null}
  {costDetail&&financial?<OrganizationCostDetail key={costDetail.kind+":"+costDetail.company+":"+costDetail.external} kind={costDetail.kind} rows={costDetail.company?activeCostRows.filter(r=>r.client_id===costDetail.company):costDetail.external?costRows.filter(r=>r.kind==="external"):costRows} companyName={costDetail.company?rows.find(c=>c.client_id===costDetail.company)?.name??"Empresa":costDetail.external?"Contratos externos da competência":"Toda a carteira da competência"} demo={demo} reviewed={reviewed} onClose={()=>setCostDetail(null)}/>:null}
  </>;
 }

@@ -90,13 +90,13 @@ resolvida antes do aceite comercial.
 
 ## Rede Shopping — demonstração exclusivamente sintética
 
-Cenário fixo de leitura, identificado na interface em todas as competências.
+Cenário determinístico de leitura por competência, identificado na interface como fictício.
 Somente o UUID reservado da Rede Shopping com exatamente as duas unidades
 ativas reservadas pode recebê-lo, e somente depois da autorização normal
 do RPC gerencial. Nenhuma linha é gravada em cadastro financeiro, nenhuma
 identidade real é usada, nenhum acesso é concedido, e nenhuma chamada de
 mídia é efetuada. O cálculo usa a função financeira existente sobre oito
-profissionais fictícios em memória, retornando apenas agregados. A origem
+profissionais fictícios em memória, retornando agregados e detalhes sintéticos. A origem
 fictícia nunca é aplicada a uma carteira real ou mista. Os valores reais
 não preenchidos continuam ausentes; o financeiro real depende de sua
 autorização explícita. O cenário demonstra a comparação do escopo
@@ -173,3 +173,20 @@ Custos extraordinários e período devem ser explícitos; não inferir
 produtividade, receita ou redução de qualidade de alterações de pessoal.
 IA opcional deverá propor premissas revisáveis, com autorização financeira
 e minimização de dados. Não implementado nesta revisão.
+
+### Refinamento visual e atenção gerencial
+
+Estilos restritos à visão organizacional. Um alerta de margem negativa
+usa somente valores calculados e autorizados; alerta de excesso de
+escopo permanece restrito à demonstração enquanto a cobertura real não
+for certificada. A ação Analisar filtra a carteira e seleciona o indicador
+e a empresa correspondente; Ver todas restaura a carteira.
+
+Evolução financeira sob demanda, até seis competências, sem IA e sem
+novo RPC. Reutiliza a leitura autenticada já existente, com cancelamento
+ao fechar ou trocar contexto. Somente revisões reais registradas e de
+mesmo modelo gerencial entram na série; lacunas não são preenchidas nem
+interpoladas. A carteira pode mudar entre competências. Rede Shopping
+usa uma série sintética determinística coerente com os totais mensais,
+preservando a referência de dezembro. Nenhum registro histórico fictício
+é gravado no banco. A série não significa previsão.
