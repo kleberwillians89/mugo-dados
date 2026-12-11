@@ -7,8 +7,10 @@ on:
       - 'supabase/migrations/*_000231_*'
       - 'supabase/migrations/*_000232_*'
       - 'supabase/migrations/*_000233_*'
+      - 'supabase/migrations/*_000234_*'
       - 'server/tests/sql/organization_finance.sql'
       - 'server/tests/sql/organization_finance_granularity.sql'
+      - 'server/tests/sql/organization_explicit_management.sql'
       - 'server/tests/sql/organization_executive.sql'
       - 'server/tests/sql/organization_dashboard.sql'
       - 'server/tests/sql/organization_foundation.sql'
@@ -43,3 +45,4 @@ jobs:
       - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_finance.sql
       - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_executive.sql
       - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_finance_granularity.sql
+      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_explicit_management.sql

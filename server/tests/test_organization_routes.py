@@ -23,6 +23,9 @@ HEADERS = {"Authorization": "Bearer fixture", "X-Client-Id": "foreign-company"}
 
 class OrganizationRouteTests(unittest.TestCase):
     def setUp(self):
+        gate = patch.object(routes, "_management_gate", AsyncMock(return_value={"allowed": True, "explicit": False, "role": None}))
+        gate.start()
+        self.addCleanup(gate.stop)
         app = FastAPI()
         app.include_router(routes.router)
         self.client = TestClient(app)
