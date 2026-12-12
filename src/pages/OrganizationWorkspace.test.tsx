@@ -133,6 +133,7 @@ it("shows a clearly labelled synthetic portfolio without consulting private fina
   expect(host.textContent).not.toContain("Evolução financeira");
   expect(host.querySelector('[aria-label="Carteira financeira"]')).toBeNull();
   expect(host.querySelectorAll("[data-measure]")).toHaveLength(5);
+  expect(host.querySelector('[data-measure="scope"] h3')?.textContent).toBe("Escopo contratado x Entrega realizada");
   await click("Simular cenário ↗");
   expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Impacto na carteira");
   await click("Fechar");

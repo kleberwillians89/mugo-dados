@@ -86,3 +86,12 @@
 @media(max-width:760px){.orgHistoryMiniGrid{grid-template-columns:1fr}.orgHistoryMini svg{max-height:145px}.orgScenarioForm{padding:12px}}
 
 .orgPortfolioCharts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-block:12px}.orgPortfolioCharts>.dashboardSurface{min-width:0}.orgPortfolioCharts .orgExecutiveCompany{grid-template-columns:minmax(75px,1fr) minmax(38px,1.8fr) minmax(55px,auto) 8px;gap:7px}.orgPortfolioCharts .dashboardCardTitle{flex-wrap:wrap}@media(max-width:900px){.orgPortfolioCharts{grid-template-columns:minmax(0,1fr)}}
+
+/* Keep related planning filters together, with subtle differentiation. */
+.orgDemand .orgDemandFilters{display:flex;justify-content:flex-start;align-items:end;flex-wrap:wrap;gap:12px;margin:12px 0 18px}
+.orgDemandFilters .ds-field{flex:0 1 220px;min-width:0;margin:0}
+.orgDemandFilters select{width:100%;max-width:100%;border:1px solid}
+.orgDemandFilters .orgDemandDepartment select{background:#edf4f6;border-color:#cbdde3;color:#0c4160}
+.orgDemandFilters .orgDemandCompany select{background:#faf5e8;border-color:#e2d5b4;color:#58471e}
+.orgDemandFilters select:focus-visible{outline:2px solid #0c4160;outline-offset:2px}
+@media(max-width:480px){.orgDemandFilters .ds-field{flex:1 1 145px}}
