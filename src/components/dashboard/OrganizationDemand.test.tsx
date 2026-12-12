@@ -17,7 +17,7 @@ async function select(index:number,value:string){
 }
 it("shows the portfolio, department and client-specific estimates without double-counting work",async()=>{
  await render();
- expect(host.textContent).toContain("Demanda estimada — Criação");
+ expect(host.textContent).toContain("Demanda estimada — Social Media");
  expect(host.textContent).toContain("139 h");
  expect(host.textContent).toContain("128 h");
  expect(host.textContent).toContain("11 h");
@@ -29,6 +29,17 @@ it("shows the portfolio, department and client-specific estimates without double
  await select(0,"Redação");
  expect(host.textContent).toContain("Demanda estimada — Redação");
  expect(host.textContent).not.toContain("65,8 h");
+});
+it("offers all six departments and updates work types without changing the company filter",async()=>{
+ await render();
+ expect([...host.querySelectorAll("select:first-of-type option")].slice(0,6).map(o=>o.textContent)).toEqual(["Social Media","Redação","Atendimento","Planejamento","Produção","Mídia"]);
+ await select(1,companies[1].client_id);
+ for(const [department,work] of [["Planejamento","Planejamento editorial"],["Produção","Captação de imagem"],["Mídia","Planejamento de mídia"]]){
+  await select(0,department);
+  expect(host.textContent).toContain("Demanda estimada — "+department);
+  expect(host.querySelector("tbody")?.textContent).toContain(work);
+  expect((host.querySelectorAll("select")[1] as HTMLSelectElement).value).toBe(companies[1].client_id);
+ }
 });
 it("does not expose synthetic estimates on real portfolios or unrelated periods",async()=>{
  await render("real",true);

@@ -1,7 +1,7 @@
 // Pure synthetic planning reference. Never use these defaults for a real tenant.
 export const DEMO_ORG="9e5a0000-0000-4000-8000-000000000001";
 const IDS=["demo-rede-shopping-1","demo-rede-shopping-2"] as const;
-export const demandDepartments=["Criação","Redação","Atendimento"] as const;
+export const demandDepartments=["Social Media","Redação","Atendimento","Planejamento","Produção","Mídia"] as const;
 export type DemandDepartment=typeof demandDepartments[number];
 export type DemandItem={type:string;quantity:number;typicalMinutes:number|null;samples:number};
 export function estimateDemand(items:DemandItem[]){
@@ -21,13 +21,24 @@ export function estimateDemand(items:DemandItem[]){
 const types=["Story","Post estático","Carrossel","Reels","Campanha"];
 // Planned counts match December's synthetic network plan (50 and 45).
 const quantities=[[15,20,8,5,2],[10,15,10,8,2]];
-const reference:Record<DemandDepartment,number[]>={"Criação":[25,48,110,195,380],"Redação":[15,25,45,60,100],"Atendimento":[10,15,20,30,60]};
-const samples=[85,120,42,36,12];
-const capacities:Record<DemandDepartment,number[]>={"Criação":[60,68],"Redação":[25,28],"Atendimento":[20,20]};
+type DemoWork={types:string[];quantities:number[][];reference:number[];samples:number[];capacities:number[]};
+const shared=(reference:number[],capacities:number[]):DemoWork=>({types,quantities,reference,samples:[85,120,42,36,12],capacities});
+// Fictional department-specific work mixes: not every social deliverable
+// requires media buying, production or strategic planning.
+const work:Record<DemandDepartment,DemoWork>={
+ "Social Media":shared([25,48,110,195,380],[60,68]),
+ "Redação":shared([15,25,45,60,100],[25,28]),
+ "Atendimento":shared([10,15,20,30,60],[20,20]),
+ "Planejamento":{types:["Planejamento editorial","Planejamento de campanha","Pesquisa e diagnóstico","Revisão estratégica"],quantities:[[1,2,2,2],[1,2,3,3]],reference:[180,240,120,90],samples:[18,14,22,16],capacities:[18,23]},
+ "Produção":{types:["Captação de imagem","Captação de vídeo","Edição de vídeo","Produção de campanha"],quantities:[[2,2,5,2],[3,3,8,2]],reference:[120,180,90,240],samples:[20,16,32,12],capacities:[28,30]},
+ "Mídia":{types:["Planejamento de mídia","Configuração de campanha","Otimização","Relatório de mídia"],quantities:[[1,2,8,1],[1,2,12,1]],reference:[120,90,45,120],samples:[18,24,60,18],capacities:[16,18]},
+};
 export function demoDemand(org:string,clients:{client_id:string;name:string}[],department:DemandDepartment,month:string){
  if(org!==DEMO_ORG||clients.length!==2||IDS.some(id=>!clients.some(c=>c.client_id===id))||month!=="2026-12")return null;
+ const fixture=work[department];
+ if(!fixture)return null;
  return IDS.map((id,i)=>({
-  id,name:clients.find(c=>c.client_id===id)!.name,capacityMinutes:capacities[department][i]*60,
-  items:types.map((type,j)=>({type,quantity:quantities[i][j],typicalMinutes:reference[department][j],samples:samples[j]}))
+  id,name:clients.find(c=>c.client_id===id)!.name,capacityMinutes:fixture.capacities[i]*60,
+  items:fixture.types.map((type,j)=>({type,quantity:fixture.quantities[i][j],typicalMinutes:fixture.reference[j],samples:fixture.samples[j]}))
  }));
 }
