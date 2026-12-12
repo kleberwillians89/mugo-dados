@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from services.auth import get_user_from_bearer
 from services.ig_supabase import sb_rpc, mcp_safe_errors
 from services.organization_scenario_advice import AdviceRequest
+from services.private_scenario import Turn as ScenarioTurn
 from services.organization_operations import OperationalChange as OperationConfigChange, OperationalSnapshot
 
 class OrganizationRoute(APIRoute):
@@ -30,14 +31,14 @@ class OrganizationRoute(APIRoute):
                 # Never echo invitation secrets or identity fields in validation errors.
                 raise HTTPException(422, "Confira os dados enviados.", headers={"Cache-Control": "no-store"}) from None
             except HTTPException as exc:
-                if request.url.path.endswith(("/finance", "/scenario-advice", "/management-access")):
+                if request.url.path.endswith(("/finance", "/scenario-advice", "/scenario-session", "/scenario-chat", "/management-access")):
                     exc.headers = {**(exc.headers or {}), "Cache-Control": "no-store"}
                 raise
             except Exception:
                 # Unexpected finance exceptions may contain salary data in their
                 # messages, traceback locals or request context. Do not forward
                 # them to the general traceback/Sentry handler.
-                if request.url.path.endswith(("/finance", "/scenario-advice", "/management-access")):
+                if request.url.path.endswith(("/finance", "/scenario-advice", "/scenario-session", "/scenario-chat", "/management-access")):
                     print("[organizations][finance] unexpected_failure")
                     raise HTTPException(503, "Dados financeiros indisponíveis. Consulte novamente.", headers={"Cache-Control": "no-store"}) from None
                 raise
@@ -261,6 +262,10 @@ async def executive(organization_id: UUID, month: date, actor: str = Depends(pil
     result = scenario(result, month)
     if result.get("demo_finance") is not None:
         result["scenario_advice_available"] = _scenario_advice_allowed(str(organization_id), actor)
+    from services.private_scenario import enabled
+    if enabled(str(organization_id)):
+        gate=await _management_gate(organization_id,actor)
+        result["private_scenario_available"]=gate.get("allowed") is True and gate.get("role") in {"organization_admin","platform_admin"}
     return result
 
 
@@ -300,6 +305,64 @@ async def scenario_advice(organization_id: UUID, month: date, body: AdviceReques
         raise HTTPException(503, "Consulta à IA indisponível.") from None
     return {"organization_id": str(organization_id), "month": month.strftime("%Y-%m"),
             "advice": answer.model_dump()}
+
+
+async def private_scenario_actor(organization_id: UUID, authorization: str | None = Header(default=None)):
+    from services.private_scenario import enabled, MUGO
+    org=str(organization_id)
+    if org not in _pilot_ids() or not enabled(org):
+        raise HTTPException(404,"Recurso indisponível.")
+    actor=await _verified_actor(authorization)
+    gate=await _management_gate(organization_id,actor)
+    if gate.get("allowed") is not True or gate.get("role") not in {"organization_admin","platform_admin"} or (org==MUGO and (gate.get("explicit") is not True or gate.get("role")!="organization_admin")):
+        raise HTTPException(403,"Acesso não autorizado.")
+    return actor
+
+
+async def _scenario_reference(organization_id: UUID, month: date, actor: str):
+    from services.private_scenario import context, BILLING, DEMO
+    from services.rede_shopping_executive import scenario
+    org=str(organization_id)
+    if month.day!=1 or not 2000<=month.year<=2100:
+        raise HTTPException(422,"Período inválido.")
+    args={"p_organization_id":org,"p_actor_id":actor,"p_month":month.isoformat()}
+    facts=await _call("read_organization_executive",{**args,"p_include_media":False})
+    if facts.get("organization_id")!=org or facts.get("month")!=month.strftime("%Y-%m"):
+        raise HTTPException(503,"Referência indisponível.")
+    if BILLING[org] not in {c.get("client_id") for c in facts.get("clients",[]) if c.get("status")=="active"}:
+        raise HTTPException(403,"Conta de referência indisponível.")
+    config=None if org==DEMO else await _call("read_organization_operation_config",args)
+    if config is not None and (config.get("organization_id")!=org or config.get("month")!=month.isoformat()):
+        raise HTTPException(503,"Referência indisponível.")
+    return context(org,month,scenario(facts,month) if org==DEMO else facts,config)
+
+
+@router.get("/{organization_id}/scenario-session")
+async def private_scenario_session(organization_id: UUID, month: date, actor: str=Depends(private_scenario_actor)):
+    from services.private_scenario import settings
+    reference=await _scenario_reference(organization_id,month,actor)
+    return {"organization_id":str(organization_id),"month":month.strftime("%Y-%m"),
+            "reference":reference,"ai":await settings(str(organization_id))}
+
+
+@router.post("/{organization_id}/scenario-chat")
+async def private_scenario_chat(organization_id: UUID, month: date, body: ScenarioTurn, actor: str=Depends(private_scenario_actor)):
+    from services.private_scenario import converse, settings
+    from services.ig_supabase import mcp_safe_errors
+    privacy=mcp_safe_errors.set(True)
+    try:
+        reference=await _scenario_reference(organization_id,month,actor)
+        if not (await settings(str(organization_id)))["available"]:
+            raise HTTPException(409,"Configure a API própria na empresa de referência.")
+        try:
+            answer=await converse(str(organization_id),reference,body)
+        except Exception as exc:
+            if getattr(exc,"code",None)=="AI_RATE_LIMIT":
+                raise HTTPException(429,"Limite de consultas atingido.") from None
+            raise HTTPException(503,"Não foi possível consultar a IA. Revise a configuração e tente novamente.") from None
+        return {"organization_id":str(organization_id),"month":month.strftime("%Y-%m"),"answer":answer.model_dump()}
+    finally:
+        mcp_safe_errors.reset(privacy)
 
 
 @router.get("/{organization_id}/finance")

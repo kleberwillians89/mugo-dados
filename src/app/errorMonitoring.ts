@@ -17,6 +17,8 @@ const SECRET = /(bearer\s+|token=|key=|secret=|access_token=|code=)[^\s&"']+/gi;
 let sentry: SentryModule | null = null;
 let loading = false;
 const pending: Pending[] = [];
+let privateSessions=0;
+export function beginPrivateSession(){privateSessions++;let released=false;return ()=>{if(!released){released=true;privateSessions=Math.max(0,privateSessions-1);}};}
 
 export function scrubText(value: string): string {
   return value.replace(SECRET, "$1<oculto>").replace(EMAIL, "<email>").replace(PHONE, "<telefone>");
@@ -37,11 +39,13 @@ export function initErrorMonitoring(dsn: string | undefined = import.meta.env.VI
       tracesSampleRate: 0,
       integrations: (defaults) => defaults.filter((item) => item.name !== "Replay"),
       beforeBreadcrumb(crumb) {
+        if(privateSessions>0||String(crumb.data?.url??"").includes("/scenario-chat"))return null;
         if (crumb.data && typeof crumb.data.url === "string") crumb.data.url = stripQuery(crumb.data.url);
         if (typeof crumb.message === "string") crumb.message = scrubText(crumb.message);
         return crumb;
       },
       beforeSend(event) {
+        if(privateSessions>0)return null;
         delete event.user;
         if (event.request) {
           event.request.url = stripQuery(event.request.url);
@@ -69,6 +73,7 @@ export function initErrorMonitoring(dsn: string | undefined = import.meta.env.VI
 
 /** Erro que a tela tratou (ex.: limite de erro de componente). Fica na fila até o SDK carregar. */
 export function reportError(error: unknown, context?: Record<string, unknown>): void {
+  if(privateSessions>0)return;
   if (sentry) {
     sentry.captureException(error, { extra: context });
   } else if (loading && pending.length < 20) {

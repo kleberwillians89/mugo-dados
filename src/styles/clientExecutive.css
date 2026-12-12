@@ -95,3 +95,27 @@
 .orgDemandFilters .orgDemandCompany select{background:#faf5e8;border-color:#e2d5b4;color:#58471e}
 .orgDemandFilters select:focus-visible{outline:2px solid #0c4160;outline-offset:2px}
 @media(max-width:480px){.orgDemandFilters .ds-field{flex:1 1 145px}}
+
+/* Private meeting workspace: the conversation stays visible while scenarios scroll. */
+.drawerPanel:has(.privateScenario){width:min(98vw,1600px);max-width:none}
+.privateScenarioFull{position:fixed;inset:0;z-index:9999;background:var(--surface,#fff);overflow:auto;padding:18px}
+.privateScenario{min-width:0}
+.privateScenarioNotice{font-size:13px;margin:12px 0;line-height:1.5}
+.privateScenarioLayout{display:grid;grid-template-columns:minmax(0,3fr) minmax(300px,1.3fr);gap:16px;align-items:start}
+.privateScenarioBoard{min-width:0;display:grid;gap:12px}
+.privateScenarioChat{position:sticky;top:0;display:flex;flex-direction:column;gap:10px;border:1px solid #dbe3e5;border-radius:12px;padding:14px;max-height:calc(100dvh - 100px);min-width:0}
+.privateScenarioMessages{overflow:auto;min-height:120px;max-height:45vh;flex:1}
+.privateScenarioMessage{border-radius:10px;padding:10px;margin:8px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.privateScenarioMessage.user{background:#edf4f6;color:#0c4160}
+.privateScenarioMessage.assistant{border:1px solid #dbe3e5}
+.privateScenarioMessage p{margin:6px 0}
+.privateScenarioTop,.privateScenarioFilters{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-start}
+.privateScenarioTop h3{flex:1}
+.privateScenarioFields,.privateScenarioCards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.privateScenarioCards article{min-width:0;overflow-wrap:anywhere}
+.privateScenarioCards small{display:block;margin:6px 0}
+.privateScenarioConsent{font-size:12px;line-height:1.5}
+.privateScenarioChat textarea{resize:vertical;width:100%}
+@media(max-width:850px){.privateScenarioLayout{grid-template-columns:minmax(0,1fr)}.privateScenarioChat{position:sticky;bottom:0;top:auto;background:var(--surface,#fff);max-height:45dvh;overflow:auto}.privateScenarioMessages{max-height:16dvh}.privateScenarioCards,.privateScenarioFields{grid-template-columns:minmax(0,1fr)}}
+
+.privateScenarioChart{display:grid;gap:14px;margin:12px 0 20px}.privateScenarioChartRow{display:grid;grid-template-columns:80px minmax(0,1fr) 75px;align-items:center;gap:8px;margin:6px 0}.privateScenarioTrack{height:12px;background:#e7eceb;border-radius:4px;overflow:hidden}.privateScenarioTrack>span{display:block;height:100%;border-radius:4px}.privateScenarioChartRow>strong{text-align:right;font-size:12px}

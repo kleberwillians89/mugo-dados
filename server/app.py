@@ -378,6 +378,8 @@ async def integration_exception_handler(request: Request, exc: IntegrationError)
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
+    if request.url.path.startswith("/api/organizations/") and request.url.path.endswith(("/scenario-session","/scenario-chat")):
+        return JSONResponse(status_code=503,content={"message":"Simulação indisponível."},headers={"Cache-Control":"no-store"})
     tb = traceback.format_exc()
     print(f"[api][unhandled] method={request.method} path={request.url.path} error={repr(exc)}")
     print(tb)
