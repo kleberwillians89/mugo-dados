@@ -205,7 +205,8 @@ async def get_user_id_from_bearer(authorization: Optional[str]) -> Optional[str]
         "1", "true", "yes", "on"
     }
     environment = _env("APP_ENV").lower()
-    if allow_unverified_dev and environment not in {"production", "prod"}:
+    on_render = _env("RENDER").lower() == "true"
+    if allow_unverified_dev and environment not in {"production", "prod"} and not on_render:
         claims = _decode_jwt_claims_no_verify(token)
         if claims:
             uid = _validate_claims_for_local(claims, supabase_url=supabase_url)
