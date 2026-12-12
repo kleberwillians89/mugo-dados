@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import secrets
 from datetime import date
@@ -18,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from services.auth import get_user_from_bearer
 from services.ig_supabase import sb_rpc, mcp_safe_errors
 from services.organization_scenario_advice import AdviceRequest
+from services.organization_operations import OperationalChange as OperationConfigChange, OperationalSnapshot
 
 class OrganizationRoute(APIRoute):
     def get_route_handler(self):
@@ -95,9 +95,9 @@ async def pilot_actor(organization_id: UUID, request: Request, authorization: st
         # Internal agency overview is distinct from delegated operational
         # administration. No legacy mutation, invitations or provisioning.
         suffix = request.url.path.rsplit("/", 1)[-1]
-        permitted = request.method == "GET" and suffix in {"overview", "dashboard", "executive", "finance"}
+        permitted = request.method == "GET" and suffix in {"overview", "dashboard", "executive"}
         permitted = permitted or (request.method == "GET" and suffix == "roster" and gate.get("role") == "organization_admin")
-        permitted = permitted or (request.method == "PATCH" and suffix == "finance")
+        permitted = permitted or (request.method in {"GET", "PATCH"} and suffix == "operation-config" and gate.get("role") == "organization_admin")
         permitted = permitted or (request.method in {"POST", "PATCH"} and suffix == "management-access" and gate.get("role") == "organization_admin")
         if not permitted or gate.get("role") not in {"organization_admin", "organization_manager"}:
             raise HTTPException(403, "Acesso não autorizado.")
@@ -251,10 +251,9 @@ async def dashboard(organization_id: UUID, month: date, actor: str = Depends(pil
 async def executive(organization_id: UUID, month: date, actor: str = Depends(pilot_actor)):
     if month.day != 1 or not 2000 <= month.year <= 2100:
         raise HTTPException(422, "Período inválido.")
-    from services.organization_provisioning import _uuid_set
     result = await _call("read_organization_executive", {
         "p_organization_id": str(organization_id), "p_actor_id": actor, "p_month": month.isoformat(),
-        "p_include_media": str(organization_id) in _uuid_set("ORGANIZATION_FINANCE_PILOT_IDS"),
+        "p_include_media": False,
     })
     if result.get("organization_id") != str(organization_id) or result.get("month") != month.strftime("%Y-%m"):
         raise HTTPException(503, "Dashboard indisponível.")
@@ -303,70 +302,45 @@ async def scenario_advice(organization_id: UUID, month: date, body: AdviceReques
             "advice": answer.model_dump()}
 
 
-async def finance_actor(organization_id: UUID, request: Request, authorization: str | None = Header(default=None)) -> str:
-    from services.organization_provisioning import _uuid_set
-    if str(organization_id) not in _uuid_set("ORGANIZATION_FINANCE_PILOT_IDS"):
-        raise HTTPException(404, "Recurso indisponível.")
-    return await pilot_actor(organization_id, request, authorization)
-
-
-class FinanceChange(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    expected_version: int = Field(ge=0, lt=9007199254740991)
-    scope_token: str = Field(pattern=r"^[a-f0-9]{32}$")
-    snapshot: dict
-
-
 @router.get("/{organization_id}/finance")
-async def read_finance(organization_id: UUID, month: date, actor: str = Depends(finance_actor)):
-    from services.organization_finance import MonthlyFinance, calculate_month, calculate_commercial_month
-    result = await _call("read_organization_finance", {
+@router.patch("/{organization_id}/finance")
+async def retired_finance(organization_id: UUID):
+    # Old browser tabs and direct calls cannot submit a financial snapshot.
+    raise HTTPException(410, "Cadastro financeiro desativado.")
+
+
+@router.get("/{organization_id}/operation-config")
+async def read_operation_config(organization_id: UUID, month: date, actor: str = Depends(pilot_actor)):
+    if month.day != 1 or not 2000 <= month.year <= 2100:
+        raise HTTPException(422, "Período inválido.")
+    result = await _call("read_organization_operation_config", {
         "p_organization_id": str(organization_id), "p_actor_id": actor, "p_month": month.isoformat(),
     })
     try:
         if result["organization_id"] != str(organization_id) or result["month"] != month.isoformat():
             raise ValueError()
-        snapshot = MonthlyFinance.model_validate_json(json.dumps(result["snapshot"]))
-        if snapshot.month != month:
-            raise ValueError()
-        level = result["access_level"]
-        if level not in ("aggregate", "read", "write") or type(result["writable"]) is not bool or (result["writable"] and level != "write"):
-            raise ValueError()
-        if level == "aggregate":
-            if result["workers"] or snapshot.workers or result["scope_token"] != "0"*32:
-                raise ValueError()
-            calculated = calculate_commercial_month(snapshot, company_ids={c["client_id"] for c in result["companies"]})
-            return {"organization_id": str(organization_id), "month": month.isoformat(),
-                    "access_level": level, "version": result["version"], "writable": False,
-                    "scope_token": "0"*32, "scope_changed": False,
-                    "companies": [{"client_id": c["client_id"], "name": c["name"]} for c in result["companies"]],
-                    "workers": [], "snapshot": {"month": month.isoformat(), "management_model": snapshot.management_model,
-                        "roster_reviewed": False, "workers": [], "companies": []},
-                    "calculated": calculated}
-        calculated = calculate_month(snapshot,
-            company_ids={c["client_id"] for c in result["companies"]},
-            worker_ids={UUID(w["user_id"]) for w in result["workers"]})
-        return {**result, "calculated": calculated}
+        snapshot = OperationalSnapshot.model_validate(result["snapshot"])
+        return {"organization_id": str(organization_id), "month": month.isoformat(),
+                "version": result["version"], "scope_token": result["scope_token"],
+                "scope_changed": result["scope_changed"], "snapshot": snapshot.model_dump(),
+                "workers": [{"user_id": w["user_id"], "name": w["name"]} for w in result["workers"]],
+                "companies": [{"client_id": c["client_id"], "name": c["name"]} for c in result["companies"]]}
     except (ValidationError, ValueError, TypeError, KeyError):
-        raise HTTPException(503, "Dados financeiros indisponíveis.") from None
+        raise HTTPException(503, "Cadastro operacional indisponível.") from None
 
 
-@router.patch("/{organization_id}/finance")
-async def save_finance(organization_id: UUID, month: date, change: FinanceChange, actor: str = Depends(finance_actor)):
-    from services.organization_finance import MonthlyFinance
-    try:
-        snapshot = MonthlyFinance.model_validate_json(json.dumps(change.snapshot))
-        if snapshot.month != month:
-            raise ValueError()
-    except (ValidationError, ValueError, TypeError):
-        raise HTTPException(422, "Confira os dados financeiros.") from None
-    result = await _call("save_organization_finance", {
+@router.patch("/{organization_id}/operation-config")
+async def save_operation_config(organization_id: UUID, month: date, change: OperationConfigChange, actor: str = Depends(pilot_actor)):
+    if month.day != 1 or not 2000 <= month.year <= 2100:
+        raise HTTPException(422, "Período inválido.")
+    result = await _call("save_organization_operation_config", {
         "p_organization_id": str(organization_id), "p_actor_id": actor, "p_month": month.isoformat(),
-        "p_expected_version": change.expected_version, "p_scope_token": change.scope_token, "p_snapshot": snapshot.model_dump(mode="json"),
+        "p_expected_version": change.expected_version, "p_scope_token": change.scope_token,
+        "p_snapshot": change.snapshot.model_dump(),
     })
     if result.get("organization_id") != str(organization_id) or result.get("month") != month.isoformat() or result.get("version") != change.expected_version+1:
-        raise HTTPException(503, "Gravação não confirmada.") from None
-    return result
+        raise HTTPException(503, "Gravação não confirmada.")
+    return {"organization_id": str(organization_id), "month": month.isoformat(), "version": result["version"]}
 
 
 class ManagementGrant(BaseModel):

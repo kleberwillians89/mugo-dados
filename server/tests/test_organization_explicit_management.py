@@ -22,7 +22,7 @@ class ExplicitManagementTests(unittest.TestCase):
 
     def test_denies_unlisted_global_actor_before_any_data_rpc(self):
         with patch.object(routes,"sb_rpc",AsyncMock(return_value={"allowed":False,"explicit":True,"role":None})) as rpc:
-            for path in ("/overview","/executive?month=2026-12-01","/finance?month=2026-12-01","/roster"):
+            for path in ("/overview","/executive?month=2026-12-01","/operation-config?month=2026-12-01","/roster"):
                 self.assertEqual(self.client.get(URL+path,headers=HEADERS).status_code,403)
             self.assertEqual(rpc.await_count,4)
             for call in rpc.await_args_list:
