@@ -110,7 +110,7 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
  {onOpenCompany&&operationalClientIds.includes(detail.client_id)?<button type="button" className="ds-button" onClick={()=>onOpenCompany(detail.client_id)}>Acessar Dashboard da empresa</button>:null}
  </article>:null}
  </section>
- <OrganizationDemand org={org} month={month} companies={rows} demo={demo} selectedCompany={selected}/>
+ <OrganizationDemand org={org} month={month} companies={rows} demo={demo} selectedCompany={selected} kanbanDemand={result.kanban_demand} operations={result.operations}/>
  {scenarioOpen&&demo&&result.demo_finance?<OrganizationScenario month={month} base={scenarioBase(result.demo_finance.companies)} companies={rows} onClose={()=>setScenarioOpen(false)}/>:null}
  </>;
 }
