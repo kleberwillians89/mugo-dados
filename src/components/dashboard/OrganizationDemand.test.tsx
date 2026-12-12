@@ -22,6 +22,10 @@ it("shows the portfolio, department and client-specific estimates without double
  expect(host.textContent).toContain("128 h");
  expect(host.textContent).toContain("11 h");
  expect(host.querySelectorAll("tbody tr")).toHaveLength(5);
+ expect(host.querySelector(".orgDemandFilters .orgDemandDepartment select")).not.toBeNull();
+ expect(host.querySelector(".orgDemandFilters .orgDemandCompany select")).not.toBeNull();
+ expect(host.querySelector("thead")?.textContent).toContain("Tempo estimado");
+ expect(host.querySelector("thead")?.textContent).not.toContain("Tempo típico");
  expect(host.querySelector(".orgExecutiveCompany")?.textContent).toContain("Shopping 2");
  await select(1,companies[0].client_id);
  expect(host.textContent).toContain("65,8 h");
