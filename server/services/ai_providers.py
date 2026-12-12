@@ -65,7 +65,7 @@ def _image(value: str) -> tuple[str, str]:
 
 async def structured_json(runtime: AiRuntime, *, instructions: str, prompt: str, schema: dict[str, Any],
                           feature: str, operation: str = "default", images=(),
-                          max_output_tokens: int | None = None, timeout: float = 90) -> dict[str, Any]:
+                          max_output_tokens: int | None = None, timeout: float = 90, private: bool = False) -> dict[str, Any]:
     limit = bounded_output_tokens(operation, max_output_tokens, runtime.model)
     if runtime.provider == "anthropic":
         content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
@@ -127,7 +127,7 @@ async def structured_json(runtime: AiRuntime, *, instructions: str, prompt: str,
         # A mensagem do provedor pode ecoar chave/prompt; nunca propagá-la ao usuário. No log do servidor vai só o
         # tipo do erro e um trecho curto, com qualquer coisa parecida com chave removida, para diagnóstico.
         print(f"[ai_provider] provider={runtime.provider} model={runtime.model} feature={feature} "
-              f"status={response.status_code} code={code} detail={provider_error_detail(response)}")
+              f"status={response.status_code} code={code}"+("" if private else f" detail={provider_error_detail(response)}"))
         record(code)
         status = 503 if code == "AI_PROVIDER_QUOTA" else 429 if response.status_code == 429 else 403 if response.status_code == 403 else 422 if response.status_code < 500 else 502
         raise AiRuntimeError(code, "O provedor recusou a solicitacao. Confira a chave, o modelo e os limites.", status)

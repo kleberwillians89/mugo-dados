@@ -458,6 +458,9 @@ async function executeHttp<T>(path: string, init: HttpRequestInit = {}, sessionT
     originalSignal?.removeEventListener("abort", abortFromCaller);
   }
 
+  if (!res.ok && safePath.startsWith("/api/organizations/") && /\/scenario-(session|chat)$/.test(safePath)) {
+    throw new ApiError("Sessão de simulação indisponível.", {status:res.status,code:"PRIVATE_SCENARIO_ERROR",retryable:res.status===429||res.status>=500});
+  }
   if (!res.ok) {
     const txt = await res.text().catch(() => "");
     let detail = "";

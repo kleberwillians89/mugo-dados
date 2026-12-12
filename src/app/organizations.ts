@@ -38,7 +38,7 @@ export async function readOrganizationDashboard(userId:string,org:string,month:s
 }
 export type ExecutiveMetrics={registered_deliveries:number;unclassified_completed_tasks:number;registered_client_requests:number;media_spend_cents:number|null;coverage:"partial"|"demo";observed_media?:{meta_cents:number|null;google_cents:number|null}};
 export type OperationalSummary={reviewed:boolean;model:"agency"|"network"|null;companies:{client_id:string;planned_work_count:number|null;dedication_bps:number;weekly_capacity_by_department:Record<string,number|null>}[]};
-export type ExecutiveSnapshot={organization_id:string;month:string;clients:{client_id:string;name:string;status:string;metrics:ExecutiveMetrics|null}[];operations?:OperationalSummary;scenario_advice_available?:boolean;demo_finance?:import("./organizationFinance").FinanceMonth["calculated"]};
+export type ExecutiveSnapshot={organization_id:string;month:string;clients:{client_id:string;name:string;status:string;metrics:ExecutiveMetrics|null}[];operations?:OperationalSummary;private_scenario_available?:boolean;scenario_advice_available?:boolean;demo_finance?:import("./organizationFinance").FinanceMonth["calculated"]};
 export async function readOrganizationExecutive(userId:string,org:string,month:string,signal?:AbortSignal){
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error("Período inválido.");
   const r=await readOrganizationSession<ExecutiveSnapshot>(userId,path(org)+"/executive?month="+encodeURIComponent(month+"-01"),signal);

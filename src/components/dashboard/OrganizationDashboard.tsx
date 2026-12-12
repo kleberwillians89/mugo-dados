@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import {readOrganizationExecutive,type ExecutiveSnapshot} from "../../app/organizations";
 import "../../styles/clientExecutive.css";
 import OrganizationScenario from "./OrganizationScenario";
+import OrganizationPrivateScenario from "./OrganizationPrivateScenario";
 import OrganizationDemand from "./OrganizationDemand";
 import {scenarioBase} from "../../app/organizationScenario";
 import {requestsPer100} from "../../app/organizationIndicators";
@@ -67,7 +68,7 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
  const clearSelection=()=>{setSelected("");setAttentionOnly(false);};
  return <>
  {demo?<p role="status"><strong>Ambiente demonstrativo · dados fictícios.</strong> Cenário ilustrativo da rede por competência.</p>:null}
- {demo?<div className="orgExecutiveActions"><button type="button" className="ds-button" onClick={()=>setScenarioOpen(true)}>Simular cenário ↗</button></div>:null}
+ {(demo||result.private_scenario_available===true)?<div className="orgExecutiveActions"><button type="button" className="ds-button" onClick={()=>setScenarioOpen(true)}>Simular cenário ↗</button></div>:null}
  <section className="dashboardSection" aria-label="Visão operacional">
  <header><div><span>01 / OPERACIONAL</span><h2>Indicadores operacionais</h2></div><small>{detail?detail.name:filtered.length+" empresas no recorte"}</small></header>
  <div className="dashboardMetrics orgExecutiveMetrics">
@@ -111,6 +112,7 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
  </article>:null}
  </section>
  <OrganizationDemand org={org} month={month} companies={rows} demo={demo} selectedCompany={selected}/>
- {scenarioOpen&&demo&&result.demo_finance?<OrganizationScenario month={month} base={scenarioBase(result.demo_finance.companies)} companies={rows} onClose={()=>setScenarioOpen(false)}/>:null}
+ {scenarioOpen&&result.private_scenario_available===true?<OrganizationPrivateScenario org={org} userId={userId} month={month} selectedCompany={selected} onClose={()=>setScenarioOpen(false)}/>:null}
+ {scenarioOpen&&result.private_scenario_available!==true&&demo&&result.demo_finance?<OrganizationScenario month={month} base={scenarioBase(result.demo_finance.companies)} companies={rows} onClose={()=>setScenarioOpen(false)}/>:null}
  </>;
 }

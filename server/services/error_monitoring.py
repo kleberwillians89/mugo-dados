@@ -50,7 +50,7 @@ def before_send(event: Dict[str, Any], hint: Optional[Dict[str, Any]] = None) ->
     for path in (url, event.get("transaction", "")):
         if isinstance(path, str):
             clean = path.split("?", 1)[0].rstrip("/")
-            if "/api/organizations/" in clean and clean.endswith(("/finance", "/scenario-advice")):
+            if "/api/organizations/" in clean and clean.endswith(("/finance", "/scenario-advice", "/scenario-session", "/scenario-chat")):
                 return None
     if isinstance(request, dict):
         request.pop("data", None)
@@ -64,6 +64,15 @@ def before_send(event: Dict[str, Any], hint: Optional[Dict[str, Any]] = None) ->
     for key in ("message", "logentry", "exception", "breadcrumbs", "extra"):
         if key in event:
             event[key] = _scrub(event[key])
+    return event
+
+
+def before_send_transaction(event: Dict[str, Any], hint: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    # No transaction traces (or attached span data) from private scenario routes.
+    request = event.get("request")
+    for path in (event.get("transaction", ""), request.get("url","") if isinstance(request,dict) else ""):
+        if isinstance(path,str) and "/api/organizations/" in path and path.split("?",1)[0].rstrip("/").endswith(("/scenario-session","/scenario-chat")):
+            return None
     return event
 
 
@@ -85,6 +94,7 @@ def init_error_monitoring(component: str) -> bool:
         traces_sample_rate=float(os.getenv("SENTRY_TRACES_SAMPLE_RATE") or 0),  # desempenho desligado por padrão (cota grátis)
         max_request_body_size="never",
         before_send=before_send,
+        before_send_transaction=before_send_transaction,
     )
     sentry_sdk.set_tag("component", component)
     _STARTED = True
