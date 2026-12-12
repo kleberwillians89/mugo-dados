@@ -1,11 +1,12 @@
-import {useState} from "react";
+import {useEffect,useState} from "react";
 import {demoDemand,demandDepartments,estimateDemand,type DemandDepartment} from "../../app/organizationDemand";
 
 const hours=(minutes:number|null)=>minutes===null?"—":(minutes/60).toLocaleString("pt-BR",{maximumFractionDigits:1})+" h";
 const pct=(n:number)=>n.toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
-export default function OrganizationDemand({org,month,companies,demo}:{org:string;month:string;companies:{client_id:string;name:string}[];demo:boolean}){
+export default function OrganizationDemand({org,month,companies,demo,selectedCompany=""}:{org:string;month:string;companies:{client_id:string;name:string}[];demo:boolean;selectedCompany?:string}){
  const [department,setDepartment]=useState<DemandDepartment>("Social Media");
- const [selected,setSelected]=useState("");
+ const [selected,setSelected]=useState(selectedCompany);
+ useEffect(()=>setSelected(selectedCompany),[selectedCompany]);
  const portfolio=demo?demoDemand(org,companies,department,month):null;
  if(!portfolio)return <section className="dashboardSection" aria-label="Demanda estimada"><header><div><h2>Demanda estimada</h2></div></header><article className="dashboardSurface"><p>{demo?"Exemplo de demanda disponível apenas na competência dezembro de 2026.":"Estimativa em horas ainda indisponível. É necessário validar o histórico de produção, a classificação dos trabalhos e a disponibilidade da equipe. O volume registrado permanece nos indicadores operacionais."}</p></article></section>;
  const scope=portfolio.filter(c=>!selected||c.id===selected);

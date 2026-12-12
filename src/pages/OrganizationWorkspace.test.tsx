@@ -43,8 +43,8 @@ describe("Organization workspace",()=>{
     expect(host.querySelector("a")).toBeNull();
     expect(host.textContent).toContain("Indicadores operacionais");
     expect(host.textContent).toContain("Cartões concluídos sem classificação");
-    expect(host.querySelector('option[value="unclassified"]')).not.toBeNull();
-    expect(host.querySelector('option[value="adjustment-intensity"]')).toBeNull();
+    expect(host.querySelector('[data-measure="unclassified"]')).not.toBeNull();
+    expect(host.querySelector('[data-measure="adjustment-intensity"]')?.textContent).toContain('Aguardando validação');
     expect(host.querySelector('option[value="unit-cost"]')).toBeNull();
     expect(host.textContent).toContain("Refações solicitadas pelo cliente");
     expect(host.textContent).not.toContain("Aprovados × alterações");
@@ -53,6 +53,7 @@ describe("Organization workspace",()=>{
     await click("Shopping 1");
     expect(host.textContent).toContain("Detalhe gerencial · somente leitura");
     expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
+    expect(readFinance).not.toHaveBeenCalled();
   });
   it("administrator reads Cadastro and protects preexisting direct access",async()=>{
     await show(<OrganizationWorkspace organization={org} userId="admin" section="users"/>);
@@ -128,103 +129,74 @@ it("shows a clearly labelled synthetic portfolio without consulting private fina
     demo_finance:{management_model:"network",portfolio_direct_cost_cents:3100000,companies:ids.map((id,i)=>({client_id:id,fee_cents:i?2000000:2500000,margin_bps:i?-500:6000,direct_cost_cents:i?2100000:1000000,planned_work_count:i?45:50,team_size:i?8:5,fte_bps:i?55000:25000})),external_revenue_cents:4500000,external_direct_cost_cents:3100000,external_contribution_cents:1400000,external_margin_bps:3111,unique_allocated_workers:8}}));
   await show(<OrganizationWorkspace organization={{organization_id:demoOrg,name:"Rede Shopping",role:"organization_admin"}} userId="demo-viewer"/>);
   expect(host.textContent).toContain("Ambiente demonstrativo · dados fictícios");
-  expect(host.textContent).toContain("Indicadores financeiros");
-  expect(host.textContent).not.toContain("Receita própria");
+  expect(host.textContent).not.toContain("Indicadores financeiros");
+  expect(host.textContent).not.toContain("Evolução financeira");
+  expect(host.querySelector('[aria-label="Carteira financeira"]')).toBeNull();
+  expect(host.querySelectorAll("[data-measure]")).toHaveLength(5);
   await click("Simular cenário ↗");
   expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Impacto na carteira");
-  expect(readFinance).not.toHaveBeenCalled();
-  expect(host.textContent).toContain("Indicadores operacionais");
   await click("Fechar");
-  expect(host.querySelector('[role="dialog"]')).toBeNull();
-  const drill=host.querySelector('button[aria-label="Detalhar Custo da equipe"]') as HTMLButtonElement;
-  expect(drill).toBeTruthy();
-  await act(async()=>drill.click());
-  expect(host.querySelector('[role="dialog"]')).toBeTruthy();
-  await click("Fechar");
-  expect(host.textContent).toContain("Trabalhos executados");
-  expect(host.textContent).not.toContain("Cobertura parcial");
-  const demoFin=host.querySelector('[aria-label="Carteira financeira"]')!;
-  const demoSelect=demoFin.querySelector("select")!;
-  await act(async()=>{demoSelect.value="unit-cost";demoSelect.dispatchEvent(new Event("change",{bubbles:true}));});
-  expect(demoFin.querySelector(".orgExecutiveCompany")?.textContent).toContain("Shopping 2");
-  expect(demoFin.querySelector(".orgExecutiveCompany")?.textContent).toContain("300,00");
-  expect(demoFin.textContent).toContain("Não representa custo de cada peça");
-
-  expect(readFinance).not.toHaveBeenCalled();
-  const operational=host.querySelector('[aria-label="Carteira operacional"]')!;
-  await click("Shopping 2",operational);
+  const op=host.querySelector('[aria-label="Carteira operacional"]')!;
+  const intensity=op.querySelector('[data-measure="adjustment-intensity"]')!;
+  expect(intensity.textContent).toContain("Não é percentual de peças refeitas");
+  expect(intensity.querySelector(".orgExecutiveCompany")?.getAttribute("aria-label")).toBe("Shopping 2: 30");
+  await click("Shopping 2",intensity);
   expect(host.textContent).toContain("25 acima do planejamento");
-  expect(operational.textContent).toContain("Solicitações por 100 entregas");
-  expect(operational.textContent).toContain("Não é percentual de peças refeitas");
-  const opSelect=operational.querySelector("select")!;
-  await act(async()=>{opSelect.value="adjustment-intensity";opSelect.dispatchEvent(new Event("change",{bubbles:true}));});
-  expect(operational.querySelector(".orgExecutiveCompany")?.getAttribute("aria-label")).toBe("Shopping 2: 30");
-
-  await click("Analisar ↗");
-  expect(operational.querySelectorAll(".orgExecutiveCompany")).toHaveLength(1);
-  expect(operational.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Shopping 2");
+  for(const panel of op.querySelectorAll("[data-measure]")){
+   expect(panel.querySelectorAll(".orgExecutiveCompany")).toHaveLength(1);
+   expect(panel.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Shopping 2");
+  }
   await click("Ver todas");
-  expect(operational.querySelectorAll(".orgExecutiveCompany")).toHaveLength(2);
+  expect(op.querySelectorAll("[data-measure] .orgExecutiveCompany")).toHaveLength(10);
+  await click("Analisar ↗");
+  expect(op.querySelectorAll("[data-measure] .orgExecutiveCompany")).toHaveLength(5);
+  await click("Ver todas");
+  expect(readFinance).not.toHaveBeenCalled();
   expect(host.textContent).not.toContain("Margem");
   expect(host.textContent).not.toContain("Acessar Dashboard da empresa");
 });
 
-it("compares ten agency clients in independent panels with scroll, expansion and unknown margin",async()=>{
-  const ids=Array.from({length:10},(_,i)=>"client-"+i);
-  api.readOrganizationExecutive.mockImplementationOnce((_actor,org,month)=>Promise.resolve({organization_id:org,month,
-    clients:ids.map((id,i)=>({client_id:id,name:"Cliente "+i,status:"active",metrics:{registered_deliveries:i+1,registered_client_requests:i,unclassified_completed_tasks:0,media_spend_cents:null,coverage:"partial"}}))}));
-  vi.mocked(readFinance).mockImplementationOnce(async(_actor,org,month)=>({organization_id:org,month,snapshot:{management_model:"agency",roster_reviewed:true},calculated:{management_model:"agency",companies:ids.map((id,i)=>({client_id:id,fee_cents:2000000,media_spend_cents:5000000,media_revenue_cents:750000,own_revenue_cents:2750000,margin_bps:i===0?-500:i===9?null:i*100,team_size:5,fte_bps:25000,contracted_work_count:45})),external_revenue_cents:27500000,unique_allocated_workers:8}} as unknown as Awaited<ReturnType<typeof readFinance>>));
-  await show(<OrganizationWorkspace organization={org} userId="admin"/>);
-  expect(host.textContent).toContain("Indicadores financeiros");
-  const fin=host.querySelector('[aria-label="Carteira financeira"]')!;
-  const op=host.querySelector('[aria-label="Carteira operacional"]')!;
-  expect(fin.querySelectorAll(".orgExecutiveCompany")).toHaveLength(10);
-  expect(op.querySelectorAll(".orgExecutiveCompany")).toHaveLength(10);
-  expect(fin.querySelector(".orgExecutiveComparison.is-limited")).not.toBeNull();
-  expect(op.querySelector(".orgExecutiveComparison.is-limited")).not.toBeNull();
-  await click("Expandir",fin);
-  expect(fin.querySelector(".orgExecutiveComparison.is-limited")).toBeNull();
-  expect(op.querySelector(".orgExecutiveComparison.is-limited")).not.toBeNull();
-  await click("Recolher",fin);
-  expect(host.textContent).not.toContain("Simular cenário");
-  expect(host.querySelector(".orgExecutiveTrack.is-diverging")).not.toBeNull();
-  expect(host.querySelector(".orgExecutiveCompany:last-child")?.textContent).toContain("Cliente 9");
-  await click("Cliente 0",fin);
-  expect(fin.textContent).toContain("Receita adicional sobre mídia");
-  await click("Cliente 8",op);
-  expect(op.textContent).toContain("Trabalhos contratados");
-  expect(op.textContent).not.toContain("Receita própria total");
-  expect(fin.querySelector(".orgExecutiveCompany[aria-pressed=true]")?.textContent).toContain("Cliente 0");
-  expect(op.querySelector(".orgExecutiveCompany[aria-pressed=true]")?.textContent).toContain("Cliente 8");
-  expect(host.querySelector("table")).toBeNull();
+it("shows all portfolio metrics with independent ranking, common search and selection, without requesting private finance",async()=>{
+ const ids=Array.from({length:10},(_,i)=>"client-"+i);
+ api.readOrganizationExecutive.mockImplementationOnce((_actor,org,month)=>Promise.resolve({organization_id:org,month,
+ clients:ids.map((id,i)=>({client_id:id,name:"Cliente "+i,status:"active",metrics:{registered_deliveries:i+1,registered_client_requests:10-i,unclassified_completed_tasks:0,media_spend_cents:null,coverage:"partial"}}))}));
+ await show(<OrganizationWorkspace organization={org} userId="admin"/>);
+ const op=host.querySelector('[aria-label="Carteira operacional"]')!;
+ const done=op.querySelector('[data-measure="done"]')!;
+ const redo=op.querySelector('[data-measure="redo"]')!;
+ expect(op.querySelectorAll("[data-measure]")).toHaveLength(6);
+ expect(done.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Cliente 9");
+ expect(redo.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Cliente 0");
+ expect(op.querySelectorAll(".orgExecutiveComparison.is-limited")).toHaveLength(6);
+ await click("Expandir",op);
+ expect(op.querySelector(".orgExecutiveComparison.is-limited")).toBeNull();
+ await click("Recolher",op);
+ const order=op.querySelector("select")!;
+ await act(async()=>{order.value="asc";order.dispatchEvent(new Event("change",{bubbles:true}));});
+ expect(done.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Cliente 0");
+ expect(redo.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Cliente 9");
+ await click("Cliente 8",done);
+ expect(op.querySelectorAll("[data-measure] .orgExecutiveCompany")).toHaveLength(6);
+ expect(op.querySelector('[data-measure="fte"] .orgExecutiveValue')?.textContent).toBe("—");
+ expect(op.querySelector('[data-measure="scope"] .orgExecutiveValue')?.textContent).toBe("—");
+ await click("Ver todas",op);
+ const search=op.querySelector("input")!;
+ await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(search,"Cliente 3");search.dispatchEvent(new Event("input",{bubbles:true}));});
+ expect(done.querySelectorAll(".orgExecutiveCompany")).toHaveLength(1);
+ expect(done.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Cliente 3");
+ expect(redo.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Cliente 3");
+ expect(readFinance).not.toHaveBeenCalled();
+ expect(host.textContent).not.toContain("Indicadores financeiros");
+ expect(host.textContent).not.toContain("Simular cenário");
 });
 
-it("keeps commercial-only access away from individual and payroll-derived indicators",async()=>{
-  vi.mocked(readFinance).mockImplementation(async(_actor,org,month)=>({organization_id:org,month,version:1,access_level:"aggregate",writable:false,snapshot:{management_model:"agency",roster_reviewed:false,workers:[],companies:[]},
-    calculated:{management_model:"agency",external_revenue_cents:1000000,portfolio_media_spend_cents:250000,companies:[{client_id:"shop1",fee_cents:1000000,own_revenue_cents:1000000,other_direct_cost_cents:20000,media_spend_cents:250000,contracted_work_count:15,team_cost_cents:null,margin_bps:null,team:[]}]}} as unknown as Awaited<ReturnType<typeof readFinance>>));
-  await show(<OrganizationWorkspace organization={org} userId="commercial"/>);
-  expect(host.textContent).toContain("Acesso financeiro gerencial");
-  expect(host.textContent).toContain("Receita própria");
-  expect(host.textContent).toContain("Outros custos diretos");
-  expect(host.textContent).not.toContain("Custo da equipe");
-  expect(host.textContent).not.toContain("Margem da carteira");
-  expect(host.textContent).not.toContain("Resultado direto");
-  expect(host.textContent).not.toContain("Simular cenário");
-  expect(host.querySelector('option[value="margin"]')).toBeNull();
-  expect(host.querySelector('option[value="unit-cost"]')).toBeNull();
-  expect(host.querySelector('option[value="adjustment-intensity"]')).toBeNull();
-  expect(host.querySelector('button[aria-label="Detalhar Outros custos diretos"]')).toBeNull();
-  await click("Shopping 1");
-  expect(host.textContent).toContain("Fee mensal");
-  expect(host.textContent).not.toContain("Custo direto total");
-  await click("Evolução financeira ↗");
-  expect(host.querySelector('[role="dialog"] option[value="cost"]')).toBeNull();
-  expect(host.querySelector('[role="dialog"] option[value="result"]')).toBeNull();
-  await click("Fechar");
-  await click("Shopping 1",host.querySelector('[aria-label="Carteira operacional"]')!);
-  expect(host.textContent).not.toContain("Profissionais alocados");
-  expect(host.textContent).not.toContain("Dedicação equivalente (FTE)");
-  expect(host.textContent).toContain("Trabalhos contratados");
+it("does not read finance for any real viewer",async()=>{
+ await show(<OrganizationWorkspace organization={org} userId="commercial"/>);
+ expect(readFinance).not.toHaveBeenCalled();
+ expect(host.textContent).not.toContain("Fee mensal");
+ expect(host.textContent).not.toContain("Custo da equipe");
+ expect(host.textContent).not.toContain("Evolução financeira");
+ expect(host.querySelector('[aria-label="Carteira financeira"]')).toBeNull();
 });
 
 it("explicit-management Cadastro grants only overview to existing accounts and revokes manager access",async()=>{

@@ -84,3 +84,5 @@
 .orgScenarioAdd{display:flex;justify-content:flex-end;padding-top:4px}
 .orgScenarioAdd .ds-button{width:auto;min-width:0;max-width:100%;white-space:normal;font-size:13px;padding:8px 16px}
 @media(max-width:760px){.orgHistoryMiniGrid{grid-template-columns:1fr}.orgHistoryMini svg{max-height:145px}.orgScenarioForm{padding:12px}}
+
+.orgPortfolioCharts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-block:12px}.orgPortfolioCharts>.dashboardSurface{min-width:0}.orgPortfolioCharts .orgExecutiveCompany{grid-template-columns:minmax(75px,1fr) minmax(38px,1.8fr) minmax(55px,auto) 8px;gap:7px}.orgPortfolioCharts .dashboardCardTitle{flex-wrap:wrap}@media(max-width:900px){.orgPortfolioCharts{grid-template-columns:minmax(0,1fr)}}

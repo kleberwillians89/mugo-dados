@@ -7,16 +7,17 @@ describe("demand planning",()=>{
   expect(design.map(c=>estimateDemand(c.items).quantity)).toEqual([50,45]);
   expect(estimateDemand(design.flatMap(c=>c.items)).totalMinutes).toBe(8340);
   const copy=demoDemand(DEMO_ORG,companies,"Redação","2026-12")!;
-  expect(estimateDemand(copy.flatMap(c=>c.items)).totalMinutes).toBeLessThan(8340);
+  expect(copy[0].items[0].type).toBe("Roteiro");
+  expect(estimateDemand(copy.flatMap(c=>c.items)).totalMinutes).toBe(2505);
  });
- it("covers all six departments with specific workload types and finite capacity",()=>{
-  expect(demandDepartments).toEqual(["Social Media","Redação","Atendimento","Planejamento","Produção","Mídia"]);
+ it("covers all seven departments with specific workload types and finite capacity",()=>{
+  expect(demandDepartments).toEqual(["Social Media","Redação","Atendimento","Planejamento","Produção","Mídia","Relacionamento"]);
   for(const department of demandDepartments){
    const result=demoDemand(DEMO_ORG,companies,department,"2026-12")!;
    expect(result).toHaveLength(2);
    expect(result.every(c=>c.capacityMinutes>0&&estimateDemand(c.items).totalMinutes!==null)).toBe(true);
   }
-  for(const [department,firstType,total] of [["Planejamento","Planejamento editorial",2370],["Produção","Captação de imagem",3630],["Mídia","Planejamento de mídia",1740]] as const){
+  for(const [department,firstType,total] of [["Planejamento","Planejamento editorial",2370],["Produção","Captação de imagem",3990],["Mídia","Planejamento de mídia",1740],["Relacionamento","Monitoramento de comentários",1650]] as const){
    const result=demoDemand(DEMO_ORG,companies,department,"2026-12")!;
    expect(result[0].items[0].type).toBe(firstType);
    expect(estimateDemand(result.flatMap(c=>c.items)).totalMinutes).toBe(total);
