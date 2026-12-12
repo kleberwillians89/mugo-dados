@@ -8,6 +8,8 @@ on:
       - 'supabase/migrations/*_000232_*'
       - 'supabase/migrations/*_000233_*'
       - 'supabase/migrations/*_000234_*'
+      - 'supabase/migrations/*_000235_*'
+      - 'server/tests/sql/organization_operational_configuration.sql'
       - 'server/tests/sql/organization_finance.sql'
       - 'server/tests/sql/organization_finance_granularity.sql'
       - 'server/tests/sql/organization_explicit_management.sql'
@@ -46,3 +48,10 @@ jobs:
       - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_executive.sql
       - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_finance_granularity.sql
       - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_explicit_management.sql
+      - name: Verify retirement refuses nonempty financial history
+        run: |
+          if psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20270202004100_000235_organization_operational_configuration.sql > /tmp/retirement-guard.log 2>&1; then
+            cat /tmp/retirement-guard.log; exit 1
+          fi
+          grep financial_revisions_require_review /tmp/retirement-guard.log
+      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f server/tests/sql/organization_operational_configuration.sql

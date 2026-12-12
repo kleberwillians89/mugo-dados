@@ -14,7 +14,7 @@ const api=vi.hoisted(()=>({
   saveOrganizationAccess:vi.fn(),
 }));
 vi.mock("../app/organizations",()=>api);
-vi.mock("../components/dashboard/OrganizationFinance",()=>({default:()=>null,OrganizationFinanceCadastro:()=>null}));
+vi.mock("../components/dashboard/OrganizationOperationsCadastro",()=>({default:()=>null}));
 vi.mock("../app/organizationFinance",()=>({readFinance:vi.fn().mockRejectedValue(new Error("denied"))}));
 vi.mock("../components/data/PageHeader",()=>({default:({title,controls}:{title:string;controls:React.ReactNode})=><header><h1>{title}</h1>{controls}</header>}));
 vi.mock("../components/Drawer",()=>({default:({open,children,onClose}:{open:boolean;children:React.ReactNode;onClose:()=>void})=>open?<div role="dialog"><button onClick={onClose}>Fechar</button>{children}</div>:null}));
@@ -36,7 +36,7 @@ describe("Organization workspace",()=>{
   it("manager sees portfolio only, without fetching the roster or operational state",async()=>{
     await show(<OrganizationWorkspace organization={{...org,role:"organization_manager"}} userId="manager"/>);
     expect(host.textContent).toContain("Shopping 1");
-    expect(host.textContent).not.toContain("Cadastro");
+    expect(host.querySelector('[aria-label="Cadastro operacional"]')).toBeNull();
     expect([...host.querySelectorAll("button")].some(b=>b.textContent==="Empresas")).toBe(false);
     expect(api.readOrganizationRoster).not.toHaveBeenCalled();
     expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
@@ -188,6 +188,18 @@ it("shows all portfolio metrics with independent ranking, common search and sele
  expect(readFinance).not.toHaveBeenCalled();
  expect(host.textContent).not.toContain("Indicadores financeiros");
  expect(host.textContent).not.toContain("Simular cenário");
+});
+
+it("uses reviewed operational dedication without reading finance",async()=>{
+ api.readOrganizationExecutive.mockImplementationOnce((_actor,org,month)=>Promise.resolve({organization_id:org,month,
+ clients:[{client_id:"shop1",name:"Shopping 1",status:"active",metrics:{registered_deliveries:10,registered_client_requests:2,unclassified_completed_tasks:1,media_spend_cents:null,coverage:"partial"}}],
+ operations:{reviewed:true,model:"agency",companies:[{client_id:"shop1",planned_work_count:20,dedication_bps:15000,weekly_capacity_by_department:{"Redação":1200}}]}}));
+ await show(<OrganizationWorkspace organization={org} userId="admin"/>);
+ expect(host.querySelector('[data-measure="fte"] .orgExecutiveValue')?.textContent).toBe("1,5");
+ expect(host.querySelector('[data-measure="scope"] .orgExecutiveValue')?.textContent).toBe("—");
+ await click("Shopping 1",host.querySelector('[data-measure="fte"]')!);
+ expect(host.textContent).toContain("Escopo informado");
+ expect(readFinance).not.toHaveBeenCalled();
 });
 
 it("does not read finance for any real viewer",async()=>{

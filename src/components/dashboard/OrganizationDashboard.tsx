@@ -47,7 +47,8 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
  const limit=(c:Company)=>demoRow(c.client_id)?.planned_work_count;
  const utilization=(c:Company)=>{const cap=limit(c);return demo&&cap!=null&&cap>0?Math.round(c.metrics!.registered_deliveries/cap*10000):null;};
  const adjustmentIntensity=(c:Company)=>demo?requestsPer100(c.metrics?.registered_client_requests,c.metrics?.registered_deliveries):null;
- const fte=(c:Company)=>{const v=demoRow(c.client_id)?.fte_bps;return v==null?null:v/10000;};
+ const operationRow=(c:Company)=>!demo&&result.operations?.reviewed?result.operations.companies.find(x=>x.client_id===c.client_id):undefined;
+ const fte=(c:Company)=>{const v=demo?demoRow(c.client_id)?.fte_bps:operationRow(c)?.dedication_bps;return v==null?null:v/10000;};
  const deliveryLabel=demo?"Trabalhos executados":"Entregas registradas";
  const redoLabel=demo?"Refações solicitadas pela unidade":"Refações solicitadas pelo cliente";
  const coverage=demo?"Dados fictícios":"Cobertura parcial";
@@ -56,7 +57,7 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
   {id:"done",label:deliveryLabel,format:number,get:c=>c.metrics?.registered_deliveries},
   {id:"redo",label:redoLabel,format:number,get:c=>c.metrics?.registered_client_requests},
   {id:"adjustment-intensity",label:"Solicitações por 100 entregas",format:v=>v==null?"—":number(v/100),get:adjustmentIntensity,note:demo?"Solicitações e entregas no mês. Não é percentual de peças refeitas.":"Aguardando validação da cobertura e comparabilidade dos registros."},
-  {id:"fte",label:"Dedicação da equipe (FTE)",format:number,get:fte,note:demo?"Dedicação equivalente da equipe.":"Aguardando fonte operacional independente de dedicação."},
+  {id:"fte",label:"Dedicação da equipe (FTE)",format:number,get:fte,note:demo?"Dedicação equivalente da equipe.":result.operations?.reviewed?"Equivalentes de dedicação por alocação; não mede horas trabalhadas.":"Aguardando revisão do Cadastro operacional."},
   ...(!demo?[{id:"unclassified",label:"Cartões concluídos sem classificação",format:number,get:(c:Company)=>c.metrics?.unclassified_completed_tasks,note:"Não incluídos nas entregas registradas."}]:[]),
  ];
  const attentionIds=rows.filter(c=>(utilization(c)??0)>10000).map(c=>c.client_id);
@@ -102,7 +103,7 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
  <small>Ordenação independente em cada gráfico. Escalas preservadas ao selecionar uma empresa. Valores indisponíveis aparecem como —, nunca como zero.</small>
  {detail?<article className="dashboardSurface"><div className="dashboardCardTitle"><h3>{detail.name}</h3><small>Detalhe gerencial · somente leitura</small></div>
  <div className="dashboardMetrics">
- {demo?<><Metric label="Trabalhos planejados" value={number(limit(detail))}/><Metric label="Pessoas" value={number(demoRow(detail.client_id)?.team_size)}/></>:null}
+ {demo?<><Metric label="Trabalhos planejados" value={number(limit(detail))}/><Metric label="Pessoas" value={number(demoRow(detail.client_id)?.team_size)}/></>:operationRow(detail)?<Metric label="Escopo informado" value={number(operationRow(detail)?.planned_work_count)} note="Comparabilidade com entregas ainda não homologada."/>:null}
  {measures.map(m=><Metric key={m.id} label={m.label} value={m.format(m.get(detail))}/>)}
  </div>
  {demo&&limit(detail)!=null?<p><strong>Planejamento:</strong> {number(detail.metrics!.registered_deliveries)} de {number(limit(detail))} trabalhos. {detail.metrics!.registered_deliveries>limit(detail)!?<strong>{number(detail.metrics!.registered_deliveries-limit(detail)!)} acima do planejamento.</strong>:"Dentro do limite."}</p>:null}
