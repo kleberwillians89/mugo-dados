@@ -16,7 +16,7 @@ export const ASSIST_SCREENS: Partial<Record<AppRoute, { label: string; suggestio
   email_marketing: { label: "E-mail Marketing", button: "Criar e-mail com a Mugô IA", suggestions: ["Cria um e-mail para a próxima data comercial", "Cria um e-mail para quem não compra há 90 dias"] },
   media: { label: "Mídia On", suggestions: ["Monta uma campanha de vendas na Meta com R$ 50 por dia por 14 dias", "O que os concorrentes estão anunciando agora?"] },
   planning: { label: "Planejamento", suggestions: ["Quais objetivos e fases fazem sentido para o próximo trimestre?", "O que o mercado da marca pede nos próximos 60 dias?"] },
-  production: { label: "Eventos", suggestions: ["Ideias de ativação para o próximo evento da marca", "Monta o briefing do próximo evento"] },
+  production: { label: "Produção", suggestions: ["Ideias de ativação para o próximo evento da marca", "Monte o briefing da próxima produção audiovisual"] },
   home: { label: "Início", suggestions: ["O que pede atenção hoje na marca?", "Por onde eu começo esta semana?"] },
   central: { label: "Dashboard", suggestions: ["Explica os resultados do mês em poucas linhas", "O que mudou em relação ao mês passado e o que fazer?"] },
   meta: { label: "Meta", suggestions: ["O que está funcionando no Instagram e nos anúncios?", "Qual conteúdo vale impulsionar agora?"] },

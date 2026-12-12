@@ -22,7 +22,7 @@ from .studio_calendar import SAO_PAULO, StudioError, language_rule, load_profile
 TABLE = "studio_projects"
 KINDS = ("planejamento", "evento")
 STATUSES = ("fila", "em_andamento", "aprovacao_interna", "finalizado")
-EVENT_FORMATS = ("Vídeo institucional", "Reels/TikTok", "Sessão de fotos", "Evento / Ativação", "Podcast")
+EVENT_FORMATS = ("Vídeo institucional", "Reels/TikTok", "Sessão de fotos", "Evento / Ativação", "Podcast", "Filme publicitário", "Jingle / Spot")
 BUDGET_CATEGORIES = ("equipe", "equipamento", "locacao", "logistica", "pos_producao", "outros")
 CHAT_LIMIT = 20
 PRICE_LABELS = {"published": "preço publicado", "estimate": "estimativa", "quoted": "cotação confirmada"}

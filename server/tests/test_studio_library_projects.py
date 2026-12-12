@@ -22,6 +22,15 @@ PROJECT = {"id": "p1", "client_id": "ruah", "kind": "evento", "title": "Lançame
            "plan": {}, "chat": [], "format": "Evento / Ativação", "target_date": "2026-12-10"}
 
 
+class ProductionFormatsTests(unittest.TestCase):
+    def test_production_preserves_legacy_formats_and_supports_rtv(self):
+        self.assertEqual(set(pj.EVENT_FORMATS), {
+            "Vídeo institucional", "Reels/TikTok", "Sessão de fotos", "Evento / Ativação",
+            "Podcast", "Filme publicitário", "Jingle / Spot",
+        })
+        self.assertIn("evento", pj.KINDS)
+
+
 class LibraryTests(unittest.IsolatedAsyncioTestCase):
     @patch.dict("os.environ", {"SUPABASE_URL": "https://x.supabase.co", "IG_MEDIA_BUCKET": "ig-media"})
     async def test_file_must_live_in_this_company_folder(self):
