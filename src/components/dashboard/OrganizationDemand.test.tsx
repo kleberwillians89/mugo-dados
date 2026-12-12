@@ -28,13 +28,14 @@ it("shows the portfolio, department and client-specific estimates without double
  expect(host.textContent).toContain("60 h");
  await select(0,"Redação");
  expect(host.textContent).toContain("Demanda estimada — Redação");
- expect(host.textContent).not.toContain("65,8 h");
+ expect(host.querySelector("tbody")?.textContent).toContain("Roteiro");
+ expect(host.querySelector("tbody")?.textContent).not.toContain("Story");
 });
-it("offers all six departments and updates work types without changing the company filter",async()=>{
+it("offers all seven departments and updates work types without changing the company filter",async()=>{
  await render();
- expect([...host.querySelectorAll("select:first-of-type option")].slice(0,6).map(o=>o.textContent)).toEqual(["Social Media","Redação","Atendimento","Planejamento","Produção","Mídia"]);
+ expect([...host.querySelectorAll("select:first-of-type option")].slice(0,7).map(o=>o.textContent)).toEqual(["Social Media","Redação","Atendimento","Planejamento","Produção","Mídia","Relacionamento"]);
  await select(1,companies[1].client_id);
- for(const [department,work] of [["Planejamento","Planejamento editorial"],["Produção","Captação de imagem"],["Mídia","Planejamento de mídia"]]){
+ for(const [department,work] of [["Planejamento","Planejamento editorial"],["Produção","Captação de imagem"],["Mídia","Planejamento de mídia"],["Relacionamento","Monitoramento de comentários"],["Redação","Roteiro"]]){
   await select(0,department);
   expect(host.textContent).toContain("Demanda estimada — "+department);
   expect(host.querySelector("tbody")?.textContent).toContain(work);
