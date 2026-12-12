@@ -43,3 +43,37 @@ export function demoDemand(org:string,clients:{client_id:string;name:string}[],d
   items:fixture.types.map((type,j)=>({type,quantity:fixture.quantities[i][j],typicalMinutes:fixture.reference[j],samples:fixture.samples[j]}))
  }));
 }
+
+
+export type KanbanDemandRow={client_id:string;department:DemandDepartment|null;work_type:string|null;calendar_linked:boolean;quantity:number;samples:number;historical_count:number;typical_minutes:number|null};
+export type KanbanDemand={coverage:"partial";history_months:6;rows:KanbanDemandRow[]};
+export function validKanbanDemand(value:KanbanDemand,clients:{client_id:string;status:string}[]){
+ const count=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0;
+ const allowed=["Roteiro de vídeo","Texto livre","Texto de post","Legenda","Artigo / blog","E-mail","Release","Texto de campanha","Reels","Carrossel","Post estático","Story","Vídeo"];
+ if(!value||value.coverage!=="partial"||value.history_months!==6||!Array.isArray(value.rows))return false;
+ const seen=new Set<string>();
+ const refs=new Map<string,string>();
+ return value.rows.every(r=>{
+  if(!r||!clients.some(c=>c.client_id===r.client_id&&c.status==="active")||!(r.department===null||demandDepartments.includes(r.department))||!(r.work_type===null||allowed.includes(r.work_type))||typeof r.calendar_linked!=="boolean"||!count(r.quantity)||r.quantity===0||!count(r.samples)||!count(r.historical_count)||r.samples>r.historical_count)return false;
+  if(r.typical_minutes!==null&&(!count(r.typical_minutes)||r.typical_minutes<1||r.typical_minutes>480||r.calendar_linked||r.department===null||r.work_type===null||r.samples<10||r.samples*5<r.historical_count*4))return false;
+  const key=JSON.stringify([r.client_id,r.department,r.work_type,r.calendar_linked]);if(seen.has(key))return false;seen.add(key);
+  const group=JSON.stringify([r.department,r.work_type,r.calendar_linked]);
+  const ref=JSON.stringify([r.samples,r.historical_count,r.typical_minutes]);
+  if(refs.has(group)&&refs.get(group)!==ref)return false;refs.set(group,ref);return true;
+ });
+}
+export function aggregateKanbanDemand(rows:KanbanDemandRow[]){
+ const grouped=new Map<string,{type:string;quantity:number;typicalMinutes:number|null;samples:number;historicalCount:number}>();
+ for(const row of rows){
+  const key=JSON.stringify([row.work_type,row.calendar_linked]);
+  const prev=grouped.get(key);
+  const label=(row.work_type??"Tipo não identificado")+(row.calendar_linked?" · Calendário":"");
+  const value={type:label,quantity:row.quantity,typicalMinutes:row.typical_minutes,samples:row.samples,historicalCount:row.historical_count};
+  if(prev){
+   if(prev.typicalMinutes!==value.typicalMinutes||prev.samples!==value.samples||prev.historicalCount!==value.historicalCount)throw new Error("Referência divergente.");
+   prev.quantity+=row.quantity;
+  }else grouped.set(key,value);
+ }
+ const items=[...grouped.values()].sort((a,b)=>b.quantity-a.quantity||a.type.localeCompare(b.type,"pt-BR"));
+ return {...estimateDemand(items),historical:items.map(r=>r.historicalCount)};
+}

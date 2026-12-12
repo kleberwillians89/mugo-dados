@@ -55,3 +55,19 @@ it("does not expose synthetic estimates on real portfolios or unrelated periods"
  await render(DEMO_ORG,true,"2026-11");
  expect(host.querySelector("table")).toBeNull();
 });
+
+it("shows real Kanban rows with missing references instead of inventing hours",async()=>{
+ await act(async()=>root.render(<OrganizationDemand org="real" month="2026-12" companies={companies} demo={false} kanbanDemand={{coverage:"partial",history_months:6,rows:[
+ {client_id:companies[0].client_id,department:"Redação",work_type:"Roteiro de vídeo",calendar_linked:false,quantity:2,samples:10,historical_count:12,typical_minutes:60},
+ {client_id:companies[0].client_id,department:"Redação",work_type:null,calendar_linked:false,quantity:1,samples:0,historical_count:0,typical_minutes:null},
+ {client_id:companies[1].client_id,department:null,work_type:null,calendar_linked:false,quantity:2,samples:0,historical_count:0,typical_minutes:null},
+ ]}}/>));
+ await select(0,"Redação");
+ expect(host.textContent).toContain("Referência automática do Kanban");
+ expect(host.querySelector("tbody")?.textContent).toContain("Roteiro de vídeo");
+ expect(host.querySelector("tbody")?.textContent).toContain("10 / 12");
+ expect(host.querySelector("tbody")?.textContent).toContain("Tipo não identificado");
+ const total=[...host.querySelectorAll(".dashboardMetric")].find(x=>x.textContent?.includes("Demanda estimada (referência)"));
+ expect(total?.querySelector("strong")?.textContent).toBe("—");
+ expect(host.textContent).not.toContain("Ocupação estimada");
+});
