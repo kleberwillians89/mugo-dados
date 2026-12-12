@@ -5,6 +5,7 @@ import "../../styles/clientExecutive.css";
 import OrganizationHistory from "./OrganizationHistory";
 import OrganizationScenario from "./OrganizationScenario";
 import {scenarioBase} from "../../app/organizationScenario";
+import {perDelivery,requestsPer100} from "../../app/organizationIndicators";
 import OrganizationCostDetail,{total,type CostDetailKind} from "./OrganizationCostDetail";
 
 const money=(v:number|null|undefined)=>v==null?"—":(v/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -57,7 +58,7 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
  const costRows=financial?.companies??[];
  const activeCostRows=costRows.filter(r=>rows.some(c=>c.client_id===r.client_id));
  const openCost=(kind:CostDetailKind,company?:string,external?:boolean)=>commercialOnly?undefined:()=>setCostDetail({kind,company,external});
- const sum=(key:"registered_deliveries"|"registered_client_requests")=>rows.reduce((n,c)=>n+c.metrics![key],0);
+ const sum=(key:"registered_deliveries"|"registered_client_requests"|"unclassified_completed_tasks")=>rows.reduce((n,c)=>n+c.metrics![key],0);
  const reviewed=demo||authorized?.snapshot.roster_reviewed===true;
  const deliveryLabel=demo?"Trabalhos executados":"Entregas registradas";
  const redoLabel=network?"Refações solicitadas pela unidade":"Refações solicitadas pelo cliente";
@@ -70,9 +71,15 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
  const observed=(c:Company,provider:"meta_cents"|"google_cents")=>c.metrics?.observed_media?.[provider];
  const mediaTotal=rows.length&&rows.every(c=>media(c,financialRow(c.client_id))!=null)?rows.reduce((n,c)=>n+media(c,financialRow(c.client_id))!,0):null;
  const utilization=(c:Company,r:FinanceRow|undefined)=>{const cap=limit(r);return demo&&cap!=null&&cap>0?Math.round(c.metrics!.registered_deliveries/cap*10000):null;};
+ // Counts in the real executive feed are partial and not cohort-matched.
+ // Demonstrate ratios only in the exact synthetic portfolio; no inferred real KPI.
+ const demoRatios=canSimulate&&!commercialOnly;
+ const directCostPerDelivery=(c:Company,r:FinanceRow|undefined)=>demoRatios?perDelivery(r?.direct_cost_cents,c.metrics?.registered_deliveries):null;
+ const adjustmentIntensity=(c:Company)=>demoRatios?requestsPer100(c.metrics?.registered_client_requests,c.metrics?.registered_deliveries):null;
  const financialMeasures:Measure[]=[
    ...(agency?[{id:"margin",label:"Margem por cliente",format:pct,get:(_c:Company,r:FinanceRow|undefined)=>r?.margin_bps,warn:(n:number)=>n<0},{id:"profit",label:"Resultado direto",format:money,get:(_c:Company,r:FinanceRow|undefined)=>r?.contribution_cents,warn:(n:number)=>n<0},{id:"revenue",label:"Receita própria",format:money,get:(_c:Company,r:FinanceRow|undefined)=>r?.own_revenue_cents},{id:"commission",label:"Receita adicional sobre mídia",format:money,get:(_c:Company,r:FinanceRow|undefined)=>r?.media_revenue_cents}]:[]),
    {id:"cost",label:"Custo direto",format:money,get:(_c:Company,r:FinanceRow|undefined)=>r?.direct_cost_cents},
+   ...(demoRatios?[{id:"unit-cost",label:"Custo direto por entrega",format:money,get:directCostPerDelivery}]:[]),
    {id:"teamcost",label:"Custo da equipe",format:money,get:(_c:Company,r:FinanceRow|undefined)=>r?.team_cost_cents},
    {id:"other",label:"Outros custos diretos",format:money,get:(_c:Company,r:FinanceRow|undefined)=>r?.other_direct_cost_cents},
    {id:"media",label:"Investimento em mídia",format:money,get:media},
@@ -82,6 +89,8 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
    ...(demo?[{id:"scope",label:network?"Utilização do planejamento":"Utilização do escopo",format:pct,get:utilization,warn:(n:number)=>n>10000}]:[]),
    {id:"done",label:deliveryLabel,format:number,get:c=>c.metrics?.registered_deliveries},
    {id:"redo",label:redoLabel,format:number,get:c=>c.metrics?.registered_client_requests},
+   ...(demoRatios?[{id:"adjustment-intensity",label:"Solicitações por 100 entregas",format:(v:number|null|undefined)=>v==null?"—":number(v/100),get:adjustmentIntensity}]:[]),
+   ...(!demo?[{id:"unclassified",label:"Cartões concluídos sem classificação",format:number,get:(c:Company)=>c.metrics?.unclassified_completed_tasks}]:[]),
    ...(financial&&reviewed&&!commercialOnly?[{id:"fte",label:"Dedicação da equipe (FTE)",format:number,get:(_c:Company,r:FinanceRow|undefined)=>r?.fte_bps!=null?r.fte_bps/10000:null}]:[]),
  ];
  const deficitIds=rows.filter(c=>!commercialOnly&&agency&&(financialRow(c.client_id)?.margin_bps??0)<0).map(c=>c.client_id);
@@ -115,6 +124,7 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
      <Metric label={deliveryLabel} value={number(sum("registered_deliveries"))} note={coverage}/>
      <Metric label={redoLabel} value={number(sum("registered_client_requests"))} note={coverage}/>
      {financial&&!commercialOnly?<Metric label="Profissionais alocados" value={reviewed?number(financial.unique_allocated_workers):"—"} note={reviewed?undefined:"Composição ainda não revisada"}/>:null}
+     {!demo?<Metric label="Cartões concluídos sem classificação" value={number(sum("unclassified_completed_tasks"))} note="Não incluídos nas entregas registradas"/>:null}
      {demo?<Metric label={network?"Unidades acima do planejamento":"Clientes acima do escopo"} value={number(rows.filter(c=>(utilization(c,financialRow(c.client_id))??0)>10000).length)}/>:null}
      </>}
    </div>
@@ -142,15 +152,20 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
      </button>)}</div>
      {!ranked.length?<p>Nenhuma empresa encontrada.</p>:null}
      {ranked.length>5?<div className="orgComparisonFooter"><small>{ranked.length} empresas · {expanded?"lista completa":"role para ver todas"}</small><button type="button" className="ds-button" aria-expanded={expanded} onClick={()=>update({expanded:!expanded})}>{expanded?"Recolher":"Expandir"}</button></div>:null}
+     {measure.id==="unit-cost"?<p><small>Dados fictícios · custo direto alocado (sem verba de mídia) dividido pelas entregas da competência. Não representa custo de cada peça.</small></p>:null}
+     {measure.id==="adjustment-intensity"?<p><small>Dados fictícios · solicitações no mês por 100 entregas no mês; não é percentual de peças refeitas. Uma peça pode ter várias solicitações.</small></p>:null}
      <small>Valores indisponíveis aparecem como —, nunca como zero.</small>
    </article>
    {detail?<article className="dashboardSurface"><div className="dashboardCardTitle"><h3>{detail.name}</h3><small>Detalhe gerencial · somente leitura</small></div>
      <div className="dashboardMetrics">
        {tab==="finance"&&financial?<>{agency?<><Metric label="Fee mensal" value={money(f?.fee_cents)}/><Metric label="Receita adicional sobre mídia" value={money(f?.media_revenue_cents)} note={f?.media_remuneration==="included"?"Incluída no fee":f?.media_remuneration==="percentage"?"Percentual sobre a base contratual":undefined}/><Metric label="Receita própria total" value={money(f?.own_revenue_cents)}/>{!commercialOnly?<><Metric label="Resultado direto" value={money(f?.contribution_cents)}/><Metric label="Margem" value={pct(f?.margin_bps)}/></>:null}</>:null}
        {!commercialOnly?<Metric label="Custo da equipe" value={money(f?.team_cost_cents)} onOpen={openCost("team",detail.client_id)}/>:null}<Metric label="Outros custos diretos" value={money(f?.other_direct_cost_cents)} onOpen={openCost("other",detail.client_id)}/>{!commercialOnly?<Metric label="Custo direto total" value={money(f?.direct_cost_cents)} onOpen={openCost("direct",detail.client_id)}/>:null}<Metric label="Investimento em mídia" value={money(media(detail,f))} note={demo?coverage:"Valor informado no Cadastro"}/>
+       {demoRatios?<Metric label="Custo direto por entrega" value={money(directCostPerDelivery(detail,f))} note="Dados fictícios · custo direto sem mídia"/>:null}
        {!demo?<><Metric label="Meta Ads · gasto registrado" value={money(observed(detail,"meta_cents"))} note="BRL · cobertura não certificada"/><Metric label="Google Ads · gasto registrado" value={money(observed(detail,"google_cents"))} note="BRL · cobertura não certificada"/></>:null}</>:<>
        {financial?<><Metric label={limitLabel} value={number(limit(f))}/>{!commercialOnly?<><Metric label="Pessoas" value={reviewed?number(f?.team_size):"—"}/><Metric label="Dedicação equivalente (FTE)" value={reviewed&&f?.fte_bps!=null?number(f.fte_bps/10000):"—"}/></>:null}</>:null}
-       <Metric label={deliveryLabel} value={number(detail.metrics!.registered_deliveries)} note={coverage}/><Metric label={redoLabel} value={number(detail.metrics!.registered_client_requests)} note={coverage}/></>}
+       <Metric label={deliveryLabel} value={number(detail.metrics!.registered_deliveries)} note={coverage}/><Metric label={redoLabel} value={number(detail.metrics!.registered_client_requests)} note={coverage}/>
+       {demoRatios?<Metric label="Solicitações por 100 entregas" value={number(adjustmentIntensity(detail)==null?null:adjustmentIntensity(detail)!/100)} note="Não é percentual de peças refeitas · dados fictícios"/>:null}
+       {!demo?<Metric label="Cartões concluídos sem classificação" value={number(detail.metrics!.unclassified_completed_tasks)} note="Fora da contagem de entregas"/>:null}</>}
      </div>
      {tab==="operation"&&demo&&limit(f)!=null?<p><strong>{network?"Planejamento":"Escopo"}:</strong> {number(detail.metrics!.registered_deliveries)} de {number(limit(f))} trabalhos. {detail.metrics!.registered_deliveries>limit(f)!?<strong>{number(detail.metrics!.registered_deliveries-limit(f)!)} acima do {network?"planejamento":"escopo"}.</strong>:"Dentro do limite."}</p>:null}
      {tab==="operation"&&!demo&&detail.metrics!.unclassified_completed_tasks>0?<p>Há {number(detail.metrics!.unclassified_completed_tasks)} cartões concluídos sem classificação de entregável. Não compare automaticamente entregas registradas com escopo até validar a unidade contratual.</p>:null}
