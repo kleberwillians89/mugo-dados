@@ -4,6 +4,7 @@ import {readFinance,type FinanceMonth,type FinanceRow} from "../../app/organizat
 import "../../styles/clientExecutive.css";
 import OrganizationHistory from "./OrganizationHistory";
 import OrganizationScenario from "./OrganizationScenario";
+import OrganizationDemand from "./OrganizationDemand";
 import {scenarioBase} from "../../app/organizationScenario";
 import {perDelivery,requestsPer100} from "../../app/organizationIndicators";
 import OrganizationCostDetail,{total,type CostDetailKind} from "./OrganizationCostDetail";
@@ -180,6 +181,7 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
  {financial?renderDimension("finance"):null}
  {financial?<OrganizationHistory key={commercialOnly?"commercial":"full"} commercialOnly={commercialOnly} org={org} userId={userId} month={month} demo={demo} agency={agency} current={financial} inline onClose={()=>{}}/>:null}
  {renderDimension("operation")}
+ <OrganizationDemand org={org} month={month} companies={rows} demo={demo}/>
  {scenarioOpen&&canSimulate&&result.demo_finance?<OrganizationScenario month={month} base={scenarioBase(result.demo_finance.companies)} companies={rows} adviceAccess={result.scenario_advice_available===true?{org,userId}:undefined} onClose={()=>setScenarioOpen(false)}/>:null}
  {costDetail&&financial&&!commercialOnly?<OrganizationCostDetail key={costDetail.kind+":"+costDetail.company+":"+costDetail.external} kind={costDetail.kind} rows={costDetail.company?activeCostRows.filter(r=>r.client_id===costDetail.company):costDetail.external?costRows.filter(r=>r.kind==="external"):costRows} companyName={costDetail.company?rows.find(c=>c.client_id===costDetail.company)?.name??"Empresa":costDetail.external?"Contratos externos da competência":"Toda a carteira da competência"} demo={demo} reviewed={reviewed} onClose={()=>setCostDetail(null)}/>:null}
  </>;
