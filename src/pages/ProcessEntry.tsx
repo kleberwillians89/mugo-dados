@@ -40,7 +40,7 @@ const PROCESSES: Record<ProcessKind, { title: string; lead: string; tools: Tool[
       { label: "Briefing", description: "Organize a demanda antes da produção.", route: "briefing", icon: FileText },
       { label: "Social Media", description: "Planeje, aprove e publique conteúdo.", route: "campaigns", icon: Megaphone, permission: "social_media.view" },
       { label: "Redação", description: "Produza e refine textos no editor profissional.", route: "redacao", icon: PenLine },
-      { label: "Eventos", description: "Planeje produções e eventos da marca.", route: "production", icon: CalendarDays },
+      { label: "Produção", description: "Planeje eventos, produções audiovisuais e de áudio da marca.", route: "production", icon: CalendarDays },
     ],
   },
   campaign: {

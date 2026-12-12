@@ -38,7 +38,14 @@ const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) =
   el.dispatchEvent(new Event("input", { bubbles: true }));
 });
 
-describe("Evento", () => {
+describe("Produção (kind legado evento)", () => {
+  it("apresenta Produção sem alterar o tipo persistido ou o radar de eventos", async () => {
+    api.listProjects.mockResolvedValue({ projects: [BASE], formats: ["Evento / Ativação", "Filme publicitário", "Jingle / Spot"] });
+    await show("evento");
+    expect(host.querySelector('[role="tablist"][aria-label="Produção"]')).not.toBeNull();
+    expect(api.listProjects).toHaveBeenCalledWith("evento");
+    expect(host.textContent).toContain("Lançamento na loja");
+  });
   it("pesquisa com a consulta aprovada e salva a referência selecionada", async () => {
     const url = "https://example.com/case";
     const research = { status: "ok", selected: [], items: [

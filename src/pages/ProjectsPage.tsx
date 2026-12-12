@@ -27,7 +27,7 @@ const COPY: Record<ProjectKind, { title: string; lead: string; newLabel: string;
     newLabel: "Novo planejamento", copilot: "Copiloto de estratégia", generate: "Gerar planejamento", empty: "Nenhum planejamento ainda.",
   },
   evento: {
-    title: "Evento", lead: "Vídeo, fotos, evento ou podcast: a ideia, a data e o local entram; a IA lê o clima e as notícias da região e os fornecedores da marca e monta cronograma, equipe, orçamento, riscos e plano B.",
+    title: "Produção", lead: "Eventos, filmes, vídeos, fotos, áudio ou podcast: a ideia, a data e o local entram; a IA lê o clima e as notícias da região e os fornecedores da marca e monta cronograma, equipe, orçamento, riscos e plano B.",
     newLabel: "Nova produção", copilot: "Assistente de produção", generate: "Gerar plano de produção", empty: "Nenhuma produção ainda.",
   },
 };
@@ -90,7 +90,7 @@ export default function ProjectsPage({ kind, canGenerateIntel = false, goals = n
     <PageHeader company={getActiveClientName() || "empresa"} title={copy.title}
       controls={<button type="button" className="ds-button is-primary" disabled={editPending||Boolean(busy)} onClick={() => { setCreating(true); setOpenId(null); }}>{copy.newLabel}</button>} />
     <p className="libIntro">{copy.lead}</p>
-    {kind === "evento" ? <div className="studioTabs projPageTabs" role="tablist" aria-label="Evento">
+    {kind === "evento" ? <div className="studioTabs projPageTabs" role="tablist" aria-label="Produção">
       {([["producoes", "Produções"], ["fornecedores", "Fornecedores"]] as const).map(([key, label]) => <button key={key} type="button" role="tab"
         aria-selected={pageTab === key} className={pageTab === key ? "is-active" : ""} onClick={() => setPageTab(key)}>{label}</button>)}
     </div> : null}

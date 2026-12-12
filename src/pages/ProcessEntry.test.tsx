@@ -160,7 +160,7 @@ describe("nova entrada e processos", () => {
   it("Criar conteúdo preserva Criadores como link relacionado", async () => {
     const open = vi.fn();
     await act(async () => root.render(<ProcessEntry kind="content" canView={() => true} canUse={() => true} onOpen={open} />));
-    expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(["Briefing", "Social Media", "Redação", "Eventos"]);
+    expect([...host.querySelectorAll(".processToolCard strong")].map((c) => c.textContent)).toEqual(["Briefing", "Social Media", "Redação", "Produção"]);
     expect(host.textContent).not.toContain("E-mail Marketing");
     const creators = [...host.querySelectorAll("a")].find((item) => item.textContent?.includes("Criadores"))!;
     await act(async () => creators.click());
