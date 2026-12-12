@@ -42,6 +42,10 @@ describe("Organization workspace",()=>{
     expect(api.readOrganizationOperationalState).not.toHaveBeenCalled();
     expect(host.querySelector("a")).toBeNull();
     expect(host.textContent).toContain("Indicadores operacionais");
+    expect(host.textContent).toContain("Cartões concluídos sem classificação");
+    expect(host.querySelector('option[value="unclassified"]')).not.toBeNull();
+    expect(host.querySelector('option[value="adjustment-intensity"]')).toBeNull();
+    expect(host.querySelector('option[value="unit-cost"]')).toBeNull();
     expect(host.textContent).toContain("Refações solicitadas pelo cliente");
     expect(host.textContent).not.toContain("Aprovados × alterações");
     expect(host.textContent).not.toContain("Fee mensal");
@@ -121,7 +125,7 @@ it("shows a clearly labelled synthetic portfolio without consulting private fina
   const ids=["demo-rede-shopping-1","demo-rede-shopping-2"];
   api.readOrganizationExecutive.mockImplementationOnce((_actor,org,month)=>Promise.resolve({organization_id:org,month,
     clients:ids.map((id,i)=>({client_id:id,name:"Shopping "+(i+1),status:"active",metrics:{registered_deliveries:i?70:45,registered_client_requests:i?21:4,unclassified_completed_tasks:0,media_spend_cents:i?4000000:5000000,coverage:"demo"}})),
-    demo_finance:{management_model:"network",portfolio_direct_cost_cents:3100000,companies:ids.map((id,i)=>({client_id:id,fee_cents:i?2000000:2500000,margin_bps:i?-500:6000,planned_work_count:i?45:50,team_size:i?8:5,fte_bps:i?55000:25000})),external_revenue_cents:4500000,external_direct_cost_cents:3100000,external_contribution_cents:1400000,external_margin_bps:3111,unique_allocated_workers:8}}));
+    demo_finance:{management_model:"network",portfolio_direct_cost_cents:3100000,companies:ids.map((id,i)=>({client_id:id,fee_cents:i?2000000:2500000,margin_bps:i?-500:6000,direct_cost_cents:i?2100000:1000000,planned_work_count:i?45:50,team_size:i?8:5,fte_bps:i?55000:25000})),external_revenue_cents:4500000,external_direct_cost_cents:3100000,external_contribution_cents:1400000,external_margin_bps:3111,unique_allocated_workers:8}}));
   await show(<OrganizationWorkspace organization={{organization_id:demoOrg,name:"Rede Shopping",role:"organization_admin"}} userId="demo-viewer"/>);
   expect(host.textContent).toContain("Ambiente demonstrativo · dados fictícios");
   expect(host.textContent).toContain("Indicadores financeiros");
@@ -139,10 +143,23 @@ it("shows a clearly labelled synthetic portfolio without consulting private fina
   await click("Fechar");
   expect(host.textContent).toContain("Trabalhos executados");
   expect(host.textContent).not.toContain("Cobertura parcial");
+  const demoFin=host.querySelector('[aria-label="Carteira financeira"]')!;
+  const demoSelect=demoFin.querySelector("select")!;
+  await act(async()=>{demoSelect.value="unit-cost";demoSelect.dispatchEvent(new Event("change",{bubbles:true}));});
+  expect(demoFin.querySelector(".orgExecutiveCompany")?.textContent).toContain("Shopping 2");
+  expect(demoFin.querySelector(".orgExecutiveCompany")?.textContent).toContain("300,00");
+  expect(demoFin.textContent).toContain("Não representa custo de cada peça");
+
   expect(readFinance).not.toHaveBeenCalled();
   const operational=host.querySelector('[aria-label="Carteira operacional"]')!;
   await click("Shopping 2",operational);
   expect(host.textContent).toContain("25 acima do planejamento");
+  expect(operational.textContent).toContain("Solicitações por 100 entregas");
+  expect(operational.textContent).toContain("Não é percentual de peças refeitas");
+  const opSelect=operational.querySelector("select")!;
+  await act(async()=>{opSelect.value="adjustment-intensity";opSelect.dispatchEvent(new Event("change",{bubbles:true}));});
+  expect(operational.querySelector(".orgExecutiveCompany")?.getAttribute("aria-label")).toBe("Shopping 2: 30");
+
   await click("Analisar ↗");
   expect(operational.querySelectorAll(".orgExecutiveCompany")).toHaveLength(1);
   expect(operational.querySelector(".orgExecutiveCompanyName")?.textContent).toBe("Shopping 2");
@@ -194,6 +211,8 @@ it("keeps commercial-only access away from individual and payroll-derived indica
   expect(host.textContent).not.toContain("Resultado direto");
   expect(host.textContent).not.toContain("Simular cenário");
   expect(host.querySelector('option[value="margin"]')).toBeNull();
+  expect(host.querySelector('option[value="unit-cost"]')).toBeNull();
+  expect(host.querySelector('option[value="adjustment-intensity"]')).toBeNull();
   expect(host.querySelector('button[aria-label="Detalhar Outros custos diretos"]')).toBeNull();
   await click("Shopping 1");
   expect(host.textContent).toContain("Fee mensal");
