@@ -53,7 +53,7 @@ function ExecutiveMonth({org,userId,month,operationalClientIds,onOpenCompany}:{o
  const redoLabel=demo?"Refações solicitadas pela unidade":"Refações solicitadas pelo cliente";
  const coverage=demo?"Dados fictícios":"Cobertura parcial";
  const measures:Measure[]=[
-  {id:"scope",label:demo?"Utilização do planejamento":"Utilização do escopo",format:pct,get:utilization,warn:n=>n>10000,note:demo?"Executado ÷ planejado.":"Aguardando fonte operacional de escopo homologada."},
+  {id:"scope",label:"Escopo contratado x Entrega realizada",format:pct,get:utilization,warn:n=>n>10000,note:demo?"Executado ÷ planejado na rede demonstrativa.":"Aguardando fonte operacional de escopo homologada."},
   {id:"done",label:deliveryLabel,format:number,get:c=>c.metrics?.registered_deliveries},
   {id:"redo",label:redoLabel,format:number,get:c=>c.metrics?.registered_client_requests},
   {id:"adjustment-intensity",label:"Solicitações por 100 entregas",format:v=>v==null?"—":number(v/100),get:adjustmentIntensity,note:demo?"Solicitações e entregas no mês. Não é percentual de peças refeitas.":"Aguardando validação da cobertura e comparabilidade dos registros."},
